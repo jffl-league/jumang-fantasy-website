@@ -179,5 +179,13 @@ npm run check:all
   - 集中业务配置至 `config/league.json`（默认联盟参数、6 检查点时间表与赛制常量）
   - 按最小可测试单元将 6 个根目录大脚本拆分为 `src/common/`、`src/espn/`、`src/league/`、`src/models/`、`src/pbp/`、`src/deploy/`，消除重复常量、原子写盘、`.env` 加载与协议输出逻辑
   - 根目录保留薄壳兼容入口，保证现有 CLI 参数、退出码、`SYNC_RESULT` / `RELEASE_RESULT` JSON 契约与 Windows / WorkBuddy 调用 100% 兼容，并补齐 `src/common` 与 `src/pbp` 离线单测
-- [ ] **Task 4：Linux / 容器化部署与自动化调度就绪**
-  - 提供无宿主平台绑定的统一运行入口与 Linux/容器化（Docker / Cron / CI）运行方案，支撑后续多联盟与服务化扩展
+- [ ] **Task 4：统一 CLI、EdgeOne 一键部署与收编遗留目录**
+  - 在 `config/league.json` 集中记录腾讯云 EdgeOne Makers 部署配置（项目 `jumang-fantasy-football-league`、自定义域名 `jumangfantasyfootball.cn`、`area: "china"`、`production` 环境）
+  - 新增统一包入口 `src/cli.py`（`python -m src.cli <fetch|build|odds|pbp|check|pack|deploy|sync>`），提供跨平台单入口与全流程串联命令，保持参数、退出码、`SYNC_RESULT` / `RELEASE_RESULT` 契约及 `os.environ` > `.env` 优先级兼容
+  - 新增 `src/deploy/edgeone.py`：复用 `pack.py` 的白名单文件清单与凭据防泄露门禁组装干净发布目录，调用 EdgeOne CLI（`EDGEONE_API_TOKEN` 环境变量，支持 `--dry-run`，不打印密钥）实现一键部署，同时保留 zip 打包兜底
+  - 将 `_s5_check/pbp_export.py` 收编至 `src/pbp/` 并移除 `_s5_check/` 遗留目录，同步补齐离线单测与文档
+- [ ] **Task 5：GitHub Actions 门禁 CI、云端定时轮询与清理根目录薄壳**
+  - 新增 `.github/workflows/ci.yml`：PR 与分支推送自动执行 `npm run check:all` 门禁
+  - 新增 `.github/workflows/sync-and-deploy.yml`：按 6 检查点 UTC 计划自动触发抓取、构建、长图渲染（Ubuntu + Chromium）与 EdgeOne 自动部署，支持 `workflow_dispatch` 手动触发、`_pbp_cache/` 缓存及数据变更回写 `prod`
+  - 补齐 GitHub Secrets（`ESPN_SWID`、`ESPN_S2`、`EDGEONE_API_TOKEN`）配置指引与 Cookie 过期/运行失败告警扩展位
+  - 待 GitHub Actions 首次实测上线跑通并停用本机定时任务后，彻底删除根目录 6 个兼容薄壳脚本（`fetch_espn_auto.py` 等），实现根目录零散 `.py` 归零
