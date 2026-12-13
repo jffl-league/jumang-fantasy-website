@@ -8,6 +8,9 @@ JFFL（巨蟒橄榄球范特西联盟）周报静态站及 ESPN / NFLverse 数�
 
 ```
 JFFL-Fantasy-Web/
+├── .github/workflows/           GitHub Actions 自动化工作流
+│   ├── ci.yml                   PR / 分支门禁 CI（运行 npm run check:all）
+│   └── sync-and-deploy.yml      6 检查点云端定时同步、长图渲染与 EdgeOne 自动部署
 ├── preview-fusion/              静态站（部署根目录）
 │   ├── index.html               页面入口（双皮肤：荣耀版 / 经典版）
 │   ├── *.js / *.css             前端逻辑与样式
@@ -22,21 +25,22 @@ JFFL-Fantasy-Web/
 │   ├── longreport.cjs           长图 DOM 渲染模板
 │   └── 周报长图.png             成品长图
 ├── config/                      集中业务配置
-│   └── league.json              联盟默认参数、6 检查点时间表与赛制常量
+│   └── league.json              联盟默认参数、6 检查点时间表、EdgeOne 部署配置
 ├── src/                         按单一职责拆分的 Python 核心模块
+│   ├── cli.py                   统一命令行入口（python -m src.cli <command>）
+│   ├── sync.py                  全流程串联编排（fetch → build → pbp → long → deploy）
 │   ├── common/                  共享常量、配置/.env 加载、原子 IO 与协议输出
 │   ├── espn/                    ESPN 抓取、检查点窗口、凭据体检与归档
 │   ├── league/                  league.json 构建、比分对账、diff、红黑榜与放行 CLI
 │   ├── models/                  季后赛概率与种子枚举模型
-│   ├── pbp/                     nflverse parquet 缓存、基线重建与 PBP 刷新编排
-│   └── deploy/                  腾讯云静态部署 zip 打包与凭据防泄露校验
-├── fetch_espn_auto.py           ESPN 抓取入口（兼容薄壳 → src/espn/）
-├── build_league_from_raw.py     league.json 转换入口（兼容薄壳 → src/league/）
-├── odds_model.py                概率模型入口（兼容薄壳 → src/models/）
-├── pbp_refresh.py               PBP 刷新入口（兼容薄壳 → src/pbp/）
-├── release_check.py             放行体检入口（兼容薄壳 → src/league/）
-├── _pack_deploy.py              部署打包入口（兼容薄壳 → src/deploy/）
-├── _s5_check/pbp_export.py      NFLverse parquet → 胜率曲线的确定性导出器
+│   ├── pbp/                     nflverse parquet 缓存、基线重建、PBP 刷新与确定性导出器（pbp_export.py）
+│   └── deploy/                  腾讯云 EdgeOne Makers 一键部署、zip 打包与凭据防泄露校验
+├── fetch_espn_auto.py           ESPN 抓取入口（兼容薄壳 → src/espn/，计划于 Task 5 清理）
+├── build_league_from_raw.py     league.json 转换入口（兼容薄壳 → src/league/，计划于 Task 5 清理）
+├── odds_model.py                概率模型入口（兼容薄壳 → src/models/，计划于 Task 5 清理）
+├── pbp_refresh.py               PBP 刷新入口（兼容薄壳 → src/pbp/，计划于 Task 5 清理）
+├── release_check.py             放行体检入口（兼容薄壳 → src/league/，计划于 Task 5 清理）
+├── _pack_deploy.py              部署打包入口（兼容薄壳 → src/deploy/，计划于 Task 5 清理）
 ├── tests/                       离线单元测试与回归套件（Python unittest + Node test）
 ├── espn_raw/                    ESPN 原始响应存档（最近一次）
 ├── AGENTS.md                    跨平台开发与 Agent 工程约束
@@ -67,7 +71,7 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory preview-fusion
 
 ### 2.2 同步最新 ESPN 数据（需要凭据）
 
-**凭据**：私有联盟需要两个 Cookie 值（`ESPN_SWID`、`ESPN_S2`）。运行环境变量优先级最高（兼容 Windows / WorkBuddy 用户级环境变量）；若未预先导出且项目根目录存在 `.env`（复制 `.env.example` 修改），`fetch_espn_auto.py` 会在启动时自动读取兜底，不会打印、写入或缓存这些值。
+**凭据**：私有联盟需要两个 Cookie 值（`ESPN_SWID`、`ESPN_S2`）；若使用腾讯云 EdgeOne Makers 一键部署，还需 `EDGEONE_API_TOKEN`。运行环境变量优先级最高（兼容 Windows / WorkBuddy 用户级环境变量）；若未预先导出且项目根目录存在 `.env`（复制 `.env.example` 修改），`python -m src.cli`（及兼容薄壳）会在启动时自动读取兜底，不会打印、写入或缓存这些值。
 
 ```bash
 # 0. 初始化本地 Python 虚拟环境与 Node 依赖（macOS / Linux；Windows 将 .venv/bin 换为 .venv\Scripts）
@@ -77,28 +81,29 @@ python3.13 -m venv .venv
 npm install
 
 # 1. 自检凭据（只报状态，不显示值）与放行逻辑自检
-.venv/bin/python fetch_espn_auto.py --check-credentials
-.venv/bin/python release_check.py --self-test
+.venv/bin/python -m src.cli fetch --check-credentials
+.venv/bin/python -m src.cli check --self-test
 
-# 2. 在检查点窗口抓取 ESPN 原始响应
-.venv/bin/python fetch_espn_auto.py --root . --season 2026 --week 14
+# 2. 推荐：一条命令串联全流程（fetch → build → pbp → long → 可选 deploy/pack）
+.venv/bin/python -m src.cli sync --root . --deploy --dry-run
+.venv/bin/python -m src.cli sync --root . --deploy
 
-# 3. 转换为 league.json 并重算模型 / 红黑榜
-.venv/bin/python build_league_from_raw.py --root . --checkpoint <A|B|C|D|E|F>
-.venv/bin/python odds_model.py --root .
+# 3. 也可以分步按需执行（参数与原有根目录薄壳 100% 兼容）：
+.venv/bin/python -m src.cli fetch --root . --season 2026 --week 14
+.venv/bin/python -m src.cli build --root . --checkpoint <A|B|C|D|E|F>
+.venv/bin/python -m src.cli pbp --root . --season 2026 --week 14
 
-# 4. 刷新 PBP / 逐档曲线快照（需要网络下载 nflverse parquet）
-.venv/bin/python pbp_refresh.py --root . --season 2026 --week 14
-
-# 5. 重建周报长图（干跑校验 / 正式生成）
+# 4. 重建周报长图（干跑校验 / 正式生成）
 node preview-fusion/build-long.cjs --root=. --dry-run
 node preview-fusion/build-long.cjs --root=. --force
 
-# 6. 生成部署包
-.venv/bin/python _pack_deploy.py
+# 5. 一键部署至 EdgeOne Makers（或生成兼容 zip 兜底包）
+.venv/bin/python -m src.cli deploy --dry-run
+.venv/bin/python -m src.cli deploy
+.venv/bin/python -m src.cli pack
 ```
 
-发布前建议运行 `.venv/bin/python release_check.py` 做一致性校验。
+发布前建议运行 `.venv/bin/python -m src.cli check` 做一致性校验；原有根目录薄壳脚本在 Task 5 清理前仍可继续使用。
 
 ### 2.3 代码检查、格式化与回归测试（提交前门禁）
 
@@ -110,6 +115,26 @@ npm run test:js
 # 一键跑通 Python（Ruff + Pyright）、JS（ESLint + Prettier + tsc）、单测、放行自检与长图干跑
 npm run check:all
 ```
+
+### 2.4 GitHub Actions 云端自动化与配置清单
+
+仓库已内置 [ci.yml](.github/workflows/ci.yml) 与 [sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml)，合入 `prod` 后即可摆脱本地 Windows 开机限制、在 GitHub Linux Runner 自动完成 6 检查点同步与 EdgeOne 上线：
+
+1. **配置 GitHub Secrets**（仓库页面 → `Settings` → `Secrets and variables` → `Actions` → `New repository secret`）：
+   - `ESPN_SWID`：ESPN Cookie `SWID`
+   - `ESPN_S2`：ESPN Cookie `espn_s2`
+   - `EDGEONE_API_TOKEN`：腾讯云 EdgeOne Makers 控制台生成的 CI/CLI API Token
+   - `NOTIFY_WEBHOOK_URL`（可选）：企业微信群机器人等 Webhook 地址；未设置则跳过，设置后仅在同步失败时发送告警链接
+2. **定时计划（对齐 `config/league.json` 6 检查点）**：
+   - `A` 开新周：周四 18:00 BJT（`10:00 UTC`）
+   - `B` 周四夜赛：周五 11:55 / 12:55 BJT（`03:55 / 04:55 UTC`）
+   - `C` 周日下午场：周一 08:45 / 09:45 BJT（`00:45 / 01:45 UTC`）
+   - `D` 周日夜赛：周一 12:30 / 13:30 BJT（`04:30 / 05:30 UTC`）
+   - `E` 周一夜赛：周二 12:30 / 13:30 BJT（`04:30 / 05:30 UTC`）
+   - `F` 全周收官：周二 20:00 BJT（`12:00 UTC`）
+3. **首测与手动触发**：
+   - 注：GitHub `schedule` 仅在默认分支（`prod`）生效；在 **Actions → Sync ESPN & Deploy EdgeOne → Run workflow** 可随时手动触发（首次建议先勾选 `dry_run` 演练，再用 `force=true` + `deploy_always=true` 实测一次 EdgeOne 上线）。
+   - 云端 Runner 会自动安装 `fonts-noto-cjk` 中文字体保证长图中文清晰，缓存 `_pbp_cache/` 加速；数据或长图有变化时会自动附带 `[skip ci]` 回写 `prod` 并部署上线。
 
 ---
 
@@ -158,7 +183,7 @@ npm run check:all
    git push origin prod
    ```
    即可立即回退至上一个稳定版本。
-3. **首次启用提示**：仓库管理员在 GitHub 上推送 `prod` 与 `dev` 后，可将仓库默认分支设置为 `prod`（或保持 `main` 与 `prod` 同步过渡）。
+3. **CI 门禁保障**：每次对 `dev` / `prod` 发起 Pull Request 或推送时，[ci.yml](.github/workflows/ci.yml) 会自动跑通 `npm run check:all`，确认全项绿勾后再合并上线。
 
 ---
 
@@ -179,5 +204,14 @@ npm run check:all
   - 集中业务配置至 `config/league.json`（默认联盟参数、6 检查点时间表与赛制常量）
   - 按最小可测试单元将 6 个根目录大脚本拆分为 `src/common/`、`src/espn/`、`src/league/`、`src/models/`、`src/pbp/`、`src/deploy/`，消除重复常量、原子写盘、`.env` 加载与协议输出逻辑
   - 根目录保留薄壳兼容入口，保证现有 CLI 参数、退出码、`SYNC_RESULT` / `RELEASE_RESULT` JSON 契约与 Windows / WorkBuddy 调用 100% 兼容，并补齐 `src/common` 与 `src/pbp` 离线单测
-- [ ] **Task 4：Linux / 容器化部署与自动化调度就绪**
-  - 提供无宿主平台绑定的统一运行入口与 Linux/容器化（Docker / Cron / CI）运行方案，支撑后续多联盟与服务化扩展
+- [x] **Task 4：统一 CLI、EdgeOne 一键部署与收编遗留目录**
+  - 在 `config/league.json` 集中记录腾讯云 EdgeOne Makers 部署配置（项目 `jumang-fantasy-football-league`、自定义域名 `jumangfantasyfootball.cn`、`area: "china"`、`production` 环境）
+  - 新增统一包入口 `src/cli.py`（`python -m src.cli <fetch|build|odds|pbp|check|pack|deploy|sync>`）与串联编排器 `src/sync.py`，提供跨平台单入口与全流程串联命令，保持参数、退出码、`SYNC_RESULT` / `RELEASE_RESULT` 契约及 `os.environ` > `.env` 优先级兼容
+  - 新增 `src/deploy/edgeone.py`：复用 `pack.py` 的白名单文件清单与凭据防泄露门禁组装干净发布目录，调用 EdgeOne CLI（`EDGEONE_API_TOKEN` 环境变量，支持 `--dry-run`，不打印密钥）实现一键部署，同时保留 zip 打包兜底
+  - 将 `_s5_check/pbp_export.py` 收编至 `src/pbp/` 并移除 `_s5_check/` 遗留目录，同步补齐离线单测与文档
+- [x] **Task 5：GitHub Actions 门禁 CI 与云端定时轮询自动部署**
+  - 新增 [.github/workflows/ci.yml](.github/workflows/ci.yml)：PR 与 `dev`/`prod` 分支推送自动执行 `npm run check:all` 门禁
+  - 新增 [.github/workflows/sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml)：按 `config/league.json` 6 检查点 UTC 计划自动触发抓取、构建、长图渲染（Ubuntu + Chromium + `fonts-noto-cjk`）与 EdgeOne 自动部署，支持 `workflow_dispatch` 手动触发、`_pbp_cache/` 缓存、数据变更带 `[skip ci]` 回写分支，以及可选 `NOTIFY_WEBHOOK_URL` 失败告警
+  - 补齐 `README.md` GitHub Secrets 配置与首测指引，并新增 `tests/test_workflows.py` 离线校验 cron 时间表与工作流安全守卫
+- [ ] **Task 5 收尾（待首测上线后）：停用本机定时任务并清理根目录 6 个兼容薄壳**
+  - 待 GitHub Actions 配好 3 个 Secrets 并实测跑通上线 1 次、确认停用本机 Windows WorkBuddy 定时任务后，彻底删除根目录 `fetch_espn_auto.py` 等 6 个兼容薄壳脚本，实现根目录零散 `.py` 归零

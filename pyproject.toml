@@ -11,6 +11,9 @@ dev = [
     "pyright>=1.1.390",
 ]
 
+[project.scripts]
+jffl = "src.cli:main"
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100
@@ -19,7 +22,7 @@ extend-exclude = [
     "venv",
     "node_modules",
     "_reference",
-    "_s5_check",
+    "src/pbp/pbp_export.py",
     "_pbp_cache",
     "_backup_*",
 ]
@@ -37,13 +40,13 @@ venvPath = "."
 venv = ".venv"
 pythonVersion = "3.13"
 typeCheckingMode = "basic"
-extraPaths = [".", "_s5_check"]
+extraPaths = ["."]
 exclude = [
     ".venv",
     "venv",
     "node_modules",
     "_reference",
-    "_s5_check",
+    "src/pbp/pbp_export.py",
     "_pbp_cache",
     "_backup_*",
     "preview-fusion",
@@ -53,5 +56,5 @@ ignore = [
     "venv",
     "node_modules",
     "_reference",
-    "_s5_check",
+    "src/pbp/pbp_export.py",
 ]

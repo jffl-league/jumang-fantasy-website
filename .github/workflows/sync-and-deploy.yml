@@ -1,0 +1,187 @@
+name: Sync ESPN & Deploy EdgeOne
+
+on:
+  schedule:
+    # A 开新周：周四 18:00 BJT (10:00 UTC)
+    - cron: "0 10 * * 4"
+    # B 周四夜赛：周五 11:55 / 12:55 BJT (03:55 / 04:55 UTC)
+    - cron: "55 3,4 * * 5"
+    # C 周日下午场：周一 08:45 / 09:45 BJT (00:45 / 01:45 UTC)
+    - cron: "45 0,1 * * 1"
+    # D 周日夜赛：周一 12:30 / 13:30 BJT (04:30 / 05:30 UTC)
+    - cron: "30 4,5 * * 1"
+    # E 周一夜赛：周二 12:30 / 13:30 BJT (04:30 / 05:30 UTC)
+    - cron: "30 4,5 * * 2"
+    # F 全周收官：周二 20:00 BJT (12:00 UTC)
+    - cron: "0 12 * * 2"
+
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "仅演练，不写数据、不部署线上"
+        required: false
+        type: boolean
+        default: false
+      force:
+        description: "跳过检查点窗口并强制重算"
+        required: false
+        type: boolean
+        default: false
+      deploy_always:
+        description: "即使数据无变更也强制部署到 EdgeOne"
+        required: false
+        type: boolean
+        default: false
+      checkpoint:
+        description: "手动指定检查点标签（auto 表示按当前时间判定）"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - auto
+          - A
+          - B
+          - C
+          - D
+          - E
+          - F
+      week:
+        description: "可选：覆盖目标周次（如 14）"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: jffl-sync-and-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install CJK font and verify Chromium for longreport
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends chromium-browser
+          fi
+          fc-cache -f
+
+      - name: Restore PBP parquet cache
+        uses: actions/cache@v4
+        with:
+          path: _pbp_cache
+          key: pbp-cache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            pbp-cache-${{ runner.os }}-
+
+      - name: Install Python & Node dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+          npm ci
+
+      - name: Run unified sync & EdgeOne deploy
+        env:
+          ESPN_SWID: ${{ secrets.ESPN_SWID }}
+          ESPN_S2: ${{ secrets.ESPN_S2 }}
+          EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_DEPLOY_ALWAYS: ${{ inputs.deploy_always }}
+          INPUT_CHECKPOINT: ${{ inputs.checkpoint }}
+          INPUT_WEEK: ${{ inputs.week }}
+        run: |
+          args=(--root . --deploy)
+          if [[ "$INPUT_DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          if [[ "$INPUT_FORCE" == "true" ]]; then
+            args+=(--force)
+          fi
+          if [[ "$INPUT_DEPLOY_ALWAYS" == "true" ]]; then
+            args+=(--deploy-always)
+          fi
+          if [[ -n "$INPUT_CHECKPOINT" && "$INPUT_CHECKPOINT" != "auto" ]]; then
+            args+=(--checkpoint "$INPUT_CHECKPOINT")
+          fi
+          if [[ -n "$INPUT_WEEK" ]]; then
+            args+=(--week "$INPUT_WEEK")
+          fi
+          .venv/bin/python -m src.cli sync "${args[@]}"
+
+      - name: Commit and push updated static data
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          targets=()
+          for path in preview-fusion/data preview-fusion/周报长图.png preview-fusion/build-info.json; do
+            if [[ -e "$path" ]]; then
+              targets+=("$path")
+            fi
+          done
+          if [[ "${#targets[@]}" -eq 0 ]]; then
+            exit 0
+          fi
+          git add -A -- "${targets[@]}"
+          if git diff --cached --quiet; then
+            echo "No static site artifacts changed; skipping commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(sync): auto-update league data and longreport [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
+
+      - name: Notify webhook on failure
+        if: failure()
+        env:
+          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
+          REPO_NAME: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          .venv/bin/python - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          url = os.environ.get("NOTIFY_WEBHOOK_URL", "").strip()
+          if not url:
+              print("NOTIFY_WEBHOOK_URL not set; skipping alert.")
+              raise SystemExit(0)
+
+          msg = (
+              f"[JFFL] GitHub Actions 同步失败\n"
+              f"仓库: {os.environ.get('REPO_NAME')}\n"
+              f"分支: {os.environ.get('REF_NAME')}\n"
+              f"详情: {os.environ.get('RUN_URL')}\n"
+              f"常见排查: ESPN_SWID/ESPN_S2 是否过期或 EDGEONE_API_TOKEN 失效。"
+          )
+          payload = json.dumps({"msgtype": "text", "text": {"content": msg}}, ensure_ascii=False).encode("utf-8")
+          req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+          with urllib.request.urlopen(req, timeout=10) as resp:
+              print("Alert delivered, status:", resp.status)
+          PY

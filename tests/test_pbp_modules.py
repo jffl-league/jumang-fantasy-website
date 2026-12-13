@@ -3,6 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from src.common.config import REPO_ROOT
+from src.pbp import pbp_export
 from src.pbp.baseline import content_hash, inherit_events, rebuild_baseline
 
 
@@ -146,6 +148,10 @@ class TestPbpModules(unittest.TestCase):
         self.assertEqual(entry["points"], 21.25)
         self.assertEqual(entry["projected"], 18.5)
         self.assertEqual(entry["injuryStatus"], "ACTIVE")
+
+    def test_pbp_export_consolidated_and_legacy_dir_removed(self) -> None:
+        self.assertTrue(callable(getattr(pbp_export, "export", None)))
+        self.assertFalse((REPO_ROOT / "_s5_check").exists())
 
 
 if __name__ == "__main__":

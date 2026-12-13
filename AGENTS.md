@@ -5,13 +5,14 @@
 ## 1. 目录分层与模块归属（严禁在根目录堆代码）
 修改或新增代码时，必须按以下职责落到对应目录，**不得**把业务逻辑或业务配置堆到根目录：
 
-- `config/league.json`：集中业务配置（默认联盟 ID、赛季/周次、赛制参数、归档保留数、6 检查点时间表）。
+- `config/league.json`：集中业务配置（默认联盟 ID、赛季/周次、赛制参数、归档保留数、6 检查点时间表、EdgeOne 部署配置）。
+- `src/cli.py` 与 `src/sync.py`：统一 CLI 入口（`python -m src.cli <command>`）及全流程串联编排器。
 - `src/common/`：共享基础设施（`constants.py` 映射常量、`config.py` 配置与 `.env` 加载、`io.py` 二进制原子写盘与备份、`protocol.py` `SYNC_RESULT` / `RELEASE_RESULT` 输出与脱敏）。
 - `src/espn/`：ESPN 抓取、检查点窗口状态机、Cookie 凭据体检与 `espn_raw/` 归档。
 - `src/league/`：`league.json` 构建、阵容解析、比分/分块实证对账、diff 报告、红黑榜重算与放行体检 CLI。
 - `src/models/`：季后赛概率、分区锁定与种子枚举模型（`odds.py`）。
-- `src/pbp/`：NFLverse parquet 缓存下载、基线重建与 PBP 快照刷新编排（底层确定性导出器位于 `_s5_check/pbp_export.py`）。
-- `src/deploy/`：腾讯云部署 zip 打包与凭据防泄露校验。
+- `src/pbp/`：NFLverse parquet 缓存下载、基线重建、PBP 快照刷新编排与确定性导出器（`pbp_export.py`）。
+- `src/deploy/`：腾讯云 EdgeOne Makers 一键部署（`edgeone.py`）、静态站白名单 zip 打包（`pack.py`）与凭据防泄露校验。
 - `preview-fusion/`：静态站前端代码（`*.js` / `*.css` / `index.html`）、长图渲染（`build-long.cjs` / `longreport.cjs`）及生成的站点数据 `preview-fusion/data/`。
 - `tests/`：离线单元测试与前端回归测试（Python `unittest` + Node `tests/frontend/*.test.mjs`）。
 - **根目录兼容薄壳**：`fetch_espn_auto.py`、`build_league_from_raw.py`、`odds_model.py`、`pbp_refresh.py`、`release_check.py`、`_pack_deploy.py` 仅作兼容现有 Windows / WorkBuddy 定时命令的转发入口。**严禁**在这些薄壳或根目录新增业务逻辑或业务常量；所有实现改动必须落在 `src/` 与 `config/`。
@@ -27,7 +28,7 @@
 - 可执行文件探测（如 Chrome / Chromium / Edge、Python）必须同时兼容 Linux、macOS 与 Windows，确保链路无需改代码即可在本机开发、Linux 服务器、容器或 CI 中运行。
 
 ## 4. 凭据与安全隔离
-- 敏感凭据（`ESPN_SWID`、`ESPN_S2`）**只能**从进程环境变量（最高优先级）或仓库根目录被 `.gitignore` 排除的 `.env` 文件读取。
+- 敏感凭据（`ESPN_SWID`、`ESPN_S2`、`EDGEONE_API_TOKEN`）**只能**从进程环境变量（最高优先级）或仓库根目录被 `.gitignore` 排除的 `.env` 文件读取。
 - **严禁**打印、记录日志、落盘写入 `preview-fusion/` 数据/JS/HTML/PNG/部署包，或将真实凭据与 `.env` 提交至 Git。
 
 ## 5. 语言规范、静态检查与显式依赖
