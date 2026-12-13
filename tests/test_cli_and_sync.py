@@ -108,6 +108,37 @@ class TestCliAndSync(unittest.TestCase):
             self.assertEqual(res2["status"], "SYNCED")
             self.assertTrue(res2["deployed"])
 
+    def test_sync_long_built_triggers_deploy_even_if_data_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ran: list[str] = []
+
+            def _long_built_runner(cmd, _cwd):
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    ran.append(sub)
+                    if sub in ("build", "pbp"):
+                        return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                    if sub == "deploy":
+                        return 0, 'SYNC_RESULT {"status": "DEPLOYED"}\n', ""
+                else:
+                    ran.append("long")
+                    return 0, "BUILT v=1 2040x30218 4123456 bytes\n", ""
+                raise AssertionError(f"unexpected cmd {cmd}")
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(
+                    _make_args(root, skip_fetch=True, deploy=True),
+                    runner=_long_built_runner,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(ran, ["build", "pbp", "long", "deploy"])
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "SYNCED")
+            self.assertTrue(res["changed"])
+            self.assertTrue(res["deployed"])
+
     def test_sync_full_pipeline_when_built_and_stops_on_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

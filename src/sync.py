@@ -188,6 +188,8 @@ def run_sync(
         steps["long"] = long_info
         if rc != 0:
             return fail_stage("long", rc)
+        if not args.dry_run and "BUILT " in out:
+            changed = True
 
     # 5. 可选 zip 打包
     if args.pack and not args.dry_run:
