@@ -1,0 +1,302 @@
+"""腾讯云 EdgeOne Makers 一键部署适配器（含白名单打包与凭据防泄露门禁）。"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from src.common.config import REPO_ROOT, load_dotenv_if_present, load_league_config
+from src.common.io import configure_utf8_stdout
+from src.common.protocol import emit_sync, redact, say
+from src.deploy.pack import build_zip, default_out_path, stage_site, validate_site
+
+DEFAULT_PROJECT_NAME = "jumang-fantasy-football-league"
+DEFAULT_DOMAIN = "jumangfantasyfootball.cn"
+DEFAULT_ENVIRONMENT = "production"
+DEFAULT_AREA = "china"
+
+
+def resolve_deploy_config(
+    root: Path,
+    *,
+    project: str | None = None,
+    environment: str | None = None,
+    area: str | None = None,
+) -> dict[str, str]:
+    """按 CLI > 环境变量 > config/league.json > 默认值 解析 EdgeOne 部署配置。"""
+    cfg = load_league_config(root)
+    raw_dep = cfg.get("deploy")
+    dep: dict[str, Any] = raw_dep if isinstance(raw_dep, dict) else {}
+    return {
+        "provider": str(dep.get("provider") or "edgeone"),
+        "projectName": str(
+            project
+            or os.environ.get("EDGEONE_PROJECT_NAME")
+            or dep.get("projectName")
+            or DEFAULT_PROJECT_NAME
+        ),
+        "domain": str(dep.get("domain") or DEFAULT_DOMAIN),
+        "environment": str(
+            environment
+            or os.environ.get("EDGEONE_ENV")
+            or dep.get("environment")
+            or DEFAULT_ENVIRONMENT
+        ),
+        "area": str(area or os.environ.get("EDGEONE_AREA") or dep.get("area") or DEFAULT_AREA),
+    }
+
+
+def resolve_edgeone_token() -> str:
+    """从进程环境变量读取 EdgeOne API Token（不打印、不落盘）。"""
+    return os.environ.get("EDGEONE_API_TOKEN", "").strip()
+
+
+def build_deploy_command(
+    target_dir: Path,
+    project: str,
+    environment: str,
+    area: str,
+    token: str,
+    cli_bin: str | None = None,
+) -> list[str]:
+    """构建跨平台 EdgeOne Makers CLI 部署命令（优先直调 edgeone，其次 npx）。"""
+    direct = cli_bin or os.environ.get("EDGEONE_BIN") or shutil.which("edgeone")
+    args = [
+        "makers",
+        "deploy",
+        str(target_dir),
+        "-n",
+        project,
+        "-e",
+        environment,
+        "--area",
+        area,
+        "-t",
+        token,
+    ]
+    if direct:
+        return [direct, *args]
+    npx_bin = shutil.which("npx") or ("npx.cmd" if os.name == "nt" else "npx")
+    return [npx_bin, "--yes", "edgeone", *args]
+
+
+def mask_command(cmd: list[str], token: str = "") -> list[str]:
+    """对命令参数中的 `-t` / `--token` 值与真实密钥做脱敏掩码。"""
+    masked: list[str] = []
+    hide_next = False
+    for part in cmd:
+        if hide_next:
+            masked.append("***")
+            hide_next = False
+            continue
+        if part in ("-t", "--token"):
+            masked.append(part)
+            hide_next = True
+            continue
+        if token and token in part:
+            masked.append(part.replace(token, "***"))
+            continue
+        masked.append(part)
+    return masked
+
+
+def deploy_site(
+    root: Path,
+    *,
+    project: str | None = None,
+    environment: str | None = None,
+    area: str | None = None,
+    token: str | None = None,
+    dry_run: bool = False,
+    zip_only: bool = False,
+    json_only: bool = False,
+    cli_bin: str | None = None,
+    runner: Callable[..., Any] = subprocess.run,
+) -> int:
+    """校验静态站白名单与凭据泄露后，执行 zip 打包或 EdgeOne Makers 一键部署。"""
+    load_dotenv_if_present(root)
+    cfg = resolve_deploy_config(root, project=project, environment=environment, area=area)
+    site = root / "preview-fusion"
+
+    rel, missing, bad = validate_site(site)
+    if missing:
+        if not json_only:
+            say("[DEPLOY] 缺少必要发布文件：%s" % ", ".join(missing))
+        emit_sync(
+            {
+                "status": "MISSING_FILES",
+                "exitCode": 1,
+                "missing": missing,
+                "project": cfg["projectName"],
+            }
+        )
+        return 1
+    if bad:
+        if not json_only:
+            say("[DEPLOY] 拦截到疑似凭据泄露：%s" % ", ".join(bad))
+        emit_sync(
+            {
+                "status": "CREDENTIAL_RISK",
+                "exitCode": 2,
+                "risks": bad,
+                "project": cfg["projectName"],
+            }
+        )
+        return 2
+
+    if zip_only:
+        out_zip = default_out_path(root, site)
+        summary = build_zip(site, out_zip, rel)
+        summary.pop("names", None)
+        if not json_only:
+            say("[DEPLOY] 已生成部署 zip：%s（%d 文件）" % (out_zip.name, summary["entries"]))
+        emit_sync(
+            {
+                "status": "PACKED",
+                "exitCode": 0,
+                "project": cfg["projectName"],
+                "domain": cfg["domain"],
+                **summary,
+            }
+        )
+        return 0
+
+    resolved_token = token if token is not None else resolve_edgeone_token()
+
+    with tempfile.TemporaryDirectory(prefix="jffl_edgeone_") as tmp_dir:
+        stage_dir = Path(tmp_dir)
+        copied = stage_site(site, stage_dir, rel)
+        cmd = build_deploy_command(
+            stage_dir,
+            cfg["projectName"],
+            cfg["environment"],
+            cfg["area"],
+            resolved_token or "<EDGEONE_API_TOKEN>",
+            cli_bin=cli_bin,
+        )
+        masked_cmd = mask_command(cmd, resolved_token)
+
+        if dry_run:
+            if not json_only:
+                say(
+                    "[DEPLOY] DRY_RUN：白名单 %d 文件通过安全校验 → %s (%s / %s)"
+                    % (copied, cfg["projectName"], cfg["environment"], cfg["area"])
+                )
+            emit_sync(
+                {
+                    "status": "DRY_RUN",
+                    "exitCode": 0,
+                    "provider": cfg["provider"],
+                    "project": cfg["projectName"],
+                    "domain": cfg["domain"],
+                    "environment": cfg["environment"],
+                    "area": cfg["area"],
+                    "entries": copied,
+                    "tokenPresent": bool(resolved_token),
+                    "command": masked_cmd,
+                }
+            )
+            return 0
+
+        if not resolved_token:
+            detail = "缺少 EDGEONE_API_TOKEN；请在运行环境变量或项目根目录 .env 中设置。"
+            if not json_only:
+                say("[DEPLOY] TOKEN_MISSING: " + detail)
+            emit_sync(
+                {
+                    "status": "TOKEN_MISSING",
+                    "exitCode": 3,
+                    "project": cfg["projectName"],
+                    "domain": cfg["domain"],
+                    "detail": detail,
+                }
+            )
+            return 3
+
+        if not json_only:
+            say(
+                "[DEPLOY] 正在上传 %d 个文件到 EdgeOne Makers (%s / %s)..."
+                % (copied, cfg["projectName"], cfg["environment"])
+            )
+        try:
+            proc = runner(cmd, cwd=str(root), capture_output=True, text=True, check=False)
+        except FileNotFoundError as e:
+            detail = redact("未找到 EdgeOne CLI / npx：%s" % e, resolved_token)
+            if not json_only:
+                say("[DEPLOY] CLI_MISSING: " + detail)
+            emit_sync(
+                {
+                    "status": "CLI_MISSING",
+                    "exitCode": 4,
+                    "project": cfg["projectName"],
+                    "detail": detail,
+                }
+            )
+            return 4
+
+    out_text = redact((proc.stdout or "").strip(), resolved_token)
+    err_text = redact((proc.stderr or "").strip(), resolved_token)
+    if proc.returncode != 0:
+        if not json_only:
+            say("[DEPLOY] DEPLOY_FAILED (rc=%s): %s" % (proc.returncode, err_text or out_text))
+        emit_sync(
+            {
+                "status": "DEPLOY_FAILED",
+                "exitCode": 4,
+                "returncode": proc.returncode,
+                "project": cfg["projectName"],
+                "domain": cfg["domain"],
+                "environment": cfg["environment"],
+                "area": cfg["area"],
+                "stdout": out_text[-800:],
+                "stderr": err_text[-800:],
+            }
+        )
+        return 4
+
+    if not json_only:
+        say("[DEPLOY] DEPLOYED：%s（%d 文件 → %s）" % (cfg["projectName"], copied, cfg["domain"]))
+    emit_sync(
+        {
+            "status": "DEPLOYED",
+            "exitCode": 0,
+            "provider": cfg["provider"],
+            "project": cfg["projectName"],
+            "domain": cfg["domain"],
+            "environment": cfg["environment"],
+            "area": cfg["area"],
+            "entries": copied,
+            "stdout": out_text[-800:],
+        }
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="腾讯云 EdgeOne Makers 一键部署")
+    ap.add_argument("--root", help="项目根目录（默认仓库根目录）")
+    ap.add_argument("--project", help="覆盖 EdgeOne Makers 项目名")
+    ap.add_argument("--env", choices=("production", "preview"), help="目标环境（默认 production）")
+    ap.add_argument("--area", choices=("china", "global"), help="加速区域（默认 china）")
+    ap.add_argument("--dry-run", action="store_true", help="仅校验站点文件与命令，不实际上传")
+    ap.add_argument("--zip-only", action="store_true", help="仅生成腾讯云部署 zip 包")
+    ap.add_argument("--json-only", action="store_true", help="仅输出 SYNC_RESULT")
+    args = ap.parse_args(argv)
+
+    configure_utf8_stdout()
+    root = Path(args.root).resolve() if args.root else REPO_ROOT
+    return deploy_site(
+        root,
+        project=args.project,
+        environment=args.env,
+        area=args.area,
+        dry_run=args.dry_run,
+        zip_only=args.zip_only,
+        json_only=args.json_only,
+    )

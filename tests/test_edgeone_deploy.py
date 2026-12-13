@@ -1,0 +1,207 @@
+import contextlib
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from src.deploy import edgeone, pack
+
+
+def _seed_site(root: Path, week: int = 14) -> Path:
+    site = root / "preview-fusion"
+    (site / "assets").mkdir(parents=True)
+    (site / "data").mkdir(parents=True)
+    for rel in pack.FILES:
+        if rel == "周报长图.png":
+            (site / rel).write_bytes(b"\x89PNG\r\n\x1a\n")
+        else:
+            (site / rel).write_text("/* ok */\n", encoding="utf-8")
+    (site / "assets" / "logo.png").write_bytes(b"png")
+    (site / "data" / "league.json").write_text(json.dumps({"week": week}), encoding="utf-8")
+    # Build-only scripts that must NOT be staged into EdgeOne upload dir
+    (site / "build-long.cjs").write_text("// build script\n", encoding="utf-8")
+    (site / "longreport.cjs").write_text("// template\n", encoding="utf-8")
+    return site
+
+
+def _last_sync_result(output: str) -> dict:
+    for line in reversed(output.splitlines()):
+        if line.startswith("SYNC_RESULT "):
+            return json.loads(line[len("SYNC_RESULT ") :])
+    raise AssertionError(f"Missing SYNC_RESULT line in output:\n{output}")
+
+
+class TestEdgeOneDeploy(unittest.TestCase):
+    def test_config_precedence_cli_over_env_over_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir()
+            (root / "config" / "league.json").write_text(
+                json.dumps(
+                    {
+                        "deploy": {
+                            "provider": "edgeone",
+                            "projectName": "file-proj",
+                            "domain": "example.cn",
+                            "environment": "preview",
+                            "area": "global",
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with mock.patch.dict(
+                os.environ,
+                {"EDGEONE_PROJECT_NAME": "env-proj", "EDGEONE_ENV": "production"},
+                clear=False,
+            ):
+                cfg_env = edgeone.resolve_deploy_config(root)
+                self.assertEqual(cfg_env["projectName"], "env-proj")
+                self.assertEqual(cfg_env["environment"], "production")
+                self.assertEqual(cfg_env["area"], "global")
+
+                cfg_cli = edgeone.resolve_deploy_config(
+                    root, project="cli-proj", environment="preview", area="china"
+                )
+                self.assertEqual(cfg_cli["projectName"], "cli-proj")
+                self.assertEqual(cfg_cli["environment"], "preview")
+                self.assertEqual(cfg_cli["area"], "china")
+
+    def test_mask_command_and_stage_site_exclude_build_scripts(self) -> None:
+        cmd = edgeone.build_deploy_command(
+            Path("/tmp/stage"),
+            "proj",
+            "production",
+            "china",
+            "secret-tok-123",
+            cli_bin="edgeone",
+        )
+        masked = edgeone.mask_command(cmd, "secret-tok-123")
+        self.assertNotIn("secret-tok-123", " ".join(masked))
+        t_idx = masked.index("-t")
+        self.assertEqual(masked[t_idx + 1], "***")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            site = _seed_site(root)
+            rel, missing, bad = pack.validate_site(site)
+            self.assertEqual(missing, [])
+            self.assertEqual(bad, [])
+            stage = root / "stage"
+            copied = pack.stage_site(site, stage, rel)
+            self.assertGreater(copied, 0)
+            self.assertTrue((stage / "index.html").is_file())
+            self.assertTrue((stage / "data" / "league.json").is_file())
+            self.assertTrue((stage / "assets" / "logo.png").is_file())
+            self.assertTrue((stage / "周报长图.png").is_file())
+            self.assertFalse((stage / "build-long.cjs").exists())
+            self.assertFalse((stage / "longreport.cjs").exists())
+
+    def test_deploy_missing_files_and_credential_risks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            site = _seed_site(root)
+            (site / "index.html").unlink()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = edgeone.deploy_site(root, dry_run=True)
+            self.assertEqual(rc, 1)
+            self.assertEqual(_last_sync_result(buf.getvalue())["status"], "MISSING_FILES")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            site = _seed_site(root)
+            (site / "app.js").write_text("const tok = 'EDGEONE_API_TOKEN';\n", encoding="utf-8")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = edgeone.deploy_site(root, dry_run=True)
+            self.assertEqual(rc, 2)
+            self.assertEqual(_last_sync_result(buf.getvalue())["status"], "CREDENTIAL_RISK")
+
+    def test_deploy_dry_run_and_missing_token(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_site(root)
+            called = False
+
+            def _never_run(*_a, **_kw):
+                nonlocal called
+                called = True
+                raise AssertionError("runner should not execute on dry-run")
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = edgeone.deploy_site(root, token="", dry_run=True, runner=_never_run)
+            self.assertEqual(rc, 0)
+            self.assertFalse(called)
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "DRY_RUN")
+            self.assertFalse(res["tokenPresent"])
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = edgeone.deploy_site(root, token="", dry_run=False, runner=_never_run)
+            self.assertEqual(rc2, 3)
+            self.assertEqual(_last_sync_result(buf2.getvalue())["status"], "TOKEN_MISSING")
+
+    def test_deploy_runner_success_failure_and_redaction(self) -> None:
+        secret = "tok-very-secret-xyz"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_site(root)
+            captured_cmds: list[list[str]] = []
+
+            def _ok_runner(cmd, **_kw):
+                captured_cmds.append(cmd)
+                stage_path = Path(cmd[cmd.index("deploy") + 1])
+                self.assertTrue((stage_path / "index.html").is_file())
+                self.assertFalse((stage_path / "build-long.cjs").exists())
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=f"Deployed with {secret} ok", stderr=""
+                )
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = edgeone.deploy_site(root, token=secret, cli_bin="edgeone", runner=_ok_runner)
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertNotIn(secret, out)
+            res = _last_sync_result(out)
+            self.assertEqual(res["status"], "DEPLOYED")
+            self.assertEqual(len(captured_cmds), 1)
+
+            def _fail_runner(cmd, **_kw):
+                return subprocess.CompletedProcess(
+                    cmd, 1, stdout="", stderr=f"auth failed for {secret}"
+                )
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = edgeone.deploy_site(
+                    root, token=secret, cli_bin="edgeone", runner=_fail_runner
+                )
+            self.assertEqual(rc2, 4)
+            out2 = buf2.getvalue()
+            self.assertNotIn(secret, out2)
+            self.assertEqual(_last_sync_result(out2)["status"], "DEPLOY_FAILED")
+
+    def test_deploy_zip_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_site(root, week=15)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = edgeone.deploy_site(root, zip_only=True)
+            self.assertEqual(rc, 0)
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "PACKED")
+            self.assertTrue((root / res["out"]).is_file())
+            self.assertTrue(res["crc_ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,270 @@
+"""JFFL 全流程串联编排器：fetch → build → pbp → long → pack / deploy。"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from src.common.config import REPO_ROOT
+from src.common.io import configure_utf8_stdout
+from src.common.protocol import emit_sync, say
+
+CHECKPOINT_TAGS = ("A", "B", "C", "D", "E", "F")
+
+
+def parse_protocol_line(stdout: str, prefix: str = "SYNC_RESULT ") -> dict[str, Any] | None:
+    """从子进程输出中提取最后一条 SYNC_RESULT JSON。"""
+    for line in reversed(stdout.splitlines()):
+        if line.startswith(prefix):
+            raw = line[len(prefix) :].strip()
+            try:
+                parsed = json.loads(raw)
+                return parsed if isinstance(parsed, dict) else None
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
+def default_step_runner(cmd: list[str], cwd: Path) -> tuple[int, str, str]:
+    """执行子命令并返回 (returncode, stdout, stderr)。"""
+    proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, check=False)
+    return proc.returncode, proc.stdout or "", proc.stderr or ""
+
+
+def _cli_cmd(subcmd: str, *extra: str) -> list[str]:
+    return [sys.executable, "-m", "src.cli", subcmd, *extra]
+
+
+def _step_info(rc: int, parsed: dict[str, Any] | None, stderr: str) -> dict[str, Any]:
+    info: dict[str, Any] = dict(parsed or {})
+    info.setdefault("exitCode", rc)
+    if rc != 0 and stderr.strip() and "detail" not in info:
+        info["stderr"] = stderr.strip()[-500:]
+    return info
+
+
+def run_sync(
+    args: argparse.Namespace,
+    *,
+    runner: Callable[[list[str], Path], tuple[int, str, str]] = default_step_runner,
+) -> int:
+    """按顺序串联同步流水线；任一关键环节失败或窗口外自动停止。"""
+    root = Path(args.root).resolve() if args.root else REPO_ROOT
+    steps: dict[str, Any] = {}
+    changed = False
+    deployed = False
+    checkpoint = args.checkpoint
+
+    def fail_stage(stage: str, rc: int) -> int:
+        if not args.json_only:
+            say("[ALL] %s 阶段失败（exitCode=%d），流水线中止。" % (stage, rc))
+        emit_sync(
+            {
+                "status": f"{stage.upper()}_FAILED",
+                "exitCode": rc,
+                "changed": changed,
+                "steps": steps,
+            }
+        )
+        return rc
+
+    # 1. ESPN 抓取
+    if not args.skip_fetch:
+        fetch_cmd = _cli_cmd("fetch", "--root", str(root))
+        if args.season is not None:
+            fetch_cmd.extend(["--season", str(args.season)])
+        if args.week is not None:
+            fetch_cmd.extend(["--week", str(args.week)])
+        if args.league_id is not None:
+            fetch_cmd.extend(["--league-id", str(args.league_id)])
+        if args.force:
+            fetch_cmd.append("--force")
+        if args.dry_run:
+            fetch_cmd.append("--dry-run")
+        if args.json_only:
+            fetch_cmd.append("--json-only")
+
+        rc, out, err = runner(fetch_cmd, REPO_ROOT)
+        parsed = parse_protocol_line(out)
+        steps["fetch"] = _step_info(rc, parsed, err)
+        if rc != 0:
+            return fail_stage("fetch", rc)
+
+        fetch_status = (parsed or {}).get("status")
+        if fetch_status == "SKIP_OUTSIDE_WINDOW":
+            if not args.json_only:
+                say("[ALL] 当前不在检查点窗口内，跳过后续构建与部署。")
+            emit_sync(
+                {
+                    "status": "SKIP_OUTSIDE_WINDOW",
+                    "exitCode": 0,
+                    "changed": False,
+                    "steps": steps,
+                }
+            )
+            return 0
+
+        fetched_cp = (parsed or {}).get("checkpoint")
+        if not checkpoint and isinstance(fetched_cp, str) and fetched_cp in CHECKPOINT_TAGS:
+            checkpoint = fetched_cp
+
+        if args.dry_run and not list((root / "espn_raw").glob("espn_*.json")):
+            emit_sync(
+                {
+                    "status": "DRY_RUN",
+                    "exitCode": 0,
+                    "changed": False,
+                    "steps": steps,
+                }
+            )
+            return 0
+
+    # 2. 构建 league.json + odds + friend-report
+    build_cmd = _cli_cmd("build", "--root", str(root))
+    if args.week is not None:
+        build_cmd.extend(["--week", str(args.week)])
+    if checkpoint:
+        build_cmd.extend(["--checkpoint", checkpoint])
+    if args.dry_run:
+        build_cmd.append("--dry-run")
+    if args.json_only:
+        build_cmd.append("--json-only")
+
+    rc, out, err = runner(build_cmd, REPO_ROOT)
+    parsed = parse_protocol_line(out)
+    steps["build"] = _step_info(rc, parsed, err)
+    if rc != 0:
+        return fail_stage("build", rc)
+    if (parsed or {}).get("status") == "BUILT":
+        changed = True
+
+    # 3. 刷新 PBP 胜率曲线快照
+    if not args.skip_pbp:
+        pbp_cmd = _cli_cmd("pbp", "--root", str(root))
+        if args.season is not None:
+            pbp_cmd.extend(["--season", str(args.season)])
+        if args.week is not None:
+            pbp_cmd.extend(["--week", str(args.week)])
+        if args.force:
+            pbp_cmd.append("--force")
+        if args.dry_run:
+            pbp_cmd.append("--dry-run")
+        if args.json_only:
+            pbp_cmd.append("--json-only")
+
+        rc, out, err = runner(pbp_cmd, REPO_ROOT)
+        parsed = parse_protocol_line(out)
+        steps["pbp"] = _step_info(rc, parsed, err)
+        if rc != 0:
+            return fail_stage("pbp", rc)
+        if (parsed or {}).get("status") == "BUILT":
+            changed = True
+
+    # 4. 周报长图
+    if not args.skip_long:
+        node_bin = shutil.which("node") or "node"
+        long_cmd = [
+            node_bin,
+            str(root / "preview-fusion" / "build-long.cjs"),
+            f"--root={root}",
+        ]
+        if args.dry_run:
+            long_cmd.append("--dry-run")
+        elif args.force:
+            long_cmd.append("--force")
+
+        rc, out, err = runner(long_cmd, REPO_ROOT)
+        long_info: dict[str, Any] = {"exitCode": rc}
+        if out.strip():
+            long_info["output"] = out.strip().splitlines()[-1]
+        if rc != 0 and err.strip():
+            long_info["stderr"] = err.strip()[-500:]
+        steps["long"] = long_info
+        if rc != 0:
+            return fail_stage("long", rc)
+
+    # 5. 可选 zip 打包
+    if args.pack and not args.dry_run:
+        pack_cmd = _cli_cmd("pack", "--root", str(root))
+        rc, out, err = runner(pack_cmd, REPO_ROOT)
+        pack_info: dict[str, Any] = {"exitCode": rc}
+        if out.strip():
+            try:
+                pack_info.update(json.loads(out.splitlines()[0]))
+            except json.JSONDecodeError:
+                pack_info["stdout"] = out.splitlines()[0]
+        if rc != 0 and err.strip():
+            pack_info["stderr"] = err.strip()[-500:]
+        steps["pack"] = pack_info
+        if rc != 0:
+            return fail_stage("pack", rc)
+
+    # 6. 可选 EdgeOne Makers 一键部署
+    if args.deploy:
+        if not (changed or args.deploy_always or args.dry_run):
+            steps["deploy"] = {"status": "SKIPPED_NO_CHANGE", "exitCode": 0}
+        else:
+            deploy_cmd = _cli_cmd("deploy", "--root", str(root))
+            if args.project:
+                deploy_cmd.extend(["--project", args.project])
+            if args.env:
+                deploy_cmd.extend(["--env", args.env])
+            if args.area:
+                deploy_cmd.extend(["--area", args.area])
+            if args.dry_run:
+                deploy_cmd.append("--dry-run")
+            if args.json_only:
+                deploy_cmd.append("--json-only")
+
+            rc, out, err = runner(deploy_cmd, REPO_ROOT)
+            parsed = parse_protocol_line(out)
+            steps["deploy"] = _step_info(rc, parsed, err)
+            if rc != 0:
+                return fail_stage("deploy", rc)
+            if (parsed or {}).get("status") == "DEPLOYED":
+                deployed = True
+
+    final_status = (
+        "DRY_RUN" if args.dry_run else ("SYNCED" if (changed or deployed) else "NO_CHANGE")
+    )
+    emit_sync(
+        {
+            "status": final_status,
+            "exitCode": 0,
+            "changed": changed,
+            "deployed": deployed,
+            "steps": steps,
+        }
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="JFFL 全流程同步：抓取 → 构建 → PBP → 长图 → 部署")
+    ap.add_argument("--root", help="项目根目录（默认仓库根目录）")
+    ap.add_argument("--season", type=int)
+    ap.add_argument("--week", type=int)
+    ap.add_argument("--league-id", type=int)
+    ap.add_argument("--checkpoint", choices=CHECKPOINT_TAGS, help="显式指定检查点 A–F")
+    ap.add_argument("--force", action="store_true", help="跳过检查点窗口与缓存强制重算")
+    ap.add_argument("--dry-run", action="store_true", help="全流程演练，不写数据、不上传线上")
+    ap.add_argument("--skip-fetch", action="store_true", help="跳过 ESPN 抓取，复用 espn_raw/")
+    ap.add_argument("--skip-pbp", action="store_true", help="跳过 PBP 刷新")
+    ap.add_argument("--skip-long", action="store_true", help="跳过周报长图渲染")
+    ap.add_argument("--pack", action="store_true", help="生成腾讯云部署 zip 包")
+    ap.add_argument("--deploy", action="store_true", help="构建有变更时自动部署至 EdgeOne Makers")
+    ap.add_argument("--deploy-always", action="store_true", help="即使数据未变更也强制执行 deploy")
+    ap.add_argument("--project", help="覆盖 EdgeOne Makers 项目名")
+    ap.add_argument("--env", choices=("production", "preview"), help="EdgeOne 部署环境")
+    ap.add_argument("--area", choices=("china", "global"), help="EdgeOne 加速区域")
+    ap.add_argument("--json-only", action="store_true", help="精简日志，仅输出协议 JSON")
+    args = ap.parse_args(argv)
+
+    configure_utf8_stdout()
+    return run_sync(args)

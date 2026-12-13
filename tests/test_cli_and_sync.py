@@ -1,0 +1,185 @@
+import argparse
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from src import cli, sync
+
+
+def _last_sync_result(output: str) -> dict:
+    for line in reversed(output.splitlines()):
+        if line.startswith("SYNC_RESULT "):
+            return json.loads(line[len("SYNC_RESULT ") :])
+    raise AssertionError(f"Missing SYNC_RESULT in:\n{output}")
+
+
+def _make_args(root: Path, **overrides) -> argparse.Namespace:
+    defaults = {
+        "root": str(root),
+        "season": 2026,
+        "week": 14,
+        "league_id": None,
+        "checkpoint": None,
+        "force": False,
+        "dry_run": False,
+        "skip_fetch": False,
+        "skip_pbp": False,
+        "skip_long": False,
+        "pack": False,
+        "deploy": False,
+        "deploy_always": False,
+        "project": None,
+        "env": None,
+        "area": None,
+        "json_only": True,
+    }
+    defaults.update(overrides)
+    return argparse.Namespace(**defaults)
+
+
+class TestCliAndSync(unittest.TestCase):
+    def test_cli_check_self_test_and_unknown_command(self) -> None:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = cli.main(["check", "--self-test", "--json-only"])
+        self.assertEqual(rc, 0)
+        self.assertIn("SELF_TEST_PASS", buf.getvalue())
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            bad_rc = cli.main(["nonexistent-cmd"])
+        self.assertEqual(bad_rc, 2)
+        self.assertIn("未知子命令", err.getvalue())
+
+    def test_sync_short_circuits_outside_checkpoint_window(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            calls: list[list[str]] = []
+
+            def _runner(cmd, _cwd):
+                calls.append(cmd)
+                return 0, 'SYNC_RESULT {"status": "SKIP_OUTSIDE_WINDOW", "exitCode": 0}\n', ""
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(_make_args(root, deploy=True), runner=_runner)
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][2:4], ["src.cli", "fetch"])
+            self.assertEqual(_last_sync_result(buf.getvalue())["status"], "SKIP_OUTSIDE_WINDOW")
+
+    def test_sync_no_change_skips_deploy_unless_deploy_always(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "espn_raw").mkdir()
+            (root / "espn_raw" / "espn_2026_w14.json").write_text("{}", encoding="utf-8")
+
+            def _no_change_runner(cmd, _cwd):
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "fetch":
+                        return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "E"}\n', ""
+                    if sub in ("build", "pbp"):
+                        return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                    if sub == "deploy":
+                        return 0, 'SYNC_RESULT {"status": "DEPLOYED"}\n', ""
+                return 0, "NO_CHANGE\n", ""
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(_make_args(root, deploy=True), runner=_no_change_runner)
+            self.assertEqual(rc, 0)
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "NO_CHANGE")
+            self.assertFalse(res["deployed"])
+            self.assertEqual(res["steps"]["deploy"]["status"], "SKIPPED_NO_CHANGE")
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = sync.run_sync(
+                    _make_args(root, deploy=True, deploy_always=True),
+                    runner=_no_change_runner,
+                )
+            self.assertEqual(rc2, 0)
+            res2 = _last_sync_result(buf2.getvalue())
+            self.assertEqual(res2["status"], "SYNCED")
+            self.assertTrue(res2["deployed"])
+
+    def test_sync_full_pipeline_when_built_and_stops_on_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ran: list[str] = []
+
+            def _built_runner(cmd, _cwd):
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    ran.append(sub)
+                    if sub == "fetch":
+                        return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "D"}\n', ""
+                    if sub == "build":
+                        return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                    if sub == "pbp":
+                        return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                    if sub == "deploy":
+                        return 0, 'SYNC_RESULT {"status": "DEPLOYED"}\n', ""
+                else:
+                    ran.append("long")
+                    return 0, "BUILT\n", ""
+                raise AssertionError(f"unexpected cmd {cmd}")
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(_make_args(root, deploy=True), runner=_built_runner)
+            self.assertEqual(rc, 0)
+            self.assertEqual(ran, ["fetch", "build", "pbp", "long", "deploy"])
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "SYNCED")
+            self.assertTrue(res["changed"])
+            self.assertTrue(res["deployed"])
+
+            # Failure in build aborts pipeline before pbp/long/deploy
+            ran_fail: list[str] = []
+
+            def _fail_build_runner(cmd, _cwd):
+                sub = cmd[cmd.index("src.cli") + 1] if "src.cli" in cmd else "long"
+                ran_fail.append(sub)
+                if sub == "build":
+                    return 2, 'SYNC_RESULT {"status": "INCONSISTENT", "exitCode": 2}\n', ""
+                return 0, 'SYNC_RESULT {"status": "FETCHED"}\n', ""
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = sync.run_sync(_make_args(root, deploy=True), runner=_fail_build_runner)
+            self.assertEqual(rc2, 2)
+            self.assertEqual(ran_fail, ["fetch", "build"])
+            self.assertEqual(_last_sync_result(buf2.getvalue())["status"], "BUILD_FAILED")
+
+    def test_sync_dry_run_forwards_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "espn_raw").mkdir()
+            (root / "espn_raw" / "espn_2026_w14.json").write_text("{}", encoding="utf-8")
+            seen_cmds: list[list[str]] = []
+
+            def _dry_runner(cmd, _cwd):
+                seen_cmds.append(cmd)
+                if "src.cli" in cmd:
+                    return 0, 'SYNC_RESULT {"status": "DRY_RUN", "exitCode": 0}\n', ""
+                return 0, "DRY_RUN\n", ""
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(
+                    _make_args(root, dry_run=True, deploy=True, skip_fetch=True),
+                    runner=_dry_runner,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(_last_sync_result(buf.getvalue())["status"], "DRY_RUN")
+            self.assertTrue(all("--dry-run" in c for c in seen_cmds))
+
+
+if __name__ == "__main__":
+    unittest.main()

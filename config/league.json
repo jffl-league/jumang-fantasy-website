@@ -16,5 +16,12 @@
     { "tag": "D", "label": "周日夜赛", "times": [[0, 12, 30], [0, 13, 30]] },
     { "tag": "E", "label": "周一夜赛", "times": [[1, 12, 30], [1, 13, 30]] },
     { "tag": "F", "label": "全周收官", "times": [[1, 20, 0]] }
-  ]
+  ],
+  "deploy": {
+    "provider": "edgeone",
+    "projectName": "jumang-fantasy-football-league",
+    "domain": "jumangfantasyfootball.cn",
+    "environment": "production",
+    "area": "china"
+  }
 }

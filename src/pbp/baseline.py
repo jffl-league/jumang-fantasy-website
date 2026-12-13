@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 from pathlib import Path
 
-from src.common.config import REPO_ROOT
 from src.common.constants import PBP_POSITION_MAP, PBP_SLOT_MAP
 from src.common.io import read_json
 from src.common.protocol import say
@@ -92,10 +90,7 @@ def content_hash(snap: dict) -> str:
 
 def rebuild_baseline(raw: dict, base: dict, season: int, week: int):
     """以 raw 为权威重建基线 roster，使导出器 7 道校验天然满足。"""
-    exporter_dir = str(REPO_ROOT / "_s5_check")
-    if exporter_dir not in sys.path:
-        sys.path.insert(0, exporter_dir)
-    import pbp_export as pe
+    from src.pbp import pbp_export as pe
 
     pid2nfl = {
         p["id"]: p.get("nflTeam") for t in base["teams"] for p in t["roster"] if p.get("nflTeam")

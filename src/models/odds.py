@@ -277,13 +277,13 @@ def recompute(league, payload):
     }
 
 
-def main():
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="重算积分榜种子/资格/概率")
     ap.add_argument("--league", default="preview-fusion/data/league.json")
     ap.add_argument("--payload", required=True)
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--report", action="store_true")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     with open(args.league, encoding="utf-8") as f:
         league = json.load(f)
