@@ -119,6 +119,7 @@ jobs:
           ESPN_S2: ${{ secrets.ESPN_S2 }}
           EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REF_NAME: ${{ github.ref_name }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_FORCE: ${{ inputs.force }}
           INPUT_DEPLOY_ALWAYS: ${{ inputs.deploy_always }}
@@ -145,6 +146,9 @@ jobs:
           if [[ -n "$INPUT_WEEK" ]]; then
             args+=(--week "$INPUT_WEEK")
           fi
+          if [[ "$REF_NAME" == "prod" && "$INPUT_DRY_RUN" != "true" && ( -z "$INPUT_DEPLOY_ENV" || "$INPUT_DEPLOY_ENV" == "production" ) ]]; then
+            args+=(--write-status)
+          fi
           .venv/bin/python -m src.cli sync "${args[@]}"
 
       - name: Upload sync diagnostic log
@@ -152,7 +156,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: sync-summary-${{ github.run_id }}
-          path: logs/sync-summary.json
+          path: logs/
           retention-days: 30
           if-no-files-found: ignore
 

@@ -17,6 +17,12 @@ from typing import Any
 from src.common.config import REPO_ROOT
 from src.common.constants import BJT
 from src.common.io import configure_utf8_stdout
+from src.common.logging import (
+    append_jsonl_history,
+    build_log_entry,
+    compute_schedule_drift,
+    update_sync_status_file,
+)
 from src.common.protocol import emit_sync, say
 from src.common.summary import write_summary_outputs
 
@@ -63,8 +69,10 @@ def run_sync(
     root = Path(args.root).resolve() if args.root else REPO_ROOT
     summary_json_arg = getattr(args, "summary_json", None)
     summary_json_path = Path(summary_json_arg).resolve() if summary_json_arg else None
+    write_status = bool(getattr(args, "write_status", False))
     t_pipeline = time.monotonic()
-    started_at_bjt = datetime.now(BJT).isoformat(timespec="seconds")
+    started_dt = datetime.now(BJT)
+    started_at_bjt = started_dt.isoformat(timespec="seconds")
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
     run_url = os.environ.get("RUN_URL", "")
     steps: dict[str, Any] = {}
@@ -73,7 +81,9 @@ def run_sync(
     checkpoint = args.checkpoint
 
     def finalize(payload: dict[str, Any], rc: int) -> int:
+        drift_info = compute_schedule_drift(started_dt, checkpoint)
         payload = {
+            **drift_info,
             **payload,
             "startedAt": started_at_bjt,
             "finishedAt": datetime.now(BJT).isoformat(timespec="seconds"),
@@ -86,6 +96,12 @@ def run_sync(
             event_name=event_name,
             run_url=run_url,
         )
+        log_entry = build_log_entry(payload, trigger=event_name, run_url=run_url)
+        append_jsonl_history(root / "logs" / "sync-history.jsonl", log_entry)
+        if write_status and not args.dry_run and (changed or deployed or rc != 0):
+            update_sync_status_file(
+                root / "preview-fusion" / "data" / "sync-status.json", log_entry
+            )
         return rc
 
     def fail_stage(stage: str, rc: int) -> int:
@@ -313,6 +329,11 @@ def main(argv: list[str] | None = None) -> int:
         help="EdgeOne 加速区域",
     )
     ap.add_argument("--summary-json", help="可选：写出完整诊断摘要 JSON 文件路径")
+    ap.add_argument(
+        "--write-status",
+        action="store_true",
+        help="数据变更或失败时更新 preview-fusion/data/sync-status.json 只读状态快照",
+    )
     ap.add_argument("--json-only", action="store_true", help="精简日志，仅输出协议 JSON")
     args = ap.parse_args(argv)
 

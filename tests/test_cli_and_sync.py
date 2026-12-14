@@ -35,6 +35,8 @@ def _make_args(root: Path, **overrides) -> argparse.Namespace:
         "project": None,
         "env": None,
         "area": None,
+        "summary_json": None,
+        "write_status": False,
         "json_only": True,
     }
     defaults.update(overrides)
@@ -222,6 +224,37 @@ class TestCliAndSync(unittest.TestCase):
             write_summary_outputs(saved, step_summary_path=step_md, event_name="workflow_dispatch")
             md_written = step_md.read_text(encoding="utf-8")
             self.assertIn("workflow_dispatch", md_written)
+            self.assertIn("调度漂移=", md_written)
+            self.assertTrue((root / "logs" / "sync-history.jsonl").is_file())
+            self.assertFalse((root / "preview-fusion" / "data" / "sync-status.json").exists())
+
+            # With --write-status, SKIP_OUTSIDE_WINDOW skips status file, while BUILT updates it
+            status_path = root / "preview-fusion" / "data" / "sync-status.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc_skip = sync.run_sync(
+                    _make_args(root, write_status=True),
+                    runner=lambda _c, _d: (
+                        0,
+                        'SYNC_RESULT {"status": "SKIP_OUTSIDE_WINDOW", "exitCode": 0}\n',
+                        "",
+                    ),
+                )
+            self.assertEqual(rc_skip, 0)
+            self.assertFalse(status_path.exists())
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc_built = sync.run_sync(
+                    _make_args(
+                        root, skip_fetch=True, skip_pbp=True, skip_long=True, write_status=True
+                    ),
+                    runner=lambda _c, _d: (
+                        0,
+                        'SYNC_RESULT {"status": "BUILT", "exitCode": 0}\n',
+                        "",
+                    ),
+                )
+            self.assertEqual(rc_built, 0)
+            self.assertTrue(status_path.is_file())
 
     def test_sync_dry_run_forwards_flags(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

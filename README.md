@@ -20,7 +20,8 @@ JFFL-Fantasy-Web/
 │   │   ├── pbp-snapshot.json    逐档胜率曲线与关键事件
 │   │   ├── pbp-manifest.json    快照哈希门禁
 │   │   ├── friend-report.json   红黑榜
-│   │   └── bye-weeks.json       轮空周配置
+│   │   ├── bye-weeks.json       轮空周配置
+│   │   └── sync-status.json     可选只读同步健康状态快照（由 --write-status 生成）
 │   ├── build-long.cjs           周报长图增量构建入口
 │   ├── longreport.cjs           长图 DOM 渲染模板
 │   └── 周报长图.png             成品长图
@@ -29,18 +30,18 @@ JFFL-Fantasy-Web/
 ├── src/                         按单一职责拆分的 Python 核心模块
 │   ├── cli.py                   统一命令行入口（python -m src.cli <command>）
 │   ├── sync.py                  全流程串联编排（fetch → build → pbp → long → deploy）
-│   ├── common/                  共享常量、配置/.env 加载、原子 IO 与协议输出
+│   ├── common/                  共享常量、配置/.env、原子 IO、脱敏协议、诊断摘要与结构化日志
 │   ├── espn/                    ESPN 抓取、检查点窗口、凭据体检与归档
 │   ├── league/                  league.json 构建、比分对账、diff、红黑榜与放行 CLI
 │   ├── models/                  季后赛概率与种子枚举模型
 │   ├── pbp/                     nflverse parquet 缓存、基线重建、PBP 刷新与确定性导出器（pbp_export.py）
 │   └── deploy/                  腾讯云 EdgeOne Makers 一键部署、zip 打包与凭据防泄露校验
-├── fetch_espn_auto.py           ESPN 抓取入口（兼容薄壳 → src/espn/，计划于 Task 5 清理）
-├── build_league_from_raw.py     league.json 转换入口（兼容薄壳 → src/league/，计划于 Task 5 清理）
-├── odds_model.py                概率模型入口（兼容薄壳 → src/models/，计划于 Task 5 清理）
-├── pbp_refresh.py               PBP 刷新入口（兼容薄壳 → src/pbp/，计划于 Task 5 清理）
-├── release_check.py             放行体检入口（兼容薄壳 → src/league/，计划于 Task 5 清理）
-├── _pack_deploy.py              部署打包入口（兼容薄壳 → src/deploy/，计划于 Task 5 清理）
+├── fetch_espn_auto.py           ESPN 抓取入口（兼容薄壳 → src/espn/，计划于 Task 7 清理）
+├── build_league_from_raw.py     league.json 转换入口（兼容薄壳 → src/league/，计划于 Task 7 清理）
+├── odds_model.py                概率模型入口（兼容薄壳 → src/models/，计划于 Task 7 清理）
+├── pbp_refresh.py               PBP 刷新入口（兼容薄壳 → src/pbp/，计划于 Task 7 清理）
+├── release_check.py             放行体检入口（兼容薄壳 → src/league/，计划于 Task 7 清理）
+├── _pack_deploy.py              部署打包入口（兼容薄壳 → src/deploy/，计划于 Task 7 清理）
 ├── tests/                       离线单元测试与回归套件（Python unittest + Node test）
 ├── espn_raw/                    ESPN 原始响应存档（最近一次）
 ├── AGENTS.md                    跨平台开发与 Agent 工程约束
@@ -101,9 +102,13 @@ node preview-fusion/build-long.cjs --root=. --force
 .venv/bin/python -m src.cli deploy --dry-run
 .venv/bin/python -m src.cli deploy
 .venv/bin/python -m src.cli pack
+
+# 6. 查看结构化同步日志、调度漂移与失败原因（支持读 logs/ 或 sync-status.json）
+.venv/bin/python -m src.cli logs --limit 10
+.venv/bin/python -m src.cli logs --source status --failed-only
 ```
 
-发布前建议运行 `.venv/bin/python -m src.cli check` 做一致性校验；原有根目录薄壳脚本在 Task 5 清理前仍可继续使用。
+发布前建议运行 `.venv/bin/python -m src.cli check` 做一致性校验；原有根目录薄壳脚本在 Task 7 清理前仍可继续使用。
 
 ### 2.3 代码检查、格式化与回归测试（提交前门禁）
 
@@ -132,7 +137,7 @@ npm run check:all
    - `D` 周日夜赛：周一 12:37 / 13:37 / 14:37 BJT（`04:37 / 05:37 / 06:37 UTC`）
    - `E` 周一夜赛：周二 12:37 / 13:37 / 14:37 BJT（`04:37 / 05:37 / 06:37 UTC`）
    - `F` 全周收官：周二 20:07 / 21:07 BJT（`12:07 / 13:07 UTC`）
-   - **可观测与 PBP 防限流**：工作流自动注入原生 `GITHUB_TOKEN`（PBP 拉取遇到 403/429 还会自动切换 GitHub Releases 直链下载）；每次运行都会生成 Step Summary 诊断表格并上传 `logs/sync-summary.json`（保留 30 天）。
+   - **可观测与 PBP 防限流**：工作流自动注入原生 `GITHUB_TOKEN`（PBP 拉取遇到 403/429 还会自动切换 GitHub Releases 直链下载）；每次运行都会计算调度漂移（`scheduleDriftMin`）、生成 Step Summary 诊断表格、上传 `logs/` 目录（含 `sync-summary.json` 与滚动 `sync-history.jsonl`，保留 30 天），并在 `prod` 正式变更或异常时同步更新只读状态快照 `preview-fusion/data/sync-status.json`。
 3. **测试、手动触发与准点外部触发（可选）**：
    - GitHub `schedule` 仅在默认分支（`prod`）生效，且免费队列高峰期可能延迟或丢点；在 **Actions → Sync ESPN & Deploy EdgeOne → Run workflow** 可随时选 `dev` 或 `prod` 分支手动触发（在 `dev` 测试推荐勾选 `dry_run=true`，或将 `deploy_env` 设为 `preview` 验证 EdgeOne 预览环境，且仅 `prod` + `production` 会回写仓库）。
    - 若需要严格准点触发，可用免费外部定时服务（如 **cron-job.org** 或 Cloudflare Workers Cron）按 6 检查点调用 GitHub `workflow_dispatch` API，与内置 `schedule` 形成双保险。
@@ -217,8 +222,9 @@ npm run check:all
   - 修复 nflverse PBP 下载在共享 Runner 触发 403 限流问题：`src/pbp/nflverse.py` 支持 `GITHUB_TOKEN` 认证 + GitHub Releases 直链回退 + 本地缓存三层兜底
   - 新增 `src/common/summary.py` 与 `--summary-json`：每次同步输出 `$GITHUB_STEP_SUMMARY` 诊断面板、上传 30 天结构化日志 Artifact 并增强失败 Webhook 原因摘要
   - 补齐 `README.md` 配置与外部准点触发指引，并新增 `tests/test_workflows.py` 离线校验 cron 时间表与工作流安全守卫
-- [ ] **Task 5 收尾（待首测上线后）：停用本机定时任务并清理根目录 6 个兼容薄壳**
-  - 待 GitHub Actions 实测跑通上线 1 次、确认停用本机 Windows WorkBuddy 定时任务后，彻底删除根目录 `fetch_espn_auto.py` 等 6 个兼容薄壳脚本，实现根目录零散 `.py` 归零
-- [ ] **Task 6：完整日志与可观测性系统**
-  - 抽离共享模块 `src/common/logging.py`：本地与云端统一的结构化 JSONL 滚动日志、严格凭据脱敏、阶段耗时与调度漂移统计（计划检查点 vs 实际启动时间）
-  - 支持将最近运行状态摘要写入可选只读状态快照（如 `preview-fusion/data/sync-status.json`），便于快速定位线上与定时链路异常
+- [x] **Task 6：完整日志与可观测性系统**
+  - 新增共享模块 `src/common/logging.py`：本地与云端统一的结构化 JSONL 滚动日志（`logs/sync-history.jsonl`，保留最近 50 条）、全字段递归凭据脱敏、阶段耗时与调度漂移统计（`scheduleDriftMin`：实际启动时刻 vs 检查点目标时刻）
+  - 新增 `python -m src.cli logs` 终端查询子命令（支持 `--source jsonl|status`、`--limit`、`--failed-only`、`--json`），并在 Step Summary 直观提示超时 30 分钟以上的调度漂移
+  - 支持在 `prod` 同步变更或失败时更新脱敏只读健康快照 `preview-fusion/data/sync-status.json`（最近 20 条历史，通过 `pack.py` 凭据扫描门禁），并补齐 `tests/test_logging.py` 离线单测
+- [ ] **Task 7：停用本机定时任务并清理根目录 6 个兼容薄壳（待 PR #3 合入且云端首测上线后）**
+  - 待 PR #3 合入 `prod`、GitHub Actions 云端实测跑通上线 1 次且确认停用本机 Windows WorkBuddy 定时任务后，彻底删除根目录 `fetch_espn_auto.py` 等 6 个兼容薄壳脚本，实现根目录零散 `.py` 归零
