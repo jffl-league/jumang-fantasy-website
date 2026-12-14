@@ -75,10 +75,12 @@ def _step_detail(step_name: str, info: dict[str, Any]) -> str:
         proj = info.get("project")
         env = info.get("environment")
         entries = info.get("entries")
+        deploy_url = info.get("deployUrl")
         parts = [str(x) for x in (proj, env) if x]
         if entries is not None:
             parts.append(f"{entries} files")
-        return " / ".join(parts) or "-"
+        summary_str = " / ".join(parts) or "-"
+        return f"{summary_str} · {deploy_url}" if deploy_url else summary_str
     return "-"
 
 

@@ -74,12 +74,26 @@ class TestGitHubWorkflows(unittest.TestCase):
 
     def test_sync_workflow_security_and_runtime_guards(self) -> None:
         sync_file = WORKFLOW_DIR / "sync-and-deploy.yml"
+        ci_text = (WORKFLOW_DIR / "ci.yml").read_text(encoding="utf-8")
         text = sync_file.read_text(encoding="utf-8")
+
+        # No deprecated Node 20 GitHub Action versions in either workflow
+        deprecated_actions = (
+            "actions/checkout@v4",
+            "actions/setup-python@v5",
+            "actions/setup-node@v4",
+            "actions/cache@v4",
+            "actions/upload-artifact@v4",
+        )
+        for bad in deprecated_actions:
+            self.assertNotIn(bad, ci_text)
+            self.assertNotIn(bad, text)
 
         # Required pipeline & observability elements
         self.assertIn("python -m src.cli sync", text)
+        self.assertIn("npm ci --omit=dev", text)
         self.assertIn("--summary-json logs/sync-summary.json", text)
-        self.assertIn("actions/upload-artifact@v4", text)
+        self.assertIn("actions/upload-artifact@v7", text)
         self.assertIn("fonts-noto-cjk", text)
         self.assertIn("concurrency:", text)
         self.assertIn("[skip ci]", text)

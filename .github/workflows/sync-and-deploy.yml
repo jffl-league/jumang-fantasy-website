@@ -71,19 +71,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
       - name: Set up Python 3.13
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
           cache: "pip"
           cache-dependency-path: requirements.txt
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: "npm"
@@ -98,7 +98,7 @@ jobs:
           fc-cache -f
 
       - name: Restore PBP parquet cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: _pbp_cache
           key: pbp-cache-${{ runner.os }}-${{ github.run_id }}
@@ -110,7 +110,7 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install -r requirements.txt
-          npm ci
+          npm ci --omit=dev
 
       - name: Run unified sync & EdgeOne deploy
         env:
@@ -149,7 +149,7 @@ jobs:
 
       - name: Upload sync diagnostic log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sync-summary-${{ github.run_id }}
           path: logs/sync-summary.json

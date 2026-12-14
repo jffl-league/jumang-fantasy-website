@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -108,6 +110,21 @@ def mask_command(cmd: list[str], token: str = "") -> list[str]:
             continue
         masked.append(part)
     return masked
+
+
+def _extract_deploy_url(stdout: str) -> str | None:
+    """从 EdgeOne CLI 输出（优先 JSON 行，其次文本提示）提取部署访问 URL。"""
+    for line in reversed(stdout.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("{") and stripped.endswith("}"):
+            try:
+                parsed = json.loads(stripped)
+                if isinstance(parsed, dict) and parsed.get("url"):
+                    return str(parsed["url"])
+            except json.JSONDecodeError:
+                pass
+    match = re.search(r"Deploy URL:\s*(https?://\S+)", stdout)
+    return match.group(1) if match else None
 
 
 def deploy_site(
@@ -264,21 +281,26 @@ def deploy_site(
         )
         return 4
 
+    deploy_url = _extract_deploy_url(out_text)
     if not json_only:
-        say("[DEPLOY] DEPLOYED：%s（%d 文件 → %s）" % (cfg["projectName"], copied, cfg["domain"]))
-    emit_sync(
-        {
-            "status": "DEPLOYED",
-            "exitCode": 0,
-            "provider": cfg["provider"],
-            "project": cfg["projectName"],
-            "domain": cfg["domain"],
-            "environment": cfg["environment"],
-            "area": cfg["area"],
-            "entries": copied,
-            "stdout": out_text[-800:],
-        }
-    )
+        say(
+            "[DEPLOY] DEPLOYED：%s（%d 文件 → %s）"
+            % (cfg["projectName"], copied, deploy_url or cfg["domain"])
+        )
+    result_payload: dict[str, Any] = {
+        "status": "DEPLOYED",
+        "exitCode": 0,
+        "provider": cfg["provider"],
+        "project": cfg["projectName"],
+        "domain": cfg["domain"],
+        "environment": cfg["environment"],
+        "area": cfg["area"],
+        "entries": copied,
+        "stdout": out_text[-800:],
+    }
+    if deploy_url:
+        result_payload["deployUrl"] = deploy_url
+    emit_sync(result_payload)
     return 0
 
 
