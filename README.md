@@ -207,7 +207,7 @@ npm run check:all
   - 按最小可测试单元将 6 个根目录大脚本拆分为 `src/common/`、`src/espn/`、`src/league/`、`src/models/`、`src/pbp/`、`src/deploy/`，消除重复常量、原子写盘、`.env` 加载与协议输出逻辑
   - 根目录保留薄壳兼容入口，保证现有 CLI 参数、退出码、`SYNC_RESULT` / `RELEASE_RESULT` JSON 契约与 Windows / WorkBuddy 调用 100% 兼容，并补齐 `src/common` 与 `src/pbp` 离线单测
 - [x] **Task 4：统一 CLI、EdgeOne 一键部署与收编遗留目录**
-  - 在 `config/league.json` 集中记录腾讯云 EdgeOne Makers 部署配置（项目 `jumang-fantasy-football-league`、自定义域名 `jumangfantasyfootball.cn`、`area: "china"`、`production` 环境）
+  - 在 `config/league.json` 集中记录腾讯云 EdgeOne Makers 部署配置（项目 `jumang-fantasy-football-league`、自定义域名 `jumangfantasyfootball.cn`、`area: "chinese-mainland"`、`production` 环境）
   - 新增统一包入口 `src/cli.py`（`python -m src.cli <fetch|build|odds|pbp|check|pack|deploy|sync>`）与串联编排器 `src/sync.py`，提供跨平台单入口与全流程串联命令，保持参数、退出码、`SYNC_RESULT` / `RELEASE_RESULT` 契约及 `os.environ` > `.env` 优先级兼容
   - 新增 `src/deploy/edgeone.py`：复用 `pack.py` 的白名单文件清单与凭据防泄露门禁组装干净发布目录，调用 EdgeOne CLI（`EDGEONE_API_TOKEN` 环境变量，支持 `--dry-run`，不打印密钥）实现一键部署，同时保留 zip 打包兜底
   - 将 `_s5_check/pbp_export.py` 收编至 `src/pbp/` 并移除 `_s5_check/` 遗留目录，同步补齐离线单测与文档

@@ -307,7 +307,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--deploy-always", action="store_true", help="即使数据未变更也强制执行 deploy")
     ap.add_argument("--project", help="覆盖 EdgeOne Makers 项目名")
     ap.add_argument("--env", choices=("production", "preview"), help="EdgeOne 部署环境")
-    ap.add_argument("--area", choices=("china", "global"), help="EdgeOne 加速区域")
+    ap.add_argument(
+        "--area",
+        choices=("global", "overseas", "chinese-mainland"),
+        help="EdgeOne 加速区域",
+    )
     ap.add_argument("--summary-json", help="可选：写出完整诊断摘要 JSON 文件路径")
     ap.add_argument("--json-only", action="store_true", help="精简日志，仅输出协议 JSON")
     args = ap.parse_args(argv)

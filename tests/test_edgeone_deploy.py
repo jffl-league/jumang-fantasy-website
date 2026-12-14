@@ -69,17 +69,18 @@ class TestEdgeOneDeploy(unittest.TestCase):
                 )
                 self.assertEqual(cfg_cli["projectName"], "cli-proj")
                 self.assertEqual(cfg_cli["environment"], "preview")
-                self.assertEqual(cfg_cli["area"], "china")
+                self.assertEqual(cfg_cli["area"], "chinese-mainland")
 
     def test_mask_command_and_stage_site_exclude_build_scripts(self) -> None:
         cmd = edgeone.build_deploy_command(
             Path("/tmp/stage"),
             "proj",
             "production",
-            "china",
+            "chinese-mainland",
             "secret-tok-123",
             cli_bin="edgeone",
         )
+        self.assertIn("--json", cmd)
         masked = edgeone.mask_command(cmd, "secret-tok-123")
         self.assertNotIn("secret-tok-123", " ".join(masked))
         t_idx = masked.index("-t")

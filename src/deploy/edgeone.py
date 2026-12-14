@@ -19,7 +19,9 @@ from src.deploy.pack import build_zip, default_out_path, stage_site, validate_si
 DEFAULT_PROJECT_NAME = "jumang-fantasy-football-league"
 DEFAULT_DOMAIN = "jumangfantasyfootball.cn"
 DEFAULT_ENVIRONMENT = "production"
-DEFAULT_AREA = "china"
+DEFAULT_AREA = "chinese-mainland"
+VALID_AREAS = ("global", "overseas", "chinese-mainland")
+AREA_ALIASES = {"china": "chinese-mainland"}
 
 
 def resolve_deploy_config(
@@ -33,6 +35,7 @@ def resolve_deploy_config(
     cfg = load_league_config(root)
     raw_dep = cfg.get("deploy")
     dep: dict[str, Any] = raw_dep if isinstance(raw_dep, dict) else {}
+    raw_area = str(area or os.environ.get("EDGEONE_AREA") or dep.get("area") or DEFAULT_AREA)
     return {
         "provider": str(dep.get("provider") or "edgeone"),
         "projectName": str(
@@ -48,7 +51,7 @@ def resolve_deploy_config(
             or dep.get("environment")
             or DEFAULT_ENVIRONMENT
         ),
-        "area": str(area or os.environ.get("EDGEONE_AREA") or dep.get("area") or DEFAULT_AREA),
+        "area": AREA_ALIASES.get(raw_area, raw_area),
     }
 
 
@@ -79,6 +82,7 @@ def build_deploy_command(
         area,
         "-t",
         token,
+        "--json",
     ]
     if direct:
         return [direct, *args]
@@ -283,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root", help="项目根目录（默认仓库根目录）")
     ap.add_argument("--project", help="覆盖 EdgeOne Makers 项目名")
     ap.add_argument("--env", choices=("production", "preview"), help="目标环境（默认 production）")
-    ap.add_argument("--area", choices=("china", "global"), help="加速区域（默认 china）")
+    ap.add_argument("--area", choices=VALID_AREAS, help="加速区域（默认 chinese-mainland）")
     ap.add_argument("--dry-run", action="store_true", help="仅校验站点文件与命令，不实际上传")
     ap.add_argument("--zip-only", action="store_true", help="仅生成腾讯云部署 zip 包")
     ap.add_argument("--json-only", action="store_true", help="仅输出 SYNC_RESULT")
