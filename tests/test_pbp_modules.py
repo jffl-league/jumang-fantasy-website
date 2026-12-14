@@ -1,10 +1,17 @@
+import contextlib
+import hashlib
+import io
 import json
+import os
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from src.common.config import REPO_ROOT
-from src.pbp import pbp_export
+from src.pbp import nflverse, pbp_export
 from src.pbp.baseline import content_hash, inherit_events, rebuild_baseline
 
 
@@ -152,6 +159,79 @@ class TestPbpModules(unittest.TestCase):
     def test_pbp_export_consolidated_and_legacy_dir_removed(self) -> None:
         self.assertTrue(callable(getattr(pbp_export, "export", None)))
         self.assertFalse((REPO_ROOT / "_s5_check").exists())
+
+    def test_nflverse_headers_and_direct_fallback_on_rate_limit(self) -> None:
+        self.assertEqual(
+            nflverse._api_headers("application/json", "tok123")["Authorization"], "Bearer tok123"
+        )
+        self.assertNotIn("Authorization", nflverse._api_headers("application/json", ""))
+
+        body = b"parquet-payload-bytes"
+        body_sha = hashlib.sha256(body).hexdigest()
+
+        class _FakeResp:
+            def __init__(self, status_code: int, content: bytes = b"", headers=None) -> None:
+                self.status_code = status_code
+                self._content = content
+                self.headers = headers or {}
+
+            def raise_for_status(self) -> None:
+                if self.status_code >= 400:
+                    raise RuntimeError(f"HTTP {self.status_code}")
+
+            def iter_content(self, _size: int):
+                yield self._content
+
+        class _FakeSession:
+            def __init__(self) -> None:
+                self.urls: list[str] = []
+
+            def get(self, url: str, **_kw):
+                self.urls.append(url)
+                if "api.github.com" in url:
+                    return _FakeResp(403)
+                if "releases/download" in url:
+                    return _FakeResp(200, body, {"Content-Length": str(len(body))})
+                raise AssertionError(f"unexpected url: {url}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "games.parquet"
+            sess = _FakeSession()
+            with contextlib.redirect_stdout(io.StringIO()):
+                first = nflverse.download_asset(sess, "schedules", "games.parquet", dest)
+                self.assertTrue(first)
+                self.assertEqual(dest.read_bytes(), body)
+                self.assertEqual(hashlib.sha256(dest.read_bytes()).hexdigest(), body_sha)
+                second = nflverse.download_asset(sess, "schedules", "games.parquet", dest)
+                self.assertFalse(second)
+            self.assertEqual(len(sess.urls), 4)
+
+    def test_ensure_parquet_redacts_token_on_cache_fallback(self) -> None:
+        secret_tok = "ghp_secretTokenValue123"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / nflverse.CACHE_DIR
+            cache.mkdir(parents=True)
+            for name in ("play_by_play_2026.parquet", "games.parquet", "players.parquet"):
+                (cache / name).write_bytes(b"cached-parquet")
+
+            class _ErrSession:
+                def get(self, *_a, **_kw):
+                    raise OSError(f"boom using {secret_tok}")
+
+            fake_requests = types.SimpleNamespace(Session=_ErrSession)
+            with (
+                mock.patch.dict(
+                    os.environ, {"GITHUB_TOKEN": secret_tok, "GH_TOKEN": ""}, clear=False
+                ),
+                mock.patch.dict(sys.modules, {"requests": fake_requests}),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                _paths, changed, meta = nflverse.ensure_parquet(root, 2026, False)
+            self.assertFalse(any(changed.values()))
+            self.assertTrue(meta["_cacheFallback"])
+            self.assertNotIn(secret_tok, meta["_cacheFallbackReason"])
+            self.assertIn("[REDACTED]", meta["_cacheFallbackReason"])
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from src import cli, sync
+from src.common.summary import render_step_summary_markdown, write_summary_outputs
 
 
 def _last_sync_result(output: str) -> dict:
@@ -187,6 +188,40 @@ class TestCliAndSync(unittest.TestCase):
             self.assertEqual(rc2, 2)
             self.assertEqual(ran_fail, ["fetch", "build"])
             self.assertEqual(_last_sync_result(buf2.getvalue())["status"], "BUILD_FAILED")
+
+    def test_summary_markdown_and_cli_summary_json_written_on_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary_json = root / "logs" / "sync-summary.json"
+            step_md = root / "step_summary.md"
+
+            def _fail_fetch(_cmd, _cwd):
+                return (
+                    4,
+                    'SYNC_RESULT {"status": "AUTH_FAILED", "detail": "Cookie expired", "exitCode": 4}\n',
+                    "",
+                )
+
+            buf = io.StringIO()
+            args = _make_args(root, summary_json=str(summary_json))
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(args, runner=_fail_fetch)
+            self.assertEqual(rc, 4)
+            self.assertTrue(summary_json.is_file())
+            saved = json.loads(summary_json.read_text(encoding="utf-8"))
+            self.assertEqual(saved["status"], "FETCH_FAILED")
+            self.assertIn("durationSec", saved["steps"]["fetch"])
+
+            md = render_step_summary_markdown(
+                saved, event_name="schedule", run_url="https://example.com/run/1"
+            )
+            self.assertIn("❌", md)
+            self.assertIn("FETCH_FAILED", md)
+            self.assertIn("Cookie expired", md)
+
+            write_summary_outputs(saved, step_summary_path=step_md, event_name="workflow_dispatch")
+            md_written = step_md.read_text(encoding="utf-8")
+            self.assertIn("workflow_dispatch", md_written)
 
     def test_sync_dry_run_forwards_flags(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

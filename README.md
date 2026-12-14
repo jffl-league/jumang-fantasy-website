@@ -125,15 +125,17 @@ npm run check:all
    - `ESPN_S2`：ESPN Cookie `espn_s2`
    - `EDGEONE_API_TOKEN`：腾讯云 EdgeOne Makers 控制台生成的 CI/CLI API Token
    - `NOTIFY_WEBHOOK_URL`（可选）：企业微信群机器人等 Webhook 地址；未设置则跳过，设置后仅在同步失败时发送告警链接
-2. **定时计划（对齐 `config/league.json` 6 检查点）**：
-   - `A` 开新周：周四 18:00 BJT（`10:00 UTC`）
-   - `B` 周四夜赛：周五 11:55 / 12:55 BJT（`03:55 / 04:55 UTC`）
-   - `C` 周日下午场：周一 08:45 / 09:45 BJT（`00:45 / 01:45 UTC`）
-   - `D` 周日夜赛：周一 12:30 / 13:30 BJT（`04:30 / 05:30 UTC`）
-   - `E` 周一夜赛：周二 12:30 / 13:30 BJT（`04:30 / 05:30 UTC`）
-   - `F` 全周收官：周二 20:00 BJT（`12:00 UTC`）
-3. **首测与手动触发**：
-   - 注：GitHub `schedule` 仅在默认分支（`prod`）生效；在 **Actions → Sync ESPN & Deploy EdgeOne → Run workflow** 可随时手动触发（首次建议先勾选 `dry_run` 演练，再用 `force=true` + `deploy_always=true` 实测一次 EdgeOne 上线）。
+2. **定时计划（对齐 `config/league.json` 6 检查点，错峰防阻塞 + 窗口内重试）**：
+   - `A` 开新周：周四 18:07 / 19:07 BJT（`10:07 / 11:07 UTC`）
+   - `B` 周四夜赛：周五 12:02 / 13:02 / 14:02 BJT（`04:02 / 05:02 / 06:02 UTC`）
+   - `C` 周日下午场：周一 08:52 / 09:52 / 10:52 BJT（`00:52 / 01:52 / 02:52 UTC`）
+   - `D` 周日夜赛：周一 12:37 / 13:37 / 14:37 BJT（`04:37 / 05:37 / 06:37 UTC`）
+   - `E` 周一夜赛：周二 12:37 / 13:37 / 14:37 BJT（`04:37 / 05:37 / 06:37 UTC`）
+   - `F` 全周收官：周二 20:07 / 21:07 BJT（`12:07 / 13:07 UTC`）
+   - **可观测与 PBP 防限流**：工作流自动注入原生 `GITHUB_TOKEN`（PBP 拉取遇到 403/429 还会自动切换 GitHub Releases 直链下载）；每次运行都会生成 Step Summary 诊断表格并上传 `logs/sync-summary.json`（保留 30 天）。
+3. **测试、手动触发与准点外部触发（可选）**：
+   - GitHub `schedule` 仅在默认分支（`prod`）生效，且免费队列高峰期可能延迟或丢点；在 **Actions → Sync ESPN & Deploy EdgeOne → Run workflow** 可随时选 `dev` 或 `prod` 分支手动触发（在 `dev` 测试推荐勾选 `dry_run=true`，或将 `deploy_env` 设为 `preview` 验证 EdgeOne 预览环境，且仅 `prod` + `production` 会回写仓库）。
+   - 若需要严格准点触发，可用免费外部定时服务（如 **cron-job.org** 或 Cloudflare Workers Cron）按 6 检查点调用 GitHub `workflow_dispatch` API，与内置 `schedule` 形成双保险。
    - 云端 Runner 会自动安装 `fonts-noto-cjk` 中文字体保证长图中文清晰，缓存 `_pbp_cache/` 加速；数据或长图有变化时会自动附带 `[skip ci]` 回写 `prod` 并部署上线。
 
 ---
@@ -211,7 +213,12 @@ npm run check:all
   - 将 `_s5_check/pbp_export.py` 收编至 `src/pbp/` 并移除 `_s5_check/` 遗留目录，同步补齐离线单测与文档
 - [x] **Task 5：GitHub Actions 门禁 CI 与云端定时轮询自动部署**
   - 新增 [.github/workflows/ci.yml](.github/workflows/ci.yml)：PR 与 `dev`/`prod` 分支推送自动执行 `npm run check:all` 门禁
-  - 新增 [.github/workflows/sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml)：按 `config/league.json` 6 检查点 UTC 计划自动触发抓取、构建、长图渲染（Ubuntu + Chromium + `fonts-noto-cjk`）与 EdgeOne 自动部署，支持 `workflow_dispatch` 手动触发、`_pbp_cache/` 缓存、数据变更带 `[skip ci]` 回写分支，以及可选 `NOTIFY_WEBHOOK_URL` 失败告警
-  - 补齐 `README.md` GitHub Secrets 配置与首测指引，并新增 `tests/test_workflows.py` 离线校验 cron 时间表与工作流安全守卫
+  - 新增 [.github/workflows/sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml)：按 `config/league.json` 6 检查点错峰 UTC 计划自动触发抓取、构建、长图渲染（Ubuntu + Chromium + `fonts-noto-cjk`）与 EdgeOne 自动部署，支持 `workflow_dispatch`（含 `deploy_env=preview` 安全演练）、`_pbp_cache/` 缓存、数据变更带 `[skip ci]` 回写 `prod`
+  - 修复 nflverse PBP 下载在共享 Runner 触发 403 限流问题：`src/pbp/nflverse.py` 支持 `GITHUB_TOKEN` 认证 + GitHub Releases 直链回退 + 本地缓存三层兜底
+  - 新增 `src/common/summary.py` 与 `--summary-json`：每次同步输出 `$GITHUB_STEP_SUMMARY` 诊断面板、上传 30 天结构化日志 Artifact 并增强失败 Webhook 原因摘要
+  - 补齐 `README.md` 配置与外部准点触发指引，并新增 `tests/test_workflows.py` 离线校验 cron 时间表与工作流安全守卫
 - [ ] **Task 5 收尾（待首测上线后）：停用本机定时任务并清理根目录 6 个兼容薄壳**
-  - 待 GitHub Actions 配好 3 个 Secrets 并实测跑通上线 1 次、确认停用本机 Windows WorkBuddy 定时任务后，彻底删除根目录 `fetch_espn_auto.py` 等 6 个兼容薄壳脚本，实现根目录零散 `.py` 归零
+  - 待 GitHub Actions 实测跑通上线 1 次、确认停用本机 Windows WorkBuddy 定时任务后，彻底删除根目录 `fetch_espn_auto.py` 等 6 个兼容薄壳脚本，实现根目录零散 `.py` 归零
+- [ ] **Task 6：完整日志与可观测性系统**
+  - 抽离共享模块 `src/common/logging.py`：本地与云端统一的结构化 JSONL 滚动日志、严格凭据脱敏、阶段耗时与调度漂移统计（计划检查点 vs 实际启动时间）
+  - 支持将最近运行状态摘要写入可选只读状态快照（如 `preview-fusion/data/sync-status.json`），便于快速定位线上与定时链路异常

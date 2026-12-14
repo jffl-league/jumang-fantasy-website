@@ -31,6 +31,7 @@ _pbp_cache/
 _pbp_work/
 _build-history/
 .build-state.json
+logs/
 *.duckdb
 *.duckdb.wal
 *.duckdb.tmp

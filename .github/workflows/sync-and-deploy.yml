@@ -2,18 +2,18 @@ name: Sync ESPN & Deploy EdgeOne
 
 on:
   schedule:
-    # A 开新周：周四 18:00 BJT (10:00 UTC)
-    - cron: "0 10 * * 4"
-    # B 周四夜赛：周五 11:55 / 12:55 BJT (03:55 / 04:55 UTC)
-    - cron: "55 3,4 * * 5"
-    # C 周日下午场：周一 08:45 / 09:45 BJT (00:45 / 01:45 UTC)
-    - cron: "45 0,1 * * 1"
-    # D 周日夜赛：周一 12:30 / 13:30 BJT (04:30 / 05:30 UTC)
-    - cron: "30 4,5 * * 1"
-    # E 周一夜赛：周二 12:30 / 13:30 BJT (04:30 / 05:30 UTC)
-    - cron: "30 4,5 * * 2"
-    # F 全周收官：周二 20:00 BJT (12:00 UTC)
-    - cron: "0 12 * * 2"
+    # A 开新周：周四 18:07 / 19:07 BJT (10:07 / 11:07 UTC，错峰 + 重试兜底)
+    - cron: "7 10,11 * * 4"
+    # B 周四夜赛：周五 12:02 / 13:02 / 14:02 BJT (04:02 / 05:02 / 06:02 UTC)
+    - cron: "2 4,5,6 * * 5"
+    # C 周日下午场：周一 08:52 / 09:52 / 10:52 BJT (00:52 / 01:52 / 02:52 UTC)
+    - cron: "52 0,1,2 * * 1"
+    # D 周日夜赛：周一 12:37 / 13:37 / 14:37 BJT (04:37 / 05:37 / 06:37 UTC)
+    - cron: "37 4,5,6 * * 1"
+    # E 周一夜赛：周二 12:37 / 13:37 / 14:37 BJT (04:37 / 05:37 / 06:37 UTC)
+    - cron: "37 4,5,6 * * 2"
+    # F 全周收官：周二 20:07 / 21:07 BJT (12:07 / 13:07 UTC)
+    - cron: "7 12,13 * * 2"
 
   workflow_dispatch:
     inputs:
@@ -32,6 +32,14 @@ on:
         required: false
         type: boolean
         default: false
+      deploy_env:
+        description: "EdgeOne 部署目标环境（在 dev 测试建议选 preview）"
+        required: false
+        type: choice
+        default: "production"
+        options:
+          - production
+          - preview
       checkpoint:
         description: "手动指定检查点标签（auto 表示按当前时间判定）"
         required: false
@@ -106,16 +114,19 @@ jobs:
 
       - name: Run unified sync & EdgeOne deploy
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ESPN_SWID: ${{ secrets.ESPN_SWID }}
           ESPN_S2: ${{ secrets.ESPN_S2 }}
           EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_FORCE: ${{ inputs.force }}
           INPUT_DEPLOY_ALWAYS: ${{ inputs.deploy_always }}
+          INPUT_DEPLOY_ENV: ${{ inputs.deploy_env }}
           INPUT_CHECKPOINT: ${{ inputs.checkpoint }}
           INPUT_WEEK: ${{ inputs.week }}
         run: |
-          args=(--root . --deploy)
+          args=(--root . --deploy --summary-json logs/sync-summary.json)
           if [[ "$INPUT_DRY_RUN" == "true" ]]; then
             args+=(--dry-run)
           fi
@@ -125,6 +136,9 @@ jobs:
           if [[ "$INPUT_DEPLOY_ALWAYS" == "true" ]]; then
             args+=(--deploy-always)
           fi
+          if [[ -n "$INPUT_DEPLOY_ENV" ]]; then
+            args+=(--env "$INPUT_DEPLOY_ENV")
+          fi
           if [[ -n "$INPUT_CHECKPOINT" && "$INPUT_CHECKPOINT" != "auto" ]]; then
             args+=(--checkpoint "$INPUT_CHECKPOINT")
           fi
@@ -133,8 +147,17 @@ jobs:
           fi
           .venv/bin/python -m src.cli sync "${args[@]}"
 
+      - name: Upload sync diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-summary-${{ github.run_id }}
+          path: logs/sync-summary.json
+          retention-days: 30
+          if-no-files-found: ignore
+
       - name: Commit and push updated static data
-        if: ${{ inputs.dry_run != true }}
+        if: ${{ inputs.dry_run != true && github.ref_name == 'prod' && (inputs.deploy_env == '' || inputs.deploy_env == 'production') }}
         run: |
           targets=()
           for path in preview-fusion/data preview-fusion/周报长图.png preview-fusion/build-info.json; do
@@ -167,19 +190,41 @@ jobs:
           import json
           import os
           import urllib.request
+          from pathlib import Path
 
           url = os.environ.get("NOTIFY_WEBHOOK_URL", "").strip()
           if not url:
               print("NOTIFY_WEBHOOK_URL not set; skipping alert.")
               raise SystemExit(0)
 
-          msg = (
-              f"[JFFL] GitHub Actions 同步失败\n"
-              f"仓库: {os.environ.get('REPO_NAME')}\n"
-              f"分支: {os.environ.get('REF_NAME')}\n"
-              f"详情: {os.environ.get('RUN_URL')}\n"
-              f"常见排查: ESPN_SWID/ESPN_S2 是否过期或 EDGEONE_API_TOKEN 失效。"
-          )
+          detail_line = ""
+          summary_file = Path("logs/sync-summary.json")
+          if summary_file.is_file():
+              try:
+                  summary = json.loads(summary_file.read_text(encoding="utf-8"))
+                  st = summary.get("status")
+                  rc = summary.get("exitCode")
+                  failed = []
+                  for name, info in (summary.get("steps") or {}).items():
+                      if isinstance(info, dict) and info.get("exitCode", 0) != 0:
+                          msg_part = info.get("detail") or info.get("stderr") or info.get("status")
+                          failed.append(f"{name}: {str(msg_part)[:180]}")
+                  detail_line = f"状态: {st} (exitCode={rc})"
+                  if failed:
+                      detail_line += "\n原因: " + " | ".join(failed)
+              except Exception:
+                  detail_line = ""
+
+          lines = [
+              "[JFFL] GitHub Actions 同步失败",
+              f"仓库: {os.environ.get('REPO_NAME')}",
+              f"分支: {os.environ.get('REF_NAME')}",
+          ]
+          if detail_line:
+              lines.append(detail_line)
+          lines.append(f"详情: {os.environ.get('RUN_URL')}")
+          lines.append("常见排查: ESPN_SWID/ESPN_S2 是否过期或 EDGEONE_API_TOKEN 失效。")
+          msg = "\n".join(lines)
           payload = json.dumps({"msgtype": "text", "text": {"content": msg}}, ensure_ascii=False).encode("utf-8")
           req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
           with urllib.request.urlopen(req, timeout=10) as resp:

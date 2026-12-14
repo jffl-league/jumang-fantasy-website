@@ -4,16 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from src.common.config import REPO_ROOT
+from src.common.constants import BJT
 from src.common.io import configure_utf8_stdout
 from src.common.protocol import emit_sync, say
+from src.common.summary import write_summary_outputs
 
 CHECKPOINT_TAGS = ("A", "B", "C", "D", "E", "F")
 
@@ -56,23 +61,45 @@ def run_sync(
 ) -> int:
     """按顺序串联同步流水线；任一关键环节失败或窗口外自动停止。"""
     root = Path(args.root).resolve() if args.root else REPO_ROOT
+    summary_json_arg = getattr(args, "summary_json", None)
+    summary_json_path = Path(summary_json_arg).resolve() if summary_json_arg else None
+    t_pipeline = time.monotonic()
+    started_at_bjt = datetime.now(BJT).isoformat(timespec="seconds")
+    event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+    run_url = os.environ.get("RUN_URL", "")
     steps: dict[str, Any] = {}
     changed = False
     deployed = False
     checkpoint = args.checkpoint
 
+    def finalize(payload: dict[str, Any], rc: int) -> int:
+        payload = {
+            **payload,
+            "startedAt": started_at_bjt,
+            "finishedAt": datetime.now(BJT).isoformat(timespec="seconds"),
+            "durationSec": round(time.monotonic() - t_pipeline, 2),
+        }
+        emit_sync(payload)
+        write_summary_outputs(
+            payload,
+            summary_json_path=summary_json_path,
+            event_name=event_name,
+            run_url=run_url,
+        )
+        return rc
+
     def fail_stage(stage: str, rc: int) -> int:
         if not args.json_only:
             say("[ALL] %s 阶段失败（exitCode=%d），流水线中止。" % (stage, rc))
-        emit_sync(
+        return finalize(
             {
                 "status": f"{stage.upper()}_FAILED",
                 "exitCode": rc,
                 "changed": changed,
                 "steps": steps,
-            }
+            },
+            rc,
         )
-        return rc
 
     # 1. ESPN 抓取
     if not args.skip_fetch:
@@ -90,9 +117,11 @@ def run_sync(
         if args.json_only:
             fetch_cmd.append("--json-only")
 
+        t0 = time.monotonic()
         rc, out, err = runner(fetch_cmd, REPO_ROOT)
         parsed = parse_protocol_line(out)
         steps["fetch"] = _step_info(rc, parsed, err)
+        steps["fetch"]["durationSec"] = round(time.monotonic() - t0, 2)
         if rc != 0:
             return fail_stage("fetch", rc)
 
@@ -100,30 +129,30 @@ def run_sync(
         if fetch_status == "SKIP_OUTSIDE_WINDOW":
             if not args.json_only:
                 say("[ALL] 当前不在检查点窗口内，跳过后续构建与部署。")
-            emit_sync(
+            return finalize(
                 {
                     "status": "SKIP_OUTSIDE_WINDOW",
                     "exitCode": 0,
                     "changed": False,
                     "steps": steps,
-                }
+                },
+                0,
             )
-            return 0
 
         fetched_cp = (parsed or {}).get("checkpoint")
         if not checkpoint and isinstance(fetched_cp, str) and fetched_cp in CHECKPOINT_TAGS:
             checkpoint = fetched_cp
 
         if args.dry_run and not list((root / "espn_raw").glob("espn_*.json")):
-            emit_sync(
+            return finalize(
                 {
                     "status": "DRY_RUN",
                     "exitCode": 0,
                     "changed": False,
                     "steps": steps,
-                }
+                },
+                0,
             )
-            return 0
 
     # 2. 构建 league.json + odds + friend-report
     build_cmd = _cli_cmd("build", "--root", str(root))
@@ -136,9 +165,11 @@ def run_sync(
     if args.json_only:
         build_cmd.append("--json-only")
 
+    t0 = time.monotonic()
     rc, out, err = runner(build_cmd, REPO_ROOT)
     parsed = parse_protocol_line(out)
     steps["build"] = _step_info(rc, parsed, err)
+    steps["build"]["durationSec"] = round(time.monotonic() - t0, 2)
     if rc != 0:
         return fail_stage("build", rc)
     if (parsed or {}).get("status") == "BUILT":
@@ -158,9 +189,11 @@ def run_sync(
         if args.json_only:
             pbp_cmd.append("--json-only")
 
+        t0 = time.monotonic()
         rc, out, err = runner(pbp_cmd, REPO_ROOT)
         parsed = parse_protocol_line(out)
         steps["pbp"] = _step_info(rc, parsed, err)
+        steps["pbp"]["durationSec"] = round(time.monotonic() - t0, 2)
         if rc != 0:
             return fail_stage("pbp", rc)
         if (parsed or {}).get("status") == "BUILT":
@@ -179,8 +212,12 @@ def run_sync(
         elif args.force:
             long_cmd.append("--force")
 
+        t0 = time.monotonic()
         rc, out, err = runner(long_cmd, REPO_ROOT)
-        long_info: dict[str, Any] = {"exitCode": rc}
+        long_info: dict[str, Any] = {
+            "exitCode": rc,
+            "durationSec": round(time.monotonic() - t0, 2),
+        }
         if out.strip():
             long_info["output"] = out.strip().splitlines()[-1]
         if rc != 0 and err.strip():
@@ -194,8 +231,12 @@ def run_sync(
     # 5. 可选 zip 打包
     if args.pack and not args.dry_run:
         pack_cmd = _cli_cmd("pack", "--root", str(root))
+        t0 = time.monotonic()
         rc, out, err = runner(pack_cmd, REPO_ROOT)
-        pack_info: dict[str, Any] = {"exitCode": rc}
+        pack_info: dict[str, Any] = {
+            "exitCode": rc,
+            "durationSec": round(time.monotonic() - t0, 2),
+        }
         if out.strip():
             try:
                 pack_info.update(json.loads(out.splitlines()[0]))
@@ -224,9 +265,11 @@ def run_sync(
             if args.json_only:
                 deploy_cmd.append("--json-only")
 
+            t0 = time.monotonic()
             rc, out, err = runner(deploy_cmd, REPO_ROOT)
             parsed = parse_protocol_line(out)
             steps["deploy"] = _step_info(rc, parsed, err)
+            steps["deploy"]["durationSec"] = round(time.monotonic() - t0, 2)
             if rc != 0:
                 return fail_stage("deploy", rc)
             if (parsed or {}).get("status") == "DEPLOYED":
@@ -235,16 +278,16 @@ def run_sync(
     final_status = (
         "DRY_RUN" if args.dry_run else ("SYNCED" if (changed or deployed) else "NO_CHANGE")
     )
-    emit_sync(
+    return finalize(
         {
             "status": final_status,
             "exitCode": 0,
             "changed": changed,
             "deployed": deployed,
             "steps": steps,
-        }
+        },
+        0,
     )
-    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -265,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--project", help="覆盖 EdgeOne Makers 项目名")
     ap.add_argument("--env", choices=("production", "preview"), help="EdgeOne 部署环境")
     ap.add_argument("--area", choices=("china", "global"), help="EdgeOne 加速区域")
+    ap.add_argument("--summary-json", help="可选：写出完整诊断摘要 JSON 文件路径")
     ap.add_argument("--json-only", action="store_true", help="精简日志，仅输出协议 JSON")
     args = ap.parse_args(argv)
 
