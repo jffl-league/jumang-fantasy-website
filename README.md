@@ -129,7 +129,7 @@ npm run check:all
    - `ESPN_SWID`：ESPN Cookie `SWID`
    - `ESPN_S2`：ESPN Cookie `espn_s2`
    - `EDGEONE_API_TOKEN`：腾讯云 EdgeOne Makers 控制台生成的 CI/CLI API Token
-   - `NOTIFY_WEBHOOK_URL`（可选）：企业微信群机器人等 Webhook 地址；未设置则跳过，设置后仅在同步失败时发送告警链接
+   - 注：工作流失败时会通过 GitHub Actions 原生通知提醒，并在 Step Summary 与 `logs/` Artifact 中给出具体阶段和原因。
 2. **定时计划（对齐 `config/league.json` 6 检查点，错峰防阻塞 + 窗口内重试）**：
    - `A` 开新周：周四 18:07 / 19:07 BJT（`10:07 / 11:07 UTC`）
    - `B` 周四夜赛：周五 12:02 / 13:02 / 14:02 BJT（`04:02 / 05:02 / 06:02 UTC`）
@@ -220,7 +220,7 @@ npm run check:all
   - 新增 [.github/workflows/ci.yml](.github/workflows/ci.yml)：PR 与 `dev`/`prod` 分支推送自动执行 `npm run check:all` 门禁
   - 新增 [.github/workflows/sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml)：按 `config/league.json` 6 检查点错峰 UTC 计划自动触发抓取、构建、长图渲染（Ubuntu + Chromium + `fonts-noto-cjk`）与 EdgeOne 自动部署，支持 `workflow_dispatch`（含 `deploy_env=preview` 安全演练）、`_pbp_cache/` 缓存、数据变更带 `[skip ci]` 回写 `prod`
   - 修复 nflverse PBP 下载在共享 Runner 触发 403 限流问题：`src/pbp/nflverse.py` 支持 `GITHUB_TOKEN` 认证 + GitHub Releases 直链回退 + 本地缓存三层兜底
-  - 新增 `src/common/summary.py` 与 `--summary-json`：每次同步输出 `$GITHUB_STEP_SUMMARY` 诊断面板、上传 30 天结构化日志 Artifact 并增强失败 Webhook 原因摘要
+  - 新增 `src/common/summary.py` 与 `--summary-json`：每次同步输出 `$GITHUB_STEP_SUMMARY` 诊断面板并上传 30 天结构化日志 Artifact
   - 补齐 `README.md` 配置与外部准点触发指引，并新增 `tests/test_workflows.py` 离线校验 cron 时间表与工作流安全守卫
 - [x] **Task 6：完整日志与可观测性系统**
   - 新增共享模块 `src/common/logging.py`：本地与云端统一的结构化 JSONL 滚动日志（`logs/sync-history.jsonl`，保留最近 50 条）、全字段递归凭据脱敏、阶段耗时与调度漂移统计（`scheduleDriftMin`：实际启动时刻 vs 检查点目标时刻）
