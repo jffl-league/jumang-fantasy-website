@@ -22,6 +22,16 @@ def emit(status: str, code: int, **kw) -> int:
     return code
 
 
+def snapshot_has_windows(snap: dict) -> bool:
+    """检查已有快照每场是否均包含非空时间窗口，缺窗口时需重算补齐。"""
+    matchups = snap.get("matchups") or []
+    return bool(matchups) and all(
+        isinstance((m.get("pbpCurve") or {}).get("windows"), list)
+        and bool((m.get("pbpCurve") or {}).get("windows"))
+        for m in matchups
+    )
+
+
 def _build_ns(args, raw, baseline, pbp, games, players, output, mids):
     return argparse.Namespace(
         season=args.season,
@@ -163,6 +173,7 @@ def main(argv=None) -> int:
             and old_p.get("parquetSha256") == meta["pbp"]["sha256"]
             and old_p.get("rawSha256") == sha256_file(raw_path_abs)
             and old_snap.get("week") == week
+            and snapshot_has_windows(old_snap)
         ):
             return emit(
                 "NO_CHANGE",

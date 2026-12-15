@@ -1,4 +1,6 @@
 import hashlib
+import io
+import json
 import os
 import tempfile
 import unittest
@@ -7,6 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 import fetch_espn_auto as fea
+from src.common.config import REPO_ROOT
+from src.espn import cli as espn_cli
+from src.espn.checkpoints import latest_past_checkpoint
 
 
 class TestCheckpointWindow(unittest.TestCase):
@@ -40,6 +45,67 @@ class TestCheckpointWindow(unittest.TestCase):
         self.assertIsNotNone(nxt)
         assert nxt is not None
         self.assertEqual(nxt[0], "A")
+
+    def test_latest_past_checkpoint_and_allow_delayed_cli(self) -> None:
+        # Monday 22:56 BJT (late after D 13:30) -> D
+        mon_late = datetime(2026, 12, 14, 22, 56, tzinfo=fea.BJT)
+        cp_mon = latest_past_checkpoint(mon_late)
+        self.assertIsNotNone(cp_mon)
+        assert cp_mon is not None
+        self.assertEqual(cp_mon[0], "D")
+
+        # Tuesday 05:21 BJT (before E 12:30) -> D
+        tue_early = datetime(2026, 12, 15, 5, 21, tzinfo=fea.BJT)
+        cp_tue = latest_past_checkpoint(tue_early)
+        self.assertIsNotNone(cp_tue)
+        assert cp_tue is not None
+        self.assertEqual(cp_tue[0], "D")
+
+        # Wednesday 09:00 BJT -> F (Tuesday 20:00)
+        wed_morning = datetime(2026, 12, 9, 9, 0, tzinfo=fea.BJT)
+        cp_wed = latest_past_checkpoint(wed_morning)
+        self.assertIsNotNone(cp_wed)
+        assert cp_wed is not None
+        self.assertEqual(cp_wed[0], "F")
+
+        class _FakeDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return mon_late if tz is None else mon_late.astimezone(tz)
+
+        with (
+            mock.patch.object(espn_cli, "datetime", _FakeDateTime),
+            mock.patch.object(espn_cli, "fetch_scoreboard", return_value=(16, ["LAR @ SF"])),
+        ):
+            buf_skip = io.StringIO()
+            with mock.patch("sys.stdout", buf_skip):
+                rc_skip = espn_cli.main(["--root", str(REPO_ROOT), "--dry-run", "--json-only"])
+            self.assertEqual(rc_skip, 0)
+            res_skip = json.loads(
+                next(
+                    line.removeprefix("SYNC_RESULT ")
+                    for line in buf_skip.getvalue().splitlines()
+                    if line.startswith("SYNC_RESULT ")
+                )
+            )
+            self.assertEqual(res_skip["status"], "SKIP_OUTSIDE_WINDOW")
+
+            buf_delayed = io.StringIO()
+            with mock.patch("sys.stdout", buf_delayed):
+                rc_delayed = espn_cli.main(
+                    ["--root", str(REPO_ROOT), "--dry-run", "--allow-delayed", "--json-only"]
+                )
+            self.assertEqual(rc_delayed, 0)
+            res_delayed = json.loads(
+                next(
+                    line.removeprefix("SYNC_RESULT ")
+                    for line in buf_delayed.getvalue().splitlines()
+                    if line.startswith("SYNC_RESULT ")
+                )
+            )
+            self.assertEqual(res_delayed["status"], "DRY_RUN_OK")
+            self.assertEqual(res_delayed["checkpoint"], "D")
+            self.assertTrue(res_delayed["delayed"])
 
 
 class TestCredentialsAndDotenv(unittest.TestCase):

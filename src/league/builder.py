@@ -54,6 +54,34 @@ def build_teams(payload, baseline, week, cross_week=False):
     return out
 
 
+def sync_win_probability(match, src, now):
+    """刷新对局的 ESPN 实时胜率；值未变时不刷时间戳以保持 NO_CHANGE 幂等。"""
+    wp = {}
+    for side in ("home", "away"):
+        v = (src.get(side) or {}).get("winProbability")
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1:
+            wp[side] = round(float(v), 4)
+    if len(wp) != 2 or abs(wp["home"] + wp["away"] - 1) >= 0.02:
+        return
+
+    existing = match.get("winProbability")
+    if (
+        isinstance(existing, dict)
+        and existing.get("home") == wp["home"]
+        and existing.get("away") == wp["away"]
+        and existing.get("source") == "ESPN winProbability"
+        and existing.get("at")
+    ):
+        return
+
+    match["winProbability"] = {
+        "home": wp["home"],
+        "away": wp["away"],
+        "at": now.isoformat(timespec="microseconds"),
+        "source": "ESPN winProbability",
+    }
+
+
 def rebuild_matchup(src, week, now):
     """跨周时从 ESPN schedule 造一条全新的 matchup。"""
     winner = src.get("winner") or "UNDECIDED"
@@ -80,18 +108,7 @@ def rebuild_matchup(src, week, now):
     match["sides"] = sides
 
     # 新周的胜率只认 ESPN 当场给的 winProbability（两侧都有且互补才用）
-    wp = {}
-    for side in ("home", "away"):
-        v = (src.get(side) or {}).get("winProbability")
-        if isinstance(v, (int, float)) and 0 <= v <= 1:
-            wp[side] = round(float(v), 4)
-    if len(wp) == 2 and abs(wp["home"] + wp["away"] - 1) < 0.02:
-        match["winProbability"] = {
-            "home": wp["home"],
-            "away": wp["away"],
-            "at": now.isoformat(timespec="microseconds"),
-            "source": "ESPN winProbability",
-        }
+    sync_win_probability(match, src, now)
     return match
 
 
@@ -141,9 +158,9 @@ def build_matchups(payload, baseline, week, verdicts=None, cross_week=False):
     espn_by_id = {
         s.get("id"): s for s in (payload.get("schedule") or []) if s.get("matchupPeriodId") == week
     }
+    now = datetime.now(UTC)
     out = []
     if cross_week:
-        now = datetime.now(UTC)
         for mid in sorted(espn_by_id, key=lambda x: (x is None, x)):
             out.append(rebuild_matchup(espn_by_id[mid], week, now))
         return out
@@ -181,6 +198,8 @@ def build_matchups(payload, baseline, week, verdicts=None, cross_week=False):
         match["status"] = "final" if winner in ("HOME", "AWAY", "TIE") else "progress"
         if src.get("playoffTierType"):
             match["playoffTierType"] = src["playoffTierType"]
+        if v.get("state") != "hold":
+            sync_win_probability(match, src, now)
         out.append(match)
     return out
 

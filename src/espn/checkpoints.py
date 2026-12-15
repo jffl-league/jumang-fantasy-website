@@ -76,6 +76,24 @@ def next_checkpoint(now_local: datetime):
     return tag, label, target
 
 
+def latest_past_checkpoint(now_local: datetime):
+    """超出检查点窗口时回溯最近刚过去的检查点 (tag, label, target)。"""
+    candidates = []
+    for tag, label, times in CHECKPOINTS:
+        for weekday, hh, mm in times:
+            for shift in (0, -7):
+                days = (weekday - now_local.weekday()) + shift
+                target = (now_local + timedelta(days=days)).replace(
+                    hour=hh, minute=mm, second=0, microsecond=0
+                )
+                if target <= now_local:
+                    candidates.append((target, tag, label))
+    if not candidates:
+        return None
+    target, tag, label = max(candidates, key=lambda x: x[0])
+    return tag, label, target
+
+
 def resolve_week(
     baseline: dict[str, Any],
     checkpoint_tag: str | None = None,

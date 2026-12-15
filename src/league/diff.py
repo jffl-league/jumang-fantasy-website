@@ -105,6 +105,12 @@ def diff_report(old, new, limit=200):
                         "matchups[%s].sides.%s.%s: %r → %r"
                         % (mid, side, field, a.get(field), b.get(field))
                     )
+        old_wp = om.get("winProbability") or {}
+        new_wp = nm.get("winProbability") or {}
+        old_pair = (old_wp.get("home"), old_wp.get("away"))
+        new_pair = (new_wp.get("home"), new_wp.get("away"))
+        if canon(old_pair) != canon(new_pair):
+            critical.append("matchups[%s].winProbability: %r → %r" % (mid, old_pair, new_pair))
 
     top = []
     for field in ("phase", "matchupPeriod"):

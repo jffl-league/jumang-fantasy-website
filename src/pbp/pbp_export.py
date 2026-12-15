@@ -1534,6 +1534,29 @@ def sha256(path):
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
+def format_curve_windows(raw_windows):
+    out = []
+    for w in raw_windows or []:
+        if not isinstance(w, dict):
+            continue
+        x0 = float(w.get('x0', 0.0))
+        x1 = float(w.get('x1', 0.0))
+        if not (math.isfinite(x0) and math.isfinite(x1) and x1 > x0):
+            continue
+        out.append({
+            'label': str(w.get('label') or ''),
+            'x0': round(x0, 5),
+            'x1': round(x1, 5),
+            'awayScore': round(float(w.get('away_score') or 0.0), 2),
+            'homeScore': round(float(w.get('home_score') or 0.0), 2),
+            'awayStarters': int(w.get('away_starters') or 0),
+            'homeStarters': int(w.get('home_starters') or 0),
+            'pending': bool(w.get('is_pending', False)),
+            'live': bool(w.get('is_live', False)),
+        })
+    return out
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -1712,6 +1735,7 @@ def export(args):
         result['matchups'].append({'id':mid,'homeTeamId':matchups[mid]['sides']['home']['teamId'],
             'awayTeamId':matchups[mid]['sides']['away']['teamId'], 'projectionBaseline':audits[mid],
             'pbpCurve':{'source':'nflverse-ffl-fit-v1','computedAt':stamp,'points':points,'sigmaTeam':0.49,
+                'windows':format_curve_windows(ch.get('windows')),
                 'jumpEvents':ch.get('jump_events',[]),
                 'calibration':{'applied':True,'finalHome':model['home_actual'],'finalAway':model['away_actual'],
                     'note':'截至已发布完赛 NFL 场次的终点按 ESPN statSourceId=0 官方分校准；中间节点按源码比赛进度摊入残差，是近似回溯，不是官方逐档真值；Fantasy 整周尚未结束。',

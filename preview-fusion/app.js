@@ -460,6 +460,19 @@ async function loadByeWeeks() {
     byeTeams = new Set(Array.isArray(list) ? list : []);
   } catch {}
 }
+async function loadSyncStatus() {
+  const host = $('#sync-health');
+  if (!host) return;
+  try {
+    const response = await fetch('data/sync-status.json', { cache: 'no-store' });
+    if (!response.ok) return;
+    const data = await response.json();
+    const html = JFFLDualSync?.renderHealth?.(data, stamp);
+    if (!html) return;
+    host.innerHTML = html;
+    host.hidden = false;
+  } catch {}
+}
 async function loadLeague() {
   // Optional PBP fetch starts alongside the existing league fallback chain.
   // It never delays the ESPN snapshot or other page rendering.
@@ -547,6 +560,7 @@ async function init() {
     renderRanks();
     renderPlayoffs();
     JFFLFusion.report(JFFLPbpChart.displayData(league), { stamp, openMatch });
+    void loadSyncStatus();
   } catch {
     $('#data-banner').textContent = '联盟数据暂时无法加载，请刷新页面重试。';
     $('#matches').innerHTML = '<p class="empty-state">数据加载失败。</p>';

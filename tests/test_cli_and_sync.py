@@ -279,6 +279,33 @@ class TestCliAndSync(unittest.TestCase):
             self.assertEqual(_last_sync_result(buf.getvalue())["status"], "DRY_RUN")
             self.assertTrue(all("--dry-run" in c for c in seen_cmds))
 
+    def test_sync_allow_delayed_only_forwarded_to_fetch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seen_cmds: list[list[str]] = []
+
+            def _runner(cmd, _cwd):
+                seen_cmds.append(cmd)
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "fetch":
+                        return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "D"}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                return 0, "NO_CHANGE\n", ""
+
+            args = _make_args(root)
+            args.allow_delayed = True
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(args, runner=_runner)
+            self.assertEqual(rc, 0)
+            fetch_cmd = seen_cmds[0]
+            self.assertIn("fetch", fetch_cmd)
+            self.assertIn("--allow-delayed", fetch_cmd)
+            for other_cmd in seen_cmds[1:]:
+                self.assertNotIn("--allow-delayed", other_cmd)
+                self.assertNotIn("--force", other_cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

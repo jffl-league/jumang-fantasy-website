@@ -16,8 +16,8 @@ JFFL-Fantasy-Web/
 │   ├── *.js / *.css             前端逻辑与样式
 │   ├── assets/                  Logo、队标、手册 PDF、二维码
 │   ├── data/                    已生成的联盟数据（站点直接读取）
-│   │   ├── league.json          联盟快照：球队、阵容、积分、赛果、预计分
-│   │   ├── pbp-snapshot.json    逐档胜率曲线与关键事件
+│   │   ├── league.json          联盟快照：球队、阵容、积分、赛果、预计分与 ESPN 实时胜率
+│   │   ├── pbp-snapshot.json    逐档胜率曲线、赛段横轴时间窗与关键事件
 │   │   ├── pbp-manifest.json    快照哈希门禁
 │   │   ├── friend-report.json   红黑榜
 │   │   ├── bye-weeks.json       轮空周配置
@@ -28,7 +28,7 @@ JFFL-Fantasy-Web/
 ├── config/                      集中业务配置
 │   └── league.json              联盟默认参数、6 检查点时间表、EdgeOne 部署配置
 ├── src/                         按单一职责拆分的 Python 核心模块
-│   ├── cli.py                   统一命令行入口（python -m src.cli <command>）
+│   ├── cli.py                   统一命令行入口（python -m src.cli <fetch|build|odds|pbp|check|pack|deploy|sync|logs>）
 │   ├── sync.py                  全流程串联编排（fetch → build → pbp → long → deploy）
 │   ├── common/                  共享常量、配置/.env、原子 IO、脱敏协议、诊断摘要与结构化日志
 │   ├── espn/                    ESPN 抓取、检查点窗口、凭据体检与归档
@@ -55,6 +55,14 @@ JFFL-Fantasy-Web/
 ├── .env.example                 环境变量清单（需设置的密钥）
 └── COLLABORATION.md             协作与权限说明（含如何授予协作者权限）
 ```
+
+### 1.1 核心能力与工程保障
+
+- **跨平台去硬编码与凭据隔离**：全面兼容 Linux、macOS 与 Windows 路径及 Chrome / Chromium 自动探测；进程环境变量优先级高于 `.env`，零凭据打印、落盘或入库。
+- **配置集中与统一流水线**：`config/league.json` 集中维护联盟参数、6 检查点与 EdgeOne 部署目标（`jumang-fantasy-football-league` / `jumangfantasyfootball.cn` / `chinese-mainland`）；`src/cli.py` + `src/sync.py` 串联全流程，`src/deploy/edgeone.py` 复用 `pack.py` 白名单与凭据防泄露门禁实现一键部署（保留 zip 打包兜底）。
+- **数据质量与图表同步**：同周同步自动刷新 ESPN 实时胜率（含数值未变不刷时间戳的 `NO_CHANGE` 幂等保护与 `hold` 冻结保护）并在 diff 报告呈现；`pbp_export.py` 导出赛段横轴时间窗，`pbp-chart.js` 自动渲染并在缺窗时重算补齐；nflverse 拉取支持 `GITHUB_TOKEN` + Releases 直链 + 本地缓存三层兜底。
+- **日志与可观测性**：`logs/sync-history.jsonl` 滚动日志（保留最近 50 条）、全字段递归凭据脱敏、阶段耗时与调度漂移统计（`scheduleDriftMin`）、GitHub Actions Step Summary 诊断面板，以及只读健康快照 `preview-fusion/data/sync-status.json`（保留最近 20 条，页面页脚自动读取展示最近 5 条云端同步健康状态）。
+- **离线回归与提交前门禁**：`npm run check:all` 一键覆盖 Ruff、Pyright、ESLint、Prettier、`tsc --noEmit`（`NodeNext`）、Python/前端离线单测、`release_check.py --self-test` 与 `build-long.cjs --dry-run`。
 
 ---
 
@@ -139,8 +147,8 @@ npm run check:all
    - `F` 全周收官：周二 20:07 / 21:07 BJT（`12:07 / 13:07 UTC`）
    - **可观测与 PBP 防限流**：工作流自动注入原生 `GITHUB_TOKEN`（PBP 拉取遇到 403/429 还会自动切换 GitHub Releases 直链下载）；每次运行都会计算调度漂移（`scheduleDriftMin`）、生成 Step Summary 诊断表格、上传 `logs/` 目录（含 `sync-summary.json` 与滚动 `sync-history.jsonl`，保留 30 天），并在 `prod` 正式变更或异常时同步更新只读状态快照 `preview-fusion/data/sync-status.json`。
 3. **测试、手动触发与准点外部触发（可选）**：
-   - GitHub `schedule` 仅在默认分支（`prod`）生效，且免费队列高峰期可能延迟或丢点；在 **Actions → Sync ESPN & Deploy EdgeOne → Run workflow** 可随时选 `dev` 或 `prod` 分支手动触发（在 `dev` 测试推荐勾选 `dry_run=true`，或将 `deploy_env` 设为 `preview` 验证 EdgeOne 预览环境，且仅 `prod` + `production` 会回写仓库）。
-   - 若需要严格准点触发，可用免费外部定时服务（如 **cron-job.org** 或 Cloudflare Workers Cron）按 6 检查点调用 GitHub `workflow_dispatch` API，与内置 `schedule` 形成双保险。
+   - GitHub `schedule` 仅在默认分支（`prod`）生效，且免费队列高峰期可能严重延迟或丢点（云端 `schedule` 触发已自动附带 `--allow-delayed`，即使迟到超过 3 小时也会回溯至最近检查点完成同步，不再静默空跑）；在 **Actions → Sync ESPN & Deploy EdgeOne → Run workflow** 可随时选 `dev` 或 `prod` 分支手动触发（在 `dev` 测试推荐勾选 `dry_run=true`，或将 `deploy_env` 设为 `preview` 验证 EdgeOne 预览环境，且仅 `prod` + `production` 会回写仓库）。
+   - **准点触发方案**：推荐使用 **腾讯云 SCF 云函数定时触发**（选中国香港或新加坡地域，按 6 检查点北京时间调用 GitHub `workflow_dispatch` API），与仓库内置 `schedule` 形成双保险（亦可选 cron-job.org 等外部定时服务）。
    - 云端 Runner 会自动安装 `fonts-noto-cjk` 中文字体保证长图中文清晰，缓存 `_pbp_cache/` 加速；数据或长图有变化时会自动附带 `[skip ci]` 回写 `prod` 并部署上线。
 
 ---
@@ -194,37 +202,6 @@ npm run check:all
 
 ---
 
-## 6. 重构与演进路线图
+## 6. 待办事项
 
-核心原则：**向下兼容现有 Windows / WorkBuddy 调用契约，同时让底层架构彻底去平台化，向 Linux / 容器化与易扩展演进。**
-
-- [x] **Task 1：跨平台底座、双分支协作规范与静态检查门禁**
-  - 建立 `dev` / `prod` 双分支开发发版与一键回滚机制，新增团队规范 [AGENTS.md](AGENTS.md)
-  - 完善 `requirements.txt`（补齐 `requests`）与根目录 `package.json` / `package-lock.json`（`puppeteer-core`、`sharp`）
-  - `fetch_espn_auto.py` 支持「进程环境变量优先 + 根目录 `.env` 自动兜底」
-  - 移除 `preview-fusion/longreport.cjs` 与 `_pack_deploy.py` 的 Windows 硬编码路径，支持跨平台探测与 `--root` / `--out` 覆盖；修复 `release_check.py --self-test` 跨周兼容
-  - 接入 Python（`ruff` + `pyright`）与 JS（`ESLint` + `Prettier` + `jsconfig.json`/`tsc`）门禁与 `npm run check:all`，完成存量 `.py` / `.js` / `.cjs` 代码格式化展开
-- [x] **Task 2：离线回归测试与自动化门禁**
-  - 基于脱敏离线 fixture 补齐 `fetch_espn_auto`、`release_check`、`build_league_from_raw`、`odds_model`、`_pack_deploy`（Python `unittest`）与 `seat-status`、`weekly-report`、`fusion`、`dual-sync`、`pbp-chart` 及数据快照校验（Node `node --test`）
-  - 接入 `npm run test:py` / `npm run test:js` 并纳入 `npm run check:all` 一键提交前门禁
-- [x] **Task 3：共享核心抽离与模块分层**
-  - 集中业务配置至 `config/league.json`（默认联盟参数、6 检查点时间表与赛制常量）
-  - 按最小可测试单元将 6 个根目录大脚本拆分为 `src/common/`、`src/espn/`、`src/league/`、`src/models/`、`src/pbp/`、`src/deploy/`，消除重复常量、原子写盘、`.env` 加载与协议输出逻辑
-  - 根目录保留薄壳兼容入口，保证现有 CLI 参数、退出码、`SYNC_RESULT` / `RELEASE_RESULT` JSON 契约与 Windows / WorkBuddy 调用 100% 兼容，并补齐 `src/common` 与 `src/pbp` 离线单测
-- [x] **Task 4：统一 CLI、EdgeOne 一键部署与收编遗留目录**
-  - 在 `config/league.json` 集中记录腾讯云 EdgeOne Makers 部署配置（项目 `jumang-fantasy-football-league`、自定义域名 `jumangfantasyfootball.cn`、`area: "chinese-mainland"`、`production` 环境）
-  - 新增统一包入口 `src/cli.py`（`python -m src.cli <fetch|build|odds|pbp|check|pack|deploy|sync>`）与串联编排器 `src/sync.py`，提供跨平台单入口与全流程串联命令，保持参数、退出码、`SYNC_RESULT` / `RELEASE_RESULT` 契约及 `os.environ` > `.env` 优先级兼容
-  - 新增 `src/deploy/edgeone.py`：复用 `pack.py` 的白名单文件清单与凭据防泄露门禁组装干净发布目录，调用 EdgeOne CLI（`EDGEONE_API_TOKEN` 环境变量，支持 `--dry-run`，不打印密钥）实现一键部署，同时保留 zip 打包兜底
-  - 将 `_s5_check/pbp_export.py` 收编至 `src/pbp/` 并移除 `_s5_check/` 遗留目录，同步补齐离线单测与文档
-- [x] **Task 5：GitHub Actions 门禁 CI 与云端定时轮询自动部署**
-  - 新增 [.github/workflows/ci.yml](.github/workflows/ci.yml)：PR 与 `dev`/`prod` 分支推送自动执行 `npm run check:all` 门禁
-  - 新增 [.github/workflows/sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml)：按 `config/league.json` 6 检查点错峰 UTC 计划自动触发抓取、构建、长图渲染（Ubuntu + Chromium + `fonts-noto-cjk`）与 EdgeOne 自动部署，支持 `workflow_dispatch`（含 `deploy_env=preview` 安全演练）、`_pbp_cache/` 缓存、数据变更带 `[skip ci]` 回写 `prod`
-  - 修复 nflverse PBP 下载在共享 Runner 触发 403 限流问题：`src/pbp/nflverse.py` 支持 `GITHUB_TOKEN` 认证 + GitHub Releases 直链回退 + 本地缓存三层兜底
-  - 新增 `src/common/summary.py` 与 `--summary-json`：每次同步输出 `$GITHUB_STEP_SUMMARY` 诊断面板并上传 30 天结构化日志 Artifact
-  - 补齐 `README.md` 配置与外部准点触发指引，并新增 `tests/test_workflows.py` 离线校验 cron 时间表与工作流安全守卫
-- [x] **Task 6：完整日志与可观测性系统**
-  - 新增共享模块 `src/common/logging.py`：本地与云端统一的结构化 JSONL 滚动日志（`logs/sync-history.jsonl`，保留最近 50 条）、全字段递归凭据脱敏、阶段耗时与调度漂移统计（`scheduleDriftMin`：实际启动时刻 vs 检查点目标时刻）
-  - 新增 `python -m src.cli logs` 终端查询子命令（支持 `--source jsonl|status`、`--limit`、`--failed-only`、`--json`），并在 Step Summary 直观提示超时 30 分钟以上的调度漂移
-  - 支持在 `prod` 同步变更或失败时更新脱敏只读健康快照 `preview-fusion/data/sync-status.json`（最近 20 条历史，通过 `pack.py` 凭据扫描门禁），并补齐 `tests/test_logging.py` 离线单测
-- [ ] **Task 7：停用本机定时任务并清理根目录 6 个兼容薄壳（待 PR #3 合入且云端首测上线后）**
-  - 待 PR #3 合入 `prod`、GitHub Actions 云端实测跑通上线 1 次且确认停用本机 Windows WorkBuddy 定时任务后，彻底删除根目录 `fetch_espn_auto.py` 等 6 个兼容薄壳脚本，实现根目录零散 `.py` 归零
+- [ ] **Task 7：清理根目录 6 个兼容薄壳**：待腾讯云 SCF 定时触发首次跑通上线且确认停用老 Windows / WorkBuddy 定时任务后，删除根目录 `fetch_espn_auto.py`、`build_league_from_raw.py`、`odds_model.py`、`pbp_refresh.py`、`release_check.py`、`_pack_deploy.py`，将 `package.json` 门禁脚本与离线单测切换至 `src.*` 统一入口，实现根目录零散 `.py` 归零。
