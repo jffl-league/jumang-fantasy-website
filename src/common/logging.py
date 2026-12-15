@@ -75,14 +75,23 @@ def _to_bjt(dt: datetime) -> datetime:
 def compute_schedule_drift(
     started_at_bjt: datetime,
     checkpoint_tag: str | None = None,
+    *,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """计算实际启动时刻相对于检查点目标时刻的调度漂移（分钟）。"""
+    from src.espn.checkpoints import resolve_checkpoint_schedule
+
+    checkpoints, win_before, win_after, _ = (
+        resolve_checkpoint_schedule(config)
+        if config is not None
+        else (CHECKPOINTS, WINDOW_BEFORE, WINDOW_AFTER, 13)
+    )
     now = _to_bjt(started_at_bjt)
     tag = (checkpoint_tag or "").strip().upper()
 
-    if tag in {cp[0] for cp in CHECKPOINTS}:
+    if tag in {cp[0] for cp in checkpoints}:
         candidates: list[datetime] = []
-        for cp_tag, _label, times in CHECKPOINTS:
+        for cp_tag, _label, times in checkpoints:
             if cp_tag != tag:
                 continue
             for py_wd, hh, mm in times:
@@ -94,7 +103,7 @@ def compute_schedule_drift(
                     candidates.append(target)
         if candidates:
             target = min(candidates, key=lambda t: abs((now - t).total_seconds()))
-            in_win = (target - WINDOW_BEFORE) <= now <= (target + WINDOW_AFTER)
+            in_win = (target - win_before) <= now <= (target + win_after)
             return {
                 "checkpoint": tag,
                 "targetAt": target.isoformat(timespec="minutes"),
@@ -102,7 +111,7 @@ def compute_schedule_drift(
                 "inWindow": in_win,
             }
 
-    matched = find_checkpoint(now)
+    matched = find_checkpoint(now, config=config)
     if matched is not None:
         m_tag, _m_label, target = matched
         return {
@@ -113,7 +122,7 @@ def compute_schedule_drift(
         }
 
     past_targets: list[tuple[datetime, str]] = []
-    for cp_tag, _label, times in CHECKPOINTS:
+    for cp_tag, _label, times in checkpoints:
         for py_wd, hh, mm in times:
             for shift in (-7, 0):
                 days = (py_wd - now.weekday()) + shift
@@ -288,14 +297,19 @@ def update_sync_status_file(
     return snapshot
 
 
-def load_history(root: Path, *, source: str = "jsonl") -> list[dict[str, Any]]:
+def load_history(
+    root: Path,
+    *,
+    source: str = "jsonl",
+    status_path: Path | None = None,
+) -> list[dict[str, Any]]:
     """读取同步日志历史并按时间倒序（最新在前）返回。"""
     if source == "status":
-        status_path = root / "preview-fusion" / "data" / "sync-status.json"
-        if not status_path.is_file():
+        target_status = status_path or (root / "preview-fusion" / "data" / "sync-status.json")
+        if not target_status.is_file():
             return []
         try:
-            data = json.loads(status_path.read_text(encoding="utf-8"))
+            data = json.loads(target_status.read_text(encoding="utf-8"))
         except Exception:
             return []
         hist = data.get("history") if isinstance(data, dict) else []

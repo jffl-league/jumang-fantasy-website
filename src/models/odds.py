@@ -10,15 +10,18 @@ import math
 import os
 import random
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 
-from src.common.config import load_league_config
+from src.common.config import REPO_ROOT, load_league_config, resolve_league_context
 
 _CFG = load_league_config()
 
 DIVISIONS = int(_CFG.get("divisions", 4))
 PLAYOFF_TEAMS = int(_CFG.get("playoffTeams", 7))
 WILDCARDS = PLAYOFF_TEAMS - DIVISIONS
+DEFAULT_TIEBREAKERS: tuple[str, ...] = ("winRate", "divisionWinRate", "pointsFor", "teamId")
 ENUM_LIMIT = 16  # 2^16 = 65536 结局，精确枚举可接受
 MC_SAMPLES = 4000
 
@@ -39,9 +42,29 @@ def _rate(wins, losses, ties):
     return (wins + 0.5 * ties) / games if games else 0.0
 
 
-def _state_key(s):
-    """与 ESPN playoffSeed 完全一致的确定性排序键。"""
-    return (-_rate(s["w"], s["l"], s["t"]), -_rate(s["dw"], s["dl"], s["dt"]), -s["pf"], s["id"])
+def _state_key(s, tiebreakers: Sequence[str] | None = None):
+    """与 ESPN playoffSeed 完全一致的确定性排序键；支持按规则配置 tiebreakers。"""
+    order = tuple(tiebreakers) if tiebreakers else DEFAULT_TIEBREAKERS
+    if order == DEFAULT_TIEBREAKERS:
+        return (
+            -_rate(s["w"], s["l"], s["t"]),
+            -_rate(s["dw"], s["dl"], s["dt"]),
+            -s["pf"],
+            s["id"],
+        )
+    parts: list[float | int] = []
+    for key in order:
+        if key == "winRate":
+            parts.append(-_rate(s["w"], s["l"], s["t"]))
+        elif key == "divisionWinRate":
+            parts.append(-_rate(s["dw"], s["dl"], s["dt"]))
+        elif key == "pointsFor":
+            parts.append(-s["pf"])
+        elif key == "teamId":
+            parts.append(s["id"])
+    if "teamId" not in order:
+        parts.append(s["id"])
+    return tuple(parts)
 
 
 def _canon(value):
@@ -121,29 +144,69 @@ def _apply_outcome(states, game, home_wins):
     return new
 
 
-def _evaluate(states, division_ids):
+def _evaluate(
+    states,
+    division_ids,
+    *,
+    divisions: int | None = None,
+    playoff_teams: int | None = None,
+    tiebreakers: Sequence[str] | None = None,
+):
     """给定完整赛季结局 → (分区冠军 set, 季后赛种子 dict, 全联盟名次 dict)。"""
-    ordered = sorted(states.values(), key=_state_key)
+    div_count = DIVISIONS if divisions is None else int(divisions)
+    playoff_count = PLAYOFF_TEAMS if playoff_teams is None else int(playoff_teams)
+
+    def key_fn(st):
+        return _state_key(st, tiebreakers)
+
+    ordered = sorted(states.values(), key=key_fn)
     overall_rank = {t["id"]: i + 1 for i, t in enumerate(ordered)}
+
+    if div_count <= 0:
+        seeds = {t["id"]: i + 1 for i, t in enumerate(ordered[:playoff_count])}
+        return set(), seeds, overall_rank
+
+    if div_count == 1:
+        champs = {ordered[0]["id"]} if ordered else set()
+        seeds = {t["id"]: i + 1 for i, t in enumerate(ordered[:playoff_count])}
+        return champs, seeds, overall_rank
 
     champs = set()
     for div in division_ids:
         members = [s for s in states.values() if s["div"] == div]
         if members:
-            champs.add(min(members, key=_state_key)["id"])
+            champs.add(min(members, key=key_fn)["id"])
 
-    champs_sorted = sorted((states[c] for c in champs if c in states), key=_state_key)
+    champs_sorted = sorted((states[c] for c in champs if c in states), key=key_fn)
     seeds = {t["id"]: i + 1 for i, t in enumerate(champs_sorted)}
-    for i, t in enumerate([s for s in ordered if s["id"] not in champs][:WILDCARDS]):
-        seeds[t["id"]] = DIVISIONS + i + 1
+    wildcards = max(0, playoff_count - len(champs_sorted))
+    for i, t in enumerate([s for s in ordered if s["id"] not in champs][:wildcards]):
+        seeds[t["id"]] = len(champs_sorted) + i + 1
     return champs, seeds, overall_rank
 
 
-def recompute(league, payload):
+def recompute(
+    league,
+    payload,
+    *,
+    divisions: int | None = None,
+    playoff_teams: int | None = None,
+    tiebreakers: Sequence[str] | None = None,
+    config: dict | None = None,
+):
     """原地重算 league 的种子顺序、资格与概率；返回摘要。"""
     teams = league.get("teams") or []
     if not teams or not (payload.get("schedule") or payload.get("teams")):
         return {"status": "SKIP", "reason": "缺少球队或赛程数据"}
+
+    cfg = config if isinstance(config, dict) else {}
+    div_count = int(divisions) if divisions is not None else int(cfg.get("divisions", DIVISIONS))
+    playoff_count = (
+        int(playoff_teams)
+        if playoff_teams is not None
+        else int(cfg.get("playoffTeams", PLAYOFF_TEAMS))
+    )
+    tb = tiebreakers if tiebreakers is not None else cfg.get("tiebreakers")
 
     states = _build_states(teams)
     week = int(league.get("week") or 0)
@@ -155,7 +218,7 @@ def recompute(league, payload):
     division_ids = sorted({s["div"] for s in states.values() if s["div"] is not None})
     team_ids = sorted(states)
 
-    playoff_count = Counter()
+    playoff_count_map = Counter()
     division_count = Counter()
     seed_sum, seed_n, wins_sum = Counter(), Counter(), Counter()
     rank_counter = {tid: Counter() for tid in team_ids}
@@ -171,10 +234,16 @@ def recompute(league, payload):
         cur = states
         for game, flag in zip(games, mask, strict=False):
             cur = _apply_outcome(cur, game, flag)
-        champs, seeds, ranks = _evaluate(cur, division_ids)
+        champs, seeds, ranks = _evaluate(
+            cur,
+            division_ids,
+            divisions=div_count,
+            playoff_teams=playoff_count,
+            tiebreakers=tb,
+        )
         for tid in team_ids:
             if tid in seeds:
-                playoff_count[tid] += 1
+                playoff_count_map[tid] += 1
                 seed_sum[tid] += seeds[tid]
                 seed_n[tid] += 1
             if tid in champs:
@@ -191,11 +260,11 @@ def recompute(league, payload):
             continue
         t["qualification"] = {
             "divisionClinched": division_count[tid] == total,
-            "playoffClinched": playoff_count[tid] == total,
-            "eliminated": playoff_count[tid] == 0,
+            "playoffClinched": playoff_count_map[tid] == total,
+            "eliminated": playoff_count_map[tid] == 0,
             "method": "exact-outcome-bounds-v2" if exact else "monte-carlo-bounds-v2",
         }
-        t["playoffOdds"] = round(playoff_count[tid] / total, 6)
+        t["playoffOdds"] = round(playoff_count_map[tid] / total, 6)
         t["divisionTitleOdds"] = round(division_count[tid] / total, 6)
         t["projectedRank"] = _mode(rank_counter[tid], default=t.get("rank"))
         t["expectedWins"] = round(wins_sum[tid] / total, 3)
@@ -258,6 +327,10 @@ def recompute(league, payload):
             "status": "ready",
         }
     )
+    if div_count != DIVISIONS:
+        model["divisionCount"] = div_count
+    if playoff_count != PLAYOFF_TEAMS:
+        model["playoffTeams"] = playoff_count
     league["oddsModel"] = model
 
     return {
@@ -279,17 +352,25 @@ def recompute(league, payload):
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="重算积分榜种子/资格/概率")
-    ap.add_argument("--league", default="preview-fusion/data/league.json")
+    ap.add_argument("--root", help="项目根目录（默认仓库根目录）")
+    ap.add_argument("--league-slug", "--league-name", dest="league_slug", help="联盟配置 slug")
+    ap.add_argument("--league", default=None, help="league.json 文件路径")
     ap.add_argument("--payload", required=True)
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--report", action="store_true")
     args = ap.parse_args(argv)
 
-    with open(args.league, encoding="utf-8") as f:
+    root = Path(args.root).resolve() if args.root else REPO_ROOT
+    ctx = resolve_league_context(root, args.league_slug) if args.league_slug else None
+    league_path = args.league or str(
+        (ctx.data_dir / "league.json") if ctx else Path("preview-fusion/data/league.json")
+    )
+
+    with open(league_path, encoding="utf-8") as f:
         league = json.load(f)
     with open(args.payload, encoding="utf-8") as f:
         payload = json.load(f)
-    summary = recompute(league, payload)
+    summary = recompute(league, payload, config=(ctx.config if ctx else None))
     print(json.dumps(summary, ensure_ascii=False))
     if args.report:
         for t in league["teams"]:
@@ -307,10 +388,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
     if args.write and summary["status"] == "BUILT":
-        tmp = args.league + ".tmp"
+        tmp = league_path + ".tmp"
         with open(tmp, "w", encoding="utf-8", newline="") as f:
             json.dump(league, f, ensure_ascii=False, separators=(",", ":"))
             f.write("\n")
-        os.replace(tmp, args.league)
-        print("WROTE", args.league)
+        os.replace(tmp, league_path)
+        print("WROTE", league_path)
     return 0

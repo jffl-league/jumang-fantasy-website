@@ -8,9 +8,13 @@ from src.common.constants import BYE_FILE, NON_SCORING_SLOTS, PRO_TEAM, RECON_TO
 from src.league.roster import pick_stat
 
 
-def load_byes(root, week):
-    path = root / "preview-fusion" / "data" / BYE_FILE
-    if not path.exists():
+def load_byes(root, week, *, data_dir=None):
+    candidates = []
+    if data_dir is not None:
+        candidates.append(data_dir / BYE_FILE)
+    candidates.append(root / "preview-fusion" / "data" / BYE_FILE)
+    path = next((p for p in candidates if p.exists()), None)
+    if path is None:
         return set()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))

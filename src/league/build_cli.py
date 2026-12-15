@@ -6,26 +6,27 @@ import argparse
 import json
 from pathlib import Path
 
-from src.common.config import REPO_ROOT, load_league_config
+from src.common.config import REPO_ROOT, resolve_league_context
 from src.common.io import atomic_write, configure_utf8_stdout
 from src.common.io import make_backup as _make_backup
 from src.common.protocol import emit_sync, say
 from src.espn.checkpoints import resolve_week
-from src.league.builder import build_league, validate
+from src.league.builder import apply_league_format, build_league, validate
 from src.league.diff import diff_report, substantive_changed
 from src.league.friend_report import sync_friend_report
 from src.league.reconcile import assess_matchups, load_byes, release_summary
 from src.models.odds import recompute as recompute_odds
 
 
-def make_backup(league_file: Path, root: Path) -> Path:
-    return _make_backup(league_file, root, "_backup_sync")
+def make_backup(league_file: Path, root: Path, backup_subdir: str = "_backup_sync") -> Path:
+    return _make_backup(league_file, root, backup_subdir)
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="ESPN payload → league.json 转换器")
     ap.add_argument("--payload", help="ESPN 原始 payload 路径（默认取 espn_raw/ 最新）")
     ap.add_argument("--root", help="项目根目录（默认脚本所在目录）")
+    ap.add_argument("--league", help="联盟配置 slug（默认按 config/league.json 解析）")
     ap.add_argument("--week", type=int)
     ap.add_argument("--checkpoint", default=None, help="检查点标签 A–F")
     ap.add_argument("--dry-run", action="store_true", help="只输出 diff，不写盘")
@@ -38,13 +39,19 @@ def main(argv=None) -> int:
     configure_utf8_stdout()
 
     root = Path(args.root).resolve() if args.root else REPO_ROOT
-    league_file = root / "preview-fusion" / "data" / "league.json"
+    try:
+        ctx = resolve_league_context(root, args.league)
+    except ValueError as e:
+        say("[BUILD] 配置错误：%s" % e)
+        return 1
+
+    league_file = ctx.data_dir / "league.json"
     if not league_file.exists():
         say("[BUILD] 找不到 %s" % league_file)
         return 1
     baseline = json.loads(league_file.read_text(encoding="utf-8"))
 
-    week = resolve_week(baseline, args.checkpoint, args.week)
+    week = resolve_week(baseline, args.checkpoint, args.week, config=ctx.config)
     if not isinstance(week, int):
         say("[BUILD] 无法确定 week，请用 --week 指定")
         return 1
@@ -57,7 +64,7 @@ def main(argv=None) -> int:
         if not payload_path.is_absolute():
             payload_path = Path.cwd() / payload_path
     else:
-        archives = sorted((root / "espn_raw").glob("espn_*.json"), key=lambda p: p.stat().st_mtime)
+        archives = sorted(ctx.raw_dir.glob("espn_*.json"), key=lambda p: p.stat().st_mtime)
         if archives:
             payload_path = archives[-1]
     if not payload_path or not payload_path.exists():
@@ -75,7 +82,7 @@ def main(argv=None) -> int:
         say("[BUILD] payload 缺少 scoringItems，拒绝转换")
         return 2
 
-    byes = load_byes(root, week)
+    byes = load_byes(root, week, data_dir=ctx.data_dir)
     if cross_week:
         say(
             "[BUILD] 跨周：基线 W%s → 本轮 W%d（ESPN 已换新对局编号，按本周 schedule 重建）"
@@ -96,6 +103,7 @@ def main(argv=None) -> int:
             {
                 "status": "INCONSISTENT",
                 "exitCode": 2,
+                "league": ctx.slug,
                 "week": week,
                 "checkpoint": args.checkpoint,
                 "held": summary["held"],
@@ -116,10 +124,19 @@ def main(argv=None) -> int:
         args.checkpoint,
         verdict_by_id,
         cross_week,
-        config=load_league_config(root),
+        config=ctx.config,
     )
-    odds_summary = recompute_odds(new, payload)
-    report_summary = sync_friend_report(payload, new, payload_path, root, args.dry_run)
+    apply_league_format(new, ctx.config)
+    odds_summary = recompute_odds(new, payload, config=ctx.config)
+    report_summary = sync_friend_report(
+        payload,
+        new,
+        payload_path,
+        root,
+        args.dry_run,
+        data_dir=ctx.data_dir,
+        config=ctx.config,
+    )
     if not args.json_only:
         say(
             "[BUILD] 资格重算：%d 结局 / %s；分区冠军锁定 %s；出局 %s；种子顺序 %s"
@@ -143,8 +160,8 @@ def main(argv=None) -> int:
             % (payload_path.name, payload_path.stat().st_size / 1024)
         )
         say(
-            "[BUILD] 对局 %d 场，球队 %d 支，week=%d，checkpoint=%s"
-            % (len(new["matchups"]), len(new["teams"]), week, args.checkpoint or "未提供")
+            "[BUILD] [%s] 对局 %d 场，球队 %d 支，week=%d，checkpoint=%s"
+            % (ctx.slug, len(new["matchups"]), len(new["teams"]), week, args.checkpoint or "未提供")
         )
         say("[BUILD] 放行判定（数据实证：比分存在 + 块齐全 + 对得上）：")
         for v in verdicts:
@@ -185,6 +202,7 @@ def main(argv=None) -> int:
             {
                 "status": "NO_CHANGE",
                 "exitCode": 0,
+                "league": ctx.slug,
                 "week": week,
                 "checkpoint": args.checkpoint,
                 "release": summary,
@@ -207,6 +225,7 @@ def main(argv=None) -> int:
             {
                 "status": "DRY_RUN",
                 "exitCode": 0,
+                "league": ctx.slug,
                 "week": week,
                 "checkpoint": args.checkpoint,
                 "diffCount": len(lines),
@@ -218,8 +237,13 @@ def main(argv=None) -> int:
         return 0
 
     text = json.dumps(new, ensure_ascii=False, indent=2) + "\n"
+    backup_rel = (
+        ctx.backup_sync_dir.relative_to(root).as_posix()
+        if ctx.backup_sync_dir.is_relative_to(root)
+        else str(ctx.backup_sync_dir)
+    )
     try:
-        backup_dir = make_backup(league_file, root)
+        backup_dir = make_backup(league_file, root, backup_rel)
         atomic_write(league_file, text, validate_json=True)
     except Exception as e:
         say("[BUILD] 写入失败，原文件保持不变：%s" % e)
@@ -232,6 +256,7 @@ def main(argv=None) -> int:
         {
             "status": "BUILT",
             "exitCode": 0,
+            "league": ctx.slug,
             "week": week,
             "checkpoint": args.checkpoint,
             "diffCount": len(lines),

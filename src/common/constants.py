@@ -51,6 +51,7 @@ SLOT_MAP: dict[int, str] = {
     4: "WR",
     5: "WR/TE",
     6: "TE",
+    7: "OP",
     8: "DT",
     9: "DE",
     10: "LB",

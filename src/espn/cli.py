@@ -8,7 +8,12 @@ import urllib.error
 from datetime import UTC, datetime
 from pathlib import Path
 
-from src.common.config import REPO_ROOT, load_dotenv_if_present, load_league_config
+from src.common.config import (
+    REPO_ROOT,
+    load_dotenv_if_present,
+    load_league_config,
+    resolve_league_context,
+)
 from src.common.constants import BJT
 from src.common.io import configure_utf8_stdout
 from src.common.protocol import emit_sync, redact, say
@@ -21,22 +26,26 @@ from src.espn.checkpoints import (
 )
 from src.espn.client import fetch_league_payload, fetch_scoreboard
 from src.espn.credentials import (
-    EXPECTED_SCORING_ITEMS_MIN,
-    EXPECTED_TEAMS,
     check_credentials,
     cookie_problem,
     read_cookies,
 )
 from src.league.reconcile import assess_matchups, load_byes, release_summary
 
-_CFG = load_league_config()
-DEFAULT_LEAGUE_ID = int(_CFG.get("defaultLeagueId", 1669256142))
+DEFAULT_LEAGUE_ID = int(load_league_config().get("defaultLeagueId", 1669256142))
 
 
-def assess_release(root: Path, week: int, data: dict, baseline: dict) -> dict:
+def assess_release(
+    root: Path,
+    week: int,
+    data: dict,
+    baseline: dict,
+    *,
+    data_dir: Path | None = None,
+) -> dict:
     """复用转换器的判定逻辑，给出本次抓取的逐场放行结论（失败不影响抓取结果）。"""
     try:
-        verdicts = assess_matchups(data, baseline, week, load_byes(root, week))
+        verdicts = assess_matchups(data, baseline, week, load_byes(root, week, data_dir=data_dir))
         summary = release_summary(verdicts)
         summary["detail"] = [
             {"id": v["id"], "state": v["state"], "reasons": v["reasons"]} for v in verdicts
@@ -59,6 +68,7 @@ def fail(code: int, status: str, detail: str, json_only: bool, secrets=(), **ext
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="ESPN Fantasy 定时抓取器")
     ap.add_argument("--root", help="项目根目录（默认脚本所在目录）")
+    ap.add_argument("--league", help="联盟配置 slug（默认按 config/league.json 解析）")
     ap.add_argument("--season", type=int)
     ap.add_argument("--week", type=int)
     ap.add_argument("--league-id", type=int)
@@ -81,7 +91,17 @@ def main(argv=None) -> int:
 
     root = Path(args.root).resolve() if args.root else REPO_ROOT
     load_dotenv_if_present(root)
-    league_file = root / "preview-fusion" / "data" / "league.json"
+    try:
+        ctx = resolve_league_context(root, args.league)
+    except ValueError as e:
+        return fail(2, "INVALID_CONFIG", str(e), args.json_only)
+
+    cfg = ctx.config
+    expected_teams = int(cfg.get("expectedTeams", 16))
+    expected_scoring_min = int(cfg.get("expectedScoringItemsMin", 10))
+    keep_archives = int(cfg.get("keepArchives", 24))
+
+    league_file = ctx.data_dir / "league.json"
     baseline = {}
     if league_file.exists():
         try:
@@ -89,28 +109,32 @@ def main(argv=None) -> int:
         except Exception as e:
             return fail(8, "IO_ERROR", "league.json 解析失败：%s" % e, args.json_only)
 
-    cfg = load_league_config(root)
     season = args.season or baseline.get("season") or int(cfg.get("defaultSeason", 2026))
     week = args.week or baseline.get("week") or int(cfg.get("defaultWeek", 13))
     league_id = (
-        args.league_id
-        or baseline.get("leagueId")
-        or int(cfg.get("defaultLeagueId", DEFAULT_LEAGUE_ID))
+        args.league_id or baseline.get("leagueId") or int(cfg.get("defaultLeagueId", 1669256142))
     )
 
     if args.check_credentials:
-        return check_credentials(season, league_id, args.json_only)
+        return check_credentials(
+            season,
+            league_id,
+            args.json_only,
+            expected_teams=expected_teams,
+            expected_scoring_items_min=expected_scoring_min,
+            env_prefix=ctx.credential_env_prefix,
+        )
 
     now_bjt = datetime.now(BJT)
     now_utc = now_bjt.astimezone(UTC)
 
-    checkpoint = find_checkpoint(now_bjt)
+    checkpoint = find_checkpoint(now_bjt, config=cfg)
     delayed_fallback = False
     if checkpoint is None and args.allow_delayed:
-        checkpoint = latest_past_checkpoint(now_bjt)
+        checkpoint = latest_past_checkpoint(now_bjt, config=cfg)
         delayed_fallback = checkpoint is not None
     if checkpoint is None and not args.force:
-        nxt = next_checkpoint(now_bjt)
+        nxt = next_checkpoint(now_bjt, config=cfg)
         if not args.json_only:
             say(
                 "[SYNC] 当前 %s 不在任何检查点窗口内，跳过且不请求 ESPN。"
@@ -125,6 +149,7 @@ def main(argv=None) -> int:
             {
                 "status": "SKIP_OUTSIDE_WINDOW",
                 "exitCode": 0,
+                "league": ctx.slug,
                 "season": season,
                 "week": week,
                 "nowBjt": now_bjt.isoformat(timespec="seconds"),
@@ -143,11 +168,12 @@ def main(argv=None) -> int:
             % (cp_tag, cp_label, cp_at.strftime("%m-%d %H:%M"))
         )
 
-    week = resolve_week(baseline, cp_tag, args.week)
+    week = resolve_week(baseline, cp_tag, args.week, config=cfg)
     if not args.json_only:
         say(
-            "[SYNC] 检查点 %s（%s）%s  现在 %s  目标 W%d"
+            "[SYNC] [%s] 检查点 %s（%s）%s  现在 %s  目标 W%d"
             % (
+                ctx.slug,
                 cp_tag,
                 cp_label,
                 cp_at.strftime("%m-%d %H:%M"),
@@ -182,6 +208,7 @@ def main(argv=None) -> int:
             {
                 "status": "DRY_RUN_OK",
                 "exitCode": 0,
+                "league": ctx.slug,
                 "checkpoint": cp_tag,
                 "delayed": delayed_fallback,
                 "season": season,
@@ -193,7 +220,7 @@ def main(argv=None) -> int:
         )
         return 0
 
-    swid, espn_s2 = read_cookies()
+    swid, espn_s2 = read_cookies(ctx.credential_env_prefix)
     if not swid or not espn_s2:
         return fail(
             3,
@@ -290,12 +317,12 @@ def main(argv=None) -> int:
 
     items = ((data.get("settings") or {}).get("scoringSettings") or {}).get("scoringItems") or []
     teams = data.get("teams") or []
-    if len(items) < EXPECTED_SCORING_ITEMS_MIN or len(teams) < EXPECTED_TEAMS:
+    if len(items) < expected_scoring_min or len(teams) < expected_teams:
         return fail(
             7,
             "INVALID_PAYLOAD",
             "结构不符：scoringItems=%d、teams=%d（预期 ≥%d 与 %d）"
-            % (len(items), len(teams), EXPECTED_SCORING_ITEMS_MIN, EXPECTED_TEAMS),
+            % (len(items), len(teams), expected_scoring_min, expected_teams),
             args.json_only,
             checkpoint=cp_tag,
             season=season,
@@ -303,7 +330,15 @@ def main(argv=None) -> int:
         )
 
     try:
-        path, digest = archive_payload(root, season, week, raw, now_utc)
+        path, digest = archive_payload(
+            root,
+            season,
+            week,
+            raw,
+            now_utc,
+            keep_archives=keep_archives,
+            raw_dir=ctx.raw_dir,
+        )
     except Exception as e:
         return fail(
             8,
@@ -320,7 +355,7 @@ def main(argv=None) -> int:
         say("[SYNC] payload %.1f KB  sha256=%s" % (len(raw) / 1024, digest[:16]))
         say("[SYNC] 已归档 " + rel)
 
-    release = assess_release(root, week, data, baseline)
+    release = assess_release(root, week, data, baseline, data_dir=ctx.data_dir)
     if not args.json_only and "error" not in release:
         say(
             "[SYNC] 放行体检：可写 %s；部分 %s；暂不写 %s；数据不一致 %s"
@@ -342,6 +377,7 @@ def main(argv=None) -> int:
         {
             "status": "FETCHED",
             "exitCode": 0,
+            "league": ctx.slug,
             "checkpoint": cp_tag,
             "checkpointLabel": cp_label,
             "checkpointAt": cp_at.isoformat(timespec="minutes"),

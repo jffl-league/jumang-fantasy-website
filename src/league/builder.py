@@ -299,6 +299,49 @@ def build_playoffs(payload, baseline):
     return playoffs
 
 
+def apply_league_format(league, cfg):
+    """按配置覆写赛制结构（单分区、常规赛周数、季后赛周期开关）；兼容保留已有赛制字段。"""
+    if not isinstance(cfg, dict):
+        return
+    playoffs = league.get("playoffs")
+    if not isinstance(playoffs, dict):
+        playoffs = {}
+        league["playoffs"] = playoffs
+
+    reg_weeks_cfg = cfg.get("regularSeasonWeeks")
+    playoff_teams_cfg = cfg.get("playoffTeams")
+    separate_cfg = cfg.get("hasSeparatePlayoffPeriods")
+    reseed_cfg = cfg.get("reseed")
+
+    if reg_weeks_cfg is not None and playoffs.get("regularSeasonWeeks") != int(reg_weeks_cfg):
+        playoffs["regularSeasonWeeks"] = int(reg_weeks_cfg)
+    if playoff_teams_cfg is not None and playoffs.get("teamCount") != int(playoff_teams_cfg):
+        playoffs["teamCount"] = int(playoff_teams_cfg)
+    if separate_cfg is False:
+        reg_w = int(playoffs.get("regularSeasonWeeks") or reg_weeks_cfg or 14)
+        playoffs["hasSeparatePlayoffPeriods"] = False
+        playoffs["reseed"] = False
+        playoffs["matchupPeriods"] = {str(p): [p] for p in range(1, reg_w + 1)}
+        playoffs.setdefault("roundLength", 1)
+        playoffs.setdefault("officialMatchups", [])
+    elif reseed_cfg is not None and "reseed" not in playoffs:
+        playoffs["reseed"] = bool(reseed_cfg)
+
+    divisions_cfg = cfg.get("divisions")
+    if divisions_cfg is not None and int(divisions_cfg) == 1:
+        teams = league.get("teams") or []
+        div_name = str(cfg.get("singleDivisionName") or "League Standings")
+        league["divisions"] = [{"id": 0, "name": div_name, "size": len(teams)}]
+        for team in teams:
+            team["divisionId"] = 0
+            if "wins" in team and "losses" in team:
+                team["divisionRecord"] = {
+                    "wins": int(team.get("wins") or 0),
+                    "losses": int(team.get("losses") or 0),
+                    "ties": int(team.get("ties") or 0),
+                }
+
+
 def build_league(
     payload, baseline, week, checkpoint, verdicts=None, cross_week=False, *, config=None
 ):

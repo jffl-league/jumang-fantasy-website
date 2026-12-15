@@ -20,9 +20,11 @@ def archive_payload(
     raw: bytes,
     now_utc: datetime,
     keep_archives: int | None = None,
+    *,
+    raw_dir: Path | None = None,
 ) -> tuple[Path, str]:
     limit = KEEP_ARCHIVES if keep_archives is None else keep_archives
-    outdir = root / "espn_raw"
+    outdir = raw_dir if raw_dir is not None else (root / "espn_raw")
     outdir.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(raw).hexdigest()
     stamp = now_utc.strftime("%Y%m%dT%H%M%SZ")

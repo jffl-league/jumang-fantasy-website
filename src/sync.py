@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from src.common.config import REPO_ROOT
+from src.common.config import REPO_ROOT, resolve_league_context
 from src.common.constants import BJT
 from src.common.io import configure_utf8_stdout
 from src.common.logging import (
@@ -67,6 +67,7 @@ def run_sync(
 ) -> int:
     """按顺序串联同步流水线；任一关键环节失败或窗口外自动停止。"""
     root = Path(args.root).resolve() if args.root else REPO_ROOT
+    league_slug = getattr(args, "league", None)
     summary_json_arg = getattr(args, "summary_json", None)
     summary_json_path = Path(summary_json_arg).resolve() if summary_json_arg else None
     write_status = bool(getattr(args, "write_status", False))
@@ -80,8 +81,24 @@ def run_sync(
     deployed = False
     checkpoint = args.checkpoint
 
+    try:
+        ctx = resolve_league_context(root, league_slug)
+    except ValueError as e:
+        payload = {
+            "status": "INVALID_CONFIG",
+            "detail": str(e),
+            "exitCode": 2,
+            "startedAt": started_at_bjt,
+            "finishedAt": datetime.now(BJT).isoformat(timespec="seconds"),
+            "durationSec": round(time.monotonic() - t_pipeline, 2),
+        }
+        if not args.json_only:
+            say("[ALL] 配置错误：" + str(e))
+        emit_sync(payload)
+        return 2
+
     def finalize(payload: dict[str, Any], rc: int) -> int:
-        drift_info = compute_schedule_drift(started_dt, checkpoint)
+        drift_info = compute_schedule_drift(started_dt, checkpoint, config=ctx.config)
         payload = {
             **drift_info,
             **payload,
@@ -89,6 +106,8 @@ def run_sync(
             "finishedAt": datetime.now(BJT).isoformat(timespec="seconds"),
             "durationSec": round(time.monotonic() - t_pipeline, 2),
         }
+        if league_slug:
+            payload.setdefault("league", ctx.slug)
         emit_sync(payload)
         write_summary_outputs(
             payload,
@@ -99,9 +118,7 @@ def run_sync(
         log_entry = build_log_entry(payload, trigger=event_name, run_url=run_url)
         append_jsonl_history(root / "logs" / "sync-history.jsonl", log_entry)
         if write_status and not args.dry_run and (changed or deployed or rc != 0):
-            update_sync_status_file(
-                root / "preview-fusion" / "data" / "sync-status.json", log_entry
-            )
+            update_sync_status_file(ctx.sync_status_file, log_entry)
         return rc
 
     def fail_stage(stage: str, rc: int) -> int:
@@ -120,6 +137,8 @@ def run_sync(
     # 1. ESPN 抓取
     if not args.skip_fetch:
         fetch_cmd = _cli_cmd("fetch", "--root", str(root))
+        if league_slug:
+            fetch_cmd.extend(["--league", league_slug])
         if args.season is not None:
             fetch_cmd.extend(["--season", str(args.season)])
         if args.week is not None:
@@ -161,7 +180,7 @@ def run_sync(
         if not checkpoint and isinstance(fetched_cp, str) and fetched_cp in CHECKPOINT_TAGS:
             checkpoint = fetched_cp
 
-        if args.dry_run and not list((root / "espn_raw").glob("espn_*.json")):
+        if args.dry_run and not list(ctx.raw_dir.glob("espn_*.json")):
             return finalize(
                 {
                     "status": "DRY_RUN",
@@ -174,6 +193,8 @@ def run_sync(
 
     # 2. 构建 league.json + odds + friend-report
     build_cmd = _cli_cmd("build", "--root", str(root))
+    if league_slug:
+        build_cmd.extend(["--league", league_slug])
     if args.week is not None:
         build_cmd.extend(["--week", str(args.week)])
     if checkpoint:
@@ -196,6 +217,8 @@ def run_sync(
     # 3. 刷新 PBP 胜率曲线快照
     if not args.skip_pbp:
         pbp_cmd = _cli_cmd("pbp", "--root", str(root))
+        if league_slug:
+            pbp_cmd.extend(["--league", league_slug])
         if args.season is not None:
             pbp_cmd.extend(["--season", str(args.season)])
         if args.week is not None:
@@ -311,6 +334,7 @@ def run_sync(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="JFFL 全流程同步：抓取 → 构建 → PBP → 长图 → 部署")
     ap.add_argument("--root", help="项目根目录（默认仓库根目录）")
+    ap.add_argument("--league", help="联盟配置 slug（默认按 config/league.json 解析）")
     ap.add_argument("--season", type=int)
     ap.add_argument("--week", type=int)
     ap.add_argument("--league-id", type=int)

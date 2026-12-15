@@ -26,8 +26,10 @@ JFFL-Fantasy-Web/
 │   ├── build-long.cjs           周报长图增量构建入口
 │   ├── longreport.cjs           长图 DOM 渲染模板
 │   └── 周报长图.png             成品长图
-├── config/                      集中业务配置
-│   └── league.json              联盟默认参数、6 检查点时间表、EdgeOne 部署配置
+├── config/                      集中业务配置（双层规则体系）
+│   ├── rules/common.json        全盟共同默认规则（检查点、槽位、计分、平分、席位阈值、部署目标）
+│   ├── leagues/elite.json       精英盟差异覆写与路径配置
+│   └── league.json              联盟索引与向后兼容入口
 ├── src/                         按单一职责拆分的 Python 核心模块
 │   ├── cli.py                   统一命令行入口（python -m src.cli <fetch|build|odds|pbp|check|pack|deploy|sync|logs>）
 │   ├── sync.py                  全流程串联编排（fetch → build → pbp → long → deploy）
@@ -205,5 +207,44 @@ npm run check:all
 ---
 
 ## 6. 待办事项
+
+### 6.1 多盟架构重构计划（双层规则抽离 + 主干参数化）
+
+为在**同一静态站点**支持精英盟、新人盟及未来更多橄榄球范特西联盟，同时保持现有生产链路与 8 项精英盟基线数据零回归，项目确立三阶段演进路线与双层规则抽离方案：
+
+- **三阶段总体演进**：
+  1. **阶段 1 · 多盟重构与双盟上线**（纯静态 + 定时 CI，零常驻服务器成本）→
+  2. **阶段 2 · 年度球员图鉴 Player Atlas**（赛季末 DuckDB 离线构建 + 静态 JSON 冻结，复用阶段 1 计分规则快照）→
+  3. **阶段 3 · 联盟插槽化与多用户登录**（按需验证与异步构建、Auth + 数据库 + Cookie 安全托管，届时引入有计算能力的后端）。
+- **双层联盟规则抽离**：
+  - **全盟共同规则层** `config/rules/common.json`：沉淀默认数据源（`provider: "espn"`）、6 检查点时间表、首发槽位与排序模板（`rosterSlots`）、计分映射与容差（`scoring`）、默认平分与概率模型参数（`tiebreakers`）、席位展示阈值（`seatThresholds`）及红黑榜时序守卫。
+  - **单盟差异覆写层** `config/leagues/<slug>.json`：仅声明各盟独有参数（`leagueId`、队数、分区数、常规赛周数、季后赛人数与对阵模板、是否启用保级规则及降级名额、`lockedPlayoffSeeds`、品牌标题/Logo 与数据目录）。
+  - **运行期合并**：由 `src/common/config.py` 对两层配置执行 `deep_merge` 生成 `effectiveRules`，供 Python 同步/建模引擎与前端渲染层统一读取；兼容保留原有 `config/league.json` 读取入口。
+
+#### 重构里程碑（单任务闭环，均在 `dev` 分支推进，每步通过 `npm run check:all` 后提交）
+
+- [x] **M1：双层规则抽离与后端参数化底座**
+  - **目标与改动**：建立 `config/rules/common.json` + `config/leagues/elite.json`；在 `src/common/config.py` 实现 `deep_merge` 与 `LeagueContext`；清除 `src/espn/cli.py`、`src/espn/credentials.py`、`src/espn/archive.py`、`src/models/odds.py` 模块导入期的 `_CFG` 全局冻结；CLI（`fetch` / `build` / `odds` / `pbp` / `check` / `sync`）全链路支持 `--league <slug>`；按盟隔离 `espn_raw/` 与 `data/<slug>/`（精英盟保留兼容路径），全盟共享 `_pbp_cache/` 与 `bye-weeks.json`；解除 `src/pbp/pbp_export.py` 第 1778 行 `16 队 / 8 场` 写死断言并改由规则驱动；顺手修复 `src/league/friend_report.py` 第 56 行 `slot >= 20` 误排除 `FLEX (23)` 的缺陷；吸收协作者已验证的 `odds.py` 分区/席位参数化与 `apply_league_format`。
+  - **验收门禁**：不传 `--league` 时与当前行为 100% 一致；精英盟 8 个生产 JSON 的 SHA-256 零变化；`npm run check:all` 全项通过。
+
+- [ ] **M2：冷启动初始化与权威构建引擎**
+  - **目标与改动**：新增 `python -m src.cli init --league <slug>` 冷启动子命令，直接从 ESPN `mSettings` / `mTeam` / `mSchedule` 生成初始 `league.json` 与骨架，彻底消灭从精英盟复制“脏基线”导致的身份/阵容/比分污染；将协作者验证过的球队身份（`identity`）、纯净阵容（`roster_identity`）、真实对局比分（`matchup_identity`）及战报第 1/2/4 节重建（`report_full`）沉淀为标准构建能力，严格保留第 3 节红黑榜赛前 `SKIP` / 赛后重算时序红线；合入对局详情页“客队左、主队右”修复与前端回归单测。
+  - **验收门禁**：使用新人盟已归档 raw payload 离线冷启动验证，占位名称与旧头像计数为 0；红黑榜无实战分严格 `SKIP`；新增 Python/JS 离线单测全部通过。
+
+- [ ] **M3：前端规则驱动与赛制模板适配**
+  - **目标与改动**：解除 `preview-fusion/app.js` 第 499 行 `teams.length !== 16` 写死限制；将 `slotDuel()` 槽位顺序、`seat-status.js` 席位与保级阈值及球员中文统计项映射收口为读取 `effectiveRules`；改造 `playoffs.js`、`consolation-ladder.js`、`seat-status.js` 按赛制与规则开关自动适配单分区（隐藏分区排名 Tab）、无保级制度（隐藏保级区标签与 `#8–#16` 保级天梯）以及不同常规赛周数/季后赛人数模板。
+  - **验收门禁**：精英盟界面与渲染结果无任何退化；模拟单分区/无保级/非 16 队规则配置时前端无报错且 UI 区块正确显隐。
+
+- [ ] **M4：单站多盟切换器与按盟周报长图**
+  - **目标与改动**：在单一 `preview-fusion/` 主干（不再复制多份前端目录）引入 `data/leagues.json` 清单与顶部联盟切换器（支持 `?league=<slug>` URL 直达与浏览器按盟独立缓存）；统一 `app.js`、`pbp-chart.js`、`weekly-report.js`、`fusion.js`、`dual-sync.js` 路径解析，切换盟时联动切换对局、积分榜、PBP 胜率曲线、红黑榜、页头品牌/ESPN 链接、同步健康状态与周报长图下载；改造 `preview-fusion/build-long.cjs` 与 `longreport.cjs` 支持 `--league=<slug>` 增量生成与沙箱安全渲染（`pipe: true` + `/tmp/` profile）。
+  - **验收门禁**：双盟来回切换时 PBP 与长图不串数据，非数据区 DOM 与双皮肤保持一致；`build-long.cjs --dry-run` 与新增前端切换测试通过。
+
+- [ ] **M5：新人盟真实数据接入与 CI/CD 多盟编排**
+  - **目标与改动**：新增 `config/leagues/rookie.json`（`leagueId=474092901`、单分区、15 周常规赛、7 队季后赛、无保级），完成新人盟冷启动初始化与全链路同步；更新 [.github/workflows/sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml) 按配置清单批量同步所有盟（共享 `_pbp_cache/`）后单次打包部署至同一 EdgeOne 站点；更新 `src/deploy/pack.py` 白名单与防泄露校验覆盖多盟子目录。
+  - **验收门禁**：`dev` 分支与 EdgeOne `preview` 环境双盟同步及展示验证通过，精英盟 8 个 JSON 零异常，再经 `dev → prod` PR 合入生产。
+
+---
+
+### 6.2 仓库维护待办
 
 - [ ] **Task 7：清理根目录 6 个兼容薄壳**：待腾讯云 SCF 定时触发首次跑通上线且确认停用老 Windows / WorkBuddy 定时任务后，删除根目录 `fetch_espn_auto.py`、`build_league_from_raw.py`、`odds_model.py`、`pbp_refresh.py`、`release_check.py`、`_pack_deploy.py`，将 `package.json` 门禁脚本与离线单测切换至 `src.*` 统一入口，实现根目录零散 `.py` 归零。
