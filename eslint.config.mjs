@@ -61,8 +61,26 @@ export default [
         JFFLPbpChart: 'writable',
         JFFLDualSync: 'writable',
         JFFLFusion: 'writable',
+        JFFLPwa: 'writable',
         JFFLSkin: 'readonly',
         JFFLSkinSet: 'readonly',
+      },
+    },
+    rules: {
+      'no-empty': ['error', { allowEmptyCatch: true }],
+      'no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
+    },
+  },
+  {
+    files: ['preview-fusion/sw.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'script',
+      globals: {
+        ...globals.serviceworker,
       },
     },
     rules: {
