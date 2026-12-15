@@ -211,48 +211,56 @@ def build_matchups(payload, baseline, week, verdicts=None, cross_week=False):
     return out
 
 
+def _parse_postseason_entry(s, period, tier_type):
+    sides = {}
+    for side in ("home", "away"):
+        ss = s.get(side)
+        if not isinstance(ss, dict) or ss.get("teamId") is None:
+            sides[side] = None
+            continue
+        pts = (ss.get("pointsByScoringPeriod") or {}).get(str(period))
+        if pts is None:
+            pts = ss.get("totalPointsLive")
+        if pts is None:
+            pts = ss.get("totalPoints")
+        sides[side] = {
+            "teamId": ss.get("teamId"),
+            "points": round2(pts) if isinstance(pts, (int, float)) else 0.0,
+        }
+    return {
+        "id": s.get("id"),
+        "matchupPeriod": period,
+        "winner": s.get("winner") or "UNDECIDED",
+        "playoffTierType": tier_type,
+        "sides": sides,
+    }
+
+
 def build_playoffs(payload, baseline):
-    """从 ESPN schedule 提取胜者组季后赛真实对阵与比分，供前端对阵图使用。"""
+    """从 ESPN schedule 提取胜者组与排位/保级组季后赛真实对阵与比分，供前端对阵图使用。"""
     playoffs = copy.deepcopy(baseline.get("playoffs") or {})
     schedule = payload.get("schedule")
     if not isinstance(schedule, list):
         return playoffs
     reg_weeks = int(playoffs.get("regularSeasonWeeks") or 14)
+    consolation_tiers = ("WINNERS_CONSOLATION_LADDER", "LOSERS_CONSOLATION_LADDER")
     official = []
+    consolation = []
     for s in schedule:
         if not isinstance(s, dict):
             continue
         period = s.get("matchupPeriodId")
         if not isinstance(period, int) or period <= reg_weeks:
             continue
-        if s.get("playoffTierType") != "WINNERS_BRACKET":
-            continue
-        sides = {}
-        for side in ("home", "away"):
-            ss = s.get(side)
-            if not isinstance(ss, dict) or ss.get("teamId") is None:
-                sides[side] = None
-                continue
-            pts = (ss.get("pointsByScoringPeriod") or {}).get(str(period))
-            if pts is None:
-                pts = ss.get("totalPointsLive")
-            if pts is None:
-                pts = ss.get("totalPoints")
-            sides[side] = {
-                "teamId": ss.get("teamId"),
-                "points": round2(pts) if isinstance(pts, (int, float)) else 0.0,
-            }
-        official.append(
-            {
-                "id": s.get("id"),
-                "matchupPeriod": period,
-                "winner": s.get("winner") or "UNDECIDED",
-                "playoffTierType": "WINNERS_BRACKET",
-                "sides": sides,
-            }
-        )
+        tier = s.get("playoffTierType")
+        if tier == "WINNERS_BRACKET":
+            official.append(_parse_postseason_entry(s, period, "WINNERS_BRACKET"))
+        elif tier in consolation_tiers:
+            consolation.append(_parse_postseason_entry(s, period, tier))
     official.sort(key=lambda m: (m["matchupPeriod"], m["id"] if m["id"] is not None else 0))
+    consolation.sort(key=lambda m: (m["matchupPeriod"], m["id"] if m["id"] is not None else 0))
     playoffs["officialMatchups"] = official
+    playoffs["consolationMatchups"] = consolation
     return playoffs
 
 

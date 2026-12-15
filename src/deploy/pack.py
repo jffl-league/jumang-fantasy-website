@@ -19,6 +19,7 @@ from src.common.io import sha256_file
 FILES = [
     "app.js",
     "build-info.json",
+    "consolation-ladder.js",
     "dual-sync.js",
     "fusion.js",
     "index.html",

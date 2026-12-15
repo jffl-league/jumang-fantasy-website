@@ -97,6 +97,7 @@ export default [
         stamp: 'readonly',
         openTeam: 'readonly',
         images: 'readonly',
+        JFFLConsolationLadder: 'readonly',
       },
     },
     rules: {
