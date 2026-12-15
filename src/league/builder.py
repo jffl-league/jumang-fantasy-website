@@ -5,12 +5,40 @@ from __future__ import annotations
 import copy
 from datetime import UTC, datetime
 
+from src.common.config import load_league_config
 from src.common.constants import PROJ_EPSILON
 from src.league.roster import build_roster, round2
 
 
-def build_teams(payload, baseline, week, cross_week=False):
+def resolve_locked_seed_map(season, config=None):
+    """返回配置中按赛季锁定的常规赛种子映射 {team_id: rank}。"""
+    cfg = config if isinstance(config, dict) else load_league_config()
+    locked_map = cfg.get("lockedPlayoffSeeds") or {}
+    if not isinstance(locked_map, dict) or season is None:
+        return {}
+    seq = locked_map.get(str(season))
+    if seq is None:
+        seq = locked_map.get(season)
+    if not isinstance(seq, list) or not seq:
+        return {}
+    if not all(isinstance(tid, int) and not isinstance(tid, bool) for tid in seq):
+        return {}
+    if len(set(seq)) != len(seq):
+        return {}
+    return {tid: idx + 1 for idx, tid in enumerate(seq)}
+
+
+def build_teams(payload, baseline, week, cross_week=False, *, locked_seeds=None):
     espn_by_id = {t.get("id"): t for t in (payload.get("teams") or [])}
+    reg_weeks = int((baseline.get("playoffs") or {}).get("regularSeasonWeeks") or 14)
+    current_period = (
+        (payload.get("status") or {}).get("currentMatchupPeriod")
+        or baseline.get("matchupPeriod")
+        or week
+    )
+    is_postseason = (isinstance(week, int) and week > reg_weeks) or (
+        isinstance(current_period, int) and current_period > reg_weeks
+    )
     out = []
     for base_team in baseline.get("teams") or []:
         team = copy.deepcopy(base_team)
@@ -38,7 +66,14 @@ def build_teams(payload, baseline, week, cross_week=False):
                     "losses": division["losses"],
                     "ties": division["ties"],
                 }
-            if src.get("playoffSeed") is not None:
+            if is_postseason:
+                if locked_seeds and team.get("id") in locked_seeds:
+                    team["rank"] = locked_seeds[team["id"]]
+                elif isinstance(base_team.get("rank"), int) and base_team["rank"] > 0:
+                    team["rank"] = base_team["rank"]
+                elif src.get("playoffSeed") is not None:
+                    team["rank"] = src["playoffSeed"]
+            elif src.get("playoffSeed") is not None:
                 team["rank"] = src["playoffSeed"]
             roster = build_roster(src, base_team, week, cross_week)
             # ESPN 尚未为本周放出阵容时（A 检查点常见）沿用上一版，避免红黑榜被清空
@@ -264,9 +299,13 @@ def build_playoffs(payload, baseline):
     return playoffs
 
 
-def build_league(payload, baseline, week, checkpoint, verdicts=None, cross_week=False):
+def build_league(
+    payload, baseline, week, checkpoint, verdicts=None, cross_week=False, *, config=None
+):
     now = datetime.now(UTC)
-    teams = build_teams(payload, baseline, week, cross_week)
+    season = payload.get("seasonId") or baseline.get("season")
+    locked_seeds = resolve_locked_seed_map(season, config)
+    teams = build_teams(payload, baseline, week, cross_week, locked_seeds=locked_seeds)
     matchups = build_matchups(payload, baseline, week, verdicts, cross_week)
     settings = payload.get("settings") or {}
     status = payload.get("status") or {}

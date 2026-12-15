@@ -6,6 +6,9 @@
   "expectedScoringItemsMin": 10,
   "divisions": 4,
   "playoffTeams": 7,
+  "lockedPlayoffSeeds": {
+    "2026": [6, 10, 11, 1, 2, 5, 14, 9, 16, 12, 4, 15, 13, 3, 7, 8]
+  },
   "keepArchives": 24,
   "checkpointWindowBeforeMinutes": 15,
   "checkpointWindowAfterMinutes": 180,
