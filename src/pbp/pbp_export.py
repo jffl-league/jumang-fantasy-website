@@ -475,19 +475,206 @@ def _fantasy_impact_role(impact_label: str) -> str:
     """从本档 Fantasy 得分标签判定该球员角色，用于决定事件文案主语。
 
     统一规则（2026-12-09 用户确认）：哪名球员让本对局 Fantasy 得分发生变化，
-    哪名球员就是事件主语。传球达阵若得分者是四分卫（接球者不在本对局阵容），
-    文案用「四分卫 传给 接球者」；若得分者是接球球员，则用「接球球员 接球推进」。
+    哪名球员就是事件主语。必须先判定防守标签，避免「传球破坏」误命中
+    `'传球'` 而被归类为 `'passer'`。
     """
     text = str(impact_label or '')
+    if any(
+        k in text
+        for k in (
+            '单人擒抱',
+            '联合擒抱',
+            '传球破坏',
+            '独享擒杀',
+            '联合擒杀',
+            '防守抄截',
+            'Pick-6',
+            '迫使掉球',
+            '拾回掉球',
+            '防守组',
+            '安全分',
+            '封盖踢球',
+            '防守/特勤TD',
+        )
+    ):
+        return 'defender'
     if any(k in text for k in ('传TD', '传球', '被擒杀', '2PT传成')):
         return 'passer'
     if any(k in text for k in ('接球', '接TD', '2PT接成')):
         return 'receiver'
     if any(k in text for k in ('冲球', '冲TD', '2PT冲成')):
         return 'rusher'
-    if any(k in text for k in ('FG命中', 'PAT命中')):
+    if any(k in text for k in ('FG命中', 'FG偏出', 'PAT命中', 'PAT失手')):
         return 'kicker'
     return 'other'
+
+
+def _format_defender_action_label(
+    actor: str,
+    impact_label: str,
+    *,
+    ptype: str = '',
+    comp: bool = False,
+    passer: str = '',
+    receiver: str = '',
+    rusher: str = '',
+    yards: int = 0,
+) -> str:
+    """为 IDP / 防守组得分回合生成准确的防守事件文案。"""
+    text = str(impact_label or '')
+    carrier = (receiver or passer) if (ptype == 'pass' and comp) else (rusher or receiver or passer)
+    if '传球破坏' in text:
+        if receiver:
+            return f'{actor} 破坏传球（目标 {receiver}）'
+        if passer:
+            return f'{actor} 破坏 {passer} 的传球'
+        return f'{actor} 传球破坏'
+    if '单人擒抱' in text:
+        return f'{actor} 单人擒抱 {carrier}' if carrier else f'{actor} 单人擒抱'
+    if '联合擒抱' in text:
+        return f'{actor} 联合擒抱 {carrier}' if carrier else f'{actor} 联合擒抱'
+    if '迫使掉球' in text:
+        return f'{actor} 迫使 {carrier} 掉球' if carrier else f'{actor} 迫使掉球'
+    if any(k in text for k in ('独享擒杀', '联合擒杀', '防守组擒杀')):
+        return f'{actor} 擒杀 {passer}，损失 {abs(yards)} 码' if passer else f'{actor} 完成擒杀'
+    if any(k in text for k in ('Pick-6', '防守抄截', '防守组抄截')):
+        return f'{actor} 抄截 {passer} 的传球' if passer else f'{actor} 完成抄截'
+    if any(k in text for k in ('拾回掉球', '防守组夺球')):
+        return f'{actor} 拾回 {carrier} 的掉球' if carrier else f'{actor} 拾回掉球'
+    if '安全分' in text:
+        return f'{actor} 制造安全分'
+    if '封盖踢球' in text:
+        return f'{actor} 封盖踢球'
+    return f'{actor} 防守关键回合'
+
+
+def _build_td_jump_label(
+    actor: str,
+    role: str,
+    actor_pts: float,
+    impact_label: str,
+    ev: dict[str, Any],
+    *,
+    passer_l: str = '',
+    receiver_l: str = '',
+    rusher_l: str = '',
+) -> tuple[str, int]:
+    """构建达阵回合的事件文案与正负符号（1 / -1）。"""
+    yds = int(ev.get('yards') or 0)
+    sign = 1 if actor_pts >= 0 else -1
+    if ev.get('pass_td'):
+        if role == 'receiver':
+            return (f'{actor} 接球推进 {yds} 码达阵', 1)
+        if role == 'passer':
+            return (f'{actor} 传给 {receiver_l or "接球球员"}，{yds} 码达阵', 1)
+        if role == 'defender':
+            return (
+                _format_defender_action_label(
+                    actor,
+                    impact_label,
+                    ptype='pass',
+                    comp=True,
+                    passer=passer_l,
+                    receiver=receiver_l,
+                    rusher=rusher_l,
+                    yards=yds,
+                ),
+                sign,
+            )
+        return (f'{actor} 参与 {yds} 码达阵', sign)
+    if ev.get('rush_td'):
+        if role == 'rusher':
+            return (f'{actor} 冲球 {yds} 码达阵', 1)
+        if role == 'defender':
+            return (
+                _format_defender_action_label(
+                    actor,
+                    impact_label,
+                    ptype='run',
+                    comp=False,
+                    passer=passer_l,
+                    receiver=receiver_l,
+                    rusher=rusher_l,
+                    yards=yds,
+                ),
+                sign,
+            )
+        return (f'{actor} 参与 {yds} 码冲球达阵', sign)
+    if actor_pts < 0:
+        if ev.get('int') or '被抄截' in impact_label:
+            return (f'{actor} 传球被抄截回攻达阵', -1)
+        if ev.get('fumble') or ev.get('fumble_lost') or '掉球' in impact_label:
+            return (f'{actor} 掉球被回攻达阵', -1)
+        return (f'{actor} 失误送出防守/特勤达阵', -1)
+    if 'Pick-6' in impact_label:
+        return (f'{actor} 抄截回攻达阵', 1)
+    if '拾回掉球TD' in impact_label:
+        return (f'{actor} 拾回掉球回攻达阵', 1)
+    return (f'{actor} 防守/特勤达阵', 1)
+
+
+def _build_non_td_jump_label(
+    actor: str,
+    role: str,
+    impact_label: str,
+    ev: dict[str, Any],
+    *,
+    named_def: str,
+    def_short: str,
+    passer_l: str,
+    receiver_l: str,
+    rusher_l: str,
+    nfl_ev: str,
+) -> str:
+    """构建非达阵关键回合的事件文案，按 Fantasy 得分角色匹配动作模板。"""
+    yds = int(ev.get('yards') or 0)
+    ptype = str(ev.get('ptype') or '')
+    if named_def and ev.get('int'):
+        return f'{def_short} 抄截 {passer_l} 的传球'
+    if named_def and ev.get('sack'):
+        return f'{def_short} 擒杀 {passer_l}，损失 {abs(yds)} 码'
+    if named_def and ev.get('fumble_lost'):
+        return f'{def_short} 拾回 {rusher_l or passer_l or nfl_ev} 的掉球'
+    if ev.get('int'):
+        return f'{str(ev.get("def_team") or "NFL")} D/ST 抄截 {passer_l} 的传球'
+    if ev.get('sack'):
+        return f'{str(ev.get("def_team") or "NFL")} D/ST 擒杀 {passer_l}，损失 {abs(yds)} 码'
+    if ev.get('fumble_lost'):
+        return f'{str(ev.get("def_team") or "NFL")} D/ST 拾回 {rusher_l or passer_l or nfl_ev} 的掉球'
+    if role == 'defender':
+        return _format_defender_action_label(
+            actor,
+            impact_label,
+            ptype=ptype,
+            comp=bool(ev.get('comp')),
+            passer=passer_l,
+            receiver=receiver_l,
+            rusher=rusher_l,
+            yards=yds,
+        )
+    if ptype == 'pass':
+        if role == 'receiver':
+            return f'{actor} 接球推进 {yds} 码'
+        if role == 'passer' and ev.get('comp'):
+            return f'{actor} 传给 {receiver_l or "接球球员"}，推进 {yds} 码'
+        if role == 'passer':
+            target = f'，目标 {receiver_l}' if receiver_l else ''
+            return f'{actor} 传球未完成{target}'
+        if '掉球' in impact_label:
+            return f'{actor} 掉球失误'
+        return f'{actor} 关键回合（传球）'
+    if ptype == 'run':
+        if role == 'rusher':
+            return f'{actor} 冲球 {yds} 码'
+        if '掉球' in impact_label:
+            return f'{actor} 冲球掉球'
+        return f'{actor} 关键回合（冲球）'
+    if ptype == 'field_goal' and ev.get('fg_good'):
+        kicker_l = _def_player_label(str(ev.get('kicker_name') or ''))
+        return f'{actor or kicker_l or nfl_ev} 命中 {int(ev.get("fg_dist") or 0)} 码射门'
+    if ptype == 'field_goal' and role == 'kicker':
+        return f'{actor} {int(ev.get("fg_dist") or 0)} 码射门偏出'
+    return f'{actor} 关键回合（{ptype or "未知"}）'
 
 class NflWinProbEvaluator:
     """Compute high-frequency NFL matchup win-probability curves from PBP."""
@@ -1147,23 +1334,27 @@ class NflWinProbEvaluator:
                     _actor_uid, _actor_pts, _actor_impact_lbl = _top_scorer
                     _actor = _short_player_label(str(uid_name.get(_actor_uid, ''))) or _nfl_ev
                     _role = _fantasy_impact_role(_actor_impact_lbl)
-                    if ev.get('pass_td'):
-                        if _role == 'receiver':
-                            _lbl = f'{_actor} 接球推进 {_yds_ev} 码达阵'
-                        elif _role == 'passer':
-                            _lbl = f'{_actor} 传给 {_receiver_l or "接球球员"}，{_yds_ev} 码达阵'
-                        else:
-                            _lbl = f'{_actor} 参与 {_yds_ev} 码达阵'
-                    elif ev.get('rush_td'):
-                        _lbl = f'{_actor} 冲球 {_yds_ev} 码达阵'
-                    else:
-                        _lbl = f'{_actor} 防守/特勤达阵'
+                    _lbl, _td_impact = _build_td_jump_label(
+                        _actor,
+                        _role,
+                        _actor_pts,
+                        _actor_impact_lbl,
+                        ev,
+                        passer_l=_passer_l,
+                        receiver_l=_receiver_l,
+                        rusher_l=_rusher_l,
+                    )
+                    _td_nfl = (
+                        get_nfl_pro_team_abbrev(int(ev.get('def_tid')))
+                        if _role == 'defender'
+                        else _nfl_ev
+                    )
                     raw_jump_events.append({
                         'x': _map_ts_to_x(ts, w_idx), 'ts': ts,
                         'playId': int(ev.get('play_id') or p_idx), 'gameId': gid,
-                        'qtr': int(ev.get('qtr') or 0), 'nflTeam': _nfl_ev,
+                        'qtr': int(ev.get('qtr') or 0), 'nflTeam': _td_nfl,
                         'rosterSide': uid_side[_actor_uid], 'isContext': False,
-                        'isTouchdown': True, 'impact': 1,
+                        'isTouchdown': True, 'impact': _td_impact,
                         'label': _lbl, 'actor': _actor, 'subject': _actor, 'subjectRole': _role,
                         'actorRole': 'scorer', 'target': None,
                         'deltaWp': round(delta_wp, 4),
@@ -1174,8 +1365,6 @@ class NflWinProbEvaluator:
             if kind == 0 and (not bool(ev.get('td'))) and abs(delta_wp) >= 0.015 and _top_scorer is not None:
                 _pos_tid_ev2 = int(ev.get('pos_tid'))
                 _nfl_ev2 = get_nfl_pro_team_abbrev(_pos_tid_ev2)
-                _yds2 = int(ev.get('yards') or 0)
-                _ptype2 = str(ev.get('ptype') or '')
                 # 负面回合的主语必须是「完成抄截 / 擒杀 / 拾回掉球」的防守球员，
                 # 而不是被抄截 / 被擒杀 / 掉球的进攻球员。nflverse 提供精确姓名。
                 _named_def = ''
@@ -1196,34 +1385,18 @@ class NflWinProbEvaluator:
                 _actor2_uid, _actor2_pts, _actor2_impact_lbl = _top_scorer
                 _actor2 = _short_player_label(str(uid_name.get(_actor2_uid, ''))) or _nfl_ev2
                 _role2 = _fantasy_impact_role(_actor2_impact_lbl)
-                if _named_def and ev.get('int'):
-                    _lbl2 = f'{_def_short} 抄截 {_passer_l} 的传球'
-                elif _named_def and ev.get('sack'):
-                    _lbl2 = f'{_def_short} 擒杀 {_passer_l}，损失 {abs(_yds2)} 码'
-                elif _named_def and ev.get('fumble_lost'):
-                    _lbl2 = f'{_def_short} 拾回 {_rusher_l or _passer_l or _nfl_ev2} 的掉球'
-                elif ev.get('int'):
-                    _lbl2 = f'{str(ev.get("def_team") or "NFL")} D/ST 抄截 {_passer_l} 的传球'
-                elif ev.get('sack'):
-                    _lbl2 = f'{str(ev.get("def_team") or "NFL")} D/ST 擒杀 {_passer_l}，损失 {abs(_yds2)} 码'
-                elif ev.get('fumble_lost'):
-                    _lbl2 = f'{str(ev.get("def_team") or "NFL")} D/ST 拾回 {_rusher_l or _passer_l or _nfl_ev2} 的掉球'
-                elif _ptype2 == 'pass':
-                    # 得分者是接球球员时用接球文案；得分者是四分卫时用「传给」文案。
-                    if _role2 == 'receiver' or (_role2 != 'passer' and ev.get('comp') and _receiver_l):
-                        _lbl2 = f'{_actor2} 接球推进 {_yds2} 码'
-                    elif ev.get('comp'):
-                        _lbl2 = f'{_actor2} 传给 {_receiver_l or "接球球员"}，推进 {_yds2} 码'
-                    else:
-                        _target = f'，目标 {_receiver_l}' if _receiver_l else ''
-                        _lbl2 = f'{_actor2} 传球未完成{_target}'
-                elif _ptype2 == 'run':
-                    _lbl2 = f'{_actor2} 冲球 {_yds2} 码'
-                elif _ptype2 == 'field_goal' and ev.get('fg_good'):
-                    _kicker_l = _def_player_label(str(ev.get('kicker_name') or ''))
-                    _lbl2 = f'{_actor2 or _kicker_l or _nfl_ev2} 命中 {int(ev.get("fg_dist") or 0)} 码射门'
-                else:
-                    _lbl2 = f'{_actor2} 关键回合（{_ptype2 or "未知"}）'
+                _lbl2 = _build_non_td_jump_label(
+                    _actor2,
+                    _role2,
+                    _actor2_impact_lbl,
+                    ev,
+                    named_def=_named_def,
+                    def_short=_def_short,
+                    passer_l=_passer_l,
+                    receiver_l=_receiver_l,
+                    rusher_l=_rusher_l,
+                    nfl_ev=_nfl_ev2,
+                )
                 # actor 与标签主语保持一致：防守球员若在本对局阵容内，改用其 uid 决定归属与符号。
                 _def_uid_in_matchup = None
                 if _def_kw:
@@ -1238,14 +1411,21 @@ class NflWinProbEvaluator:
                     _actor2_uid, _actor2_pts = _def_uid_in_matchup, next(
                         pts for uid, pts, _ in play_impacts[p_idx] if uid == _def_uid_in_matchup)
                     _actor2 = _short_player_label(str(uid_name.get(_actor2_uid, ''))) or _nfl_ev2
+                _is_def_actor = _role2 == 'defender' or _def_uid_in_matchup is not None
+                _subject_role2 = 'defender' if _is_def_actor else _role2
+                _nfl_ev2_final = (
+                    get_nfl_pro_team_abbrev(int(ev.get('def_tid')))
+                    if _is_def_actor
+                    else _nfl_ev2
+                )
                 raw_jump_events.append({
                     'x': _map_ts_to_x(ts, w_idx), 'ts': ts,
                     'playId': int(ev.get('play_id') or p_idx), 'gameId': gid,
-                    'qtr': int(ev.get('qtr') or 0), 'nflTeam': _nfl_ev2,
+                    'qtr': int(ev.get('qtr') or 0), 'nflTeam': _nfl_ev2_final,
                     'rosterSide': uid_side[_actor2_uid], 'isContext': False,
                     'isTouchdown': False,
                     'impact': 1 if _actor2_pts >= 0 else -1,
-                    'label': _lbl2, 'actor': _actor2, 'subject': _actor2, 'subjectRole': _role2,
+                    'label': _lbl2, 'actor': _actor2, 'subject': _actor2, 'subjectRole': _subject_role2,
                     'actorRole': 'scorer', 'target': None,
                     'deltaWp': round(delta_wp, 4),
                 })

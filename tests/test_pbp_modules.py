@@ -319,6 +319,241 @@ class TestPbpModules(unittest.TestCase):
             [202],
         )
 
+    def test_fantasy_impact_role_distinguishes_defender_from_offense(self) -> None:
+        cases = [
+            ("D.Everette Q4 单人擒抱", "defender"),
+            ("D.Everette Q4 联合擒抱", "defender"),
+            ("D.Greenlaw Q2 传球破坏", "defender"),
+            ("J.Hines-Allen Q1 独享擒杀", "defender"),
+            ("C.Stroud Q2 15码传球", "passer"),
+            ("C.Stroud Q2 传球被抄截", "passer"),
+            ("C.Stroud Q2 被擒杀", "passer"),
+            ("J.Meyers Q4 10码接球", "receiver"),
+            ("J.Warren Q4 8码冲球", "rusher"),
+            ("J.Bates Q3 42码FG命中", "kicker"),
+        ]
+        for label, expected in cases:
+            with self.subTest(label=label):
+                self.assertEqual(pbp_export._fantasy_impact_role(label), expected)
+
+    def test_jump_event_labels_for_idp_tackle_pd_and_turnover_td(self) -> None:
+        self.assertEqual(
+            pbp_export._build_non_td_jump_label(
+                "D.Everette",
+                "defender",
+                "D.Everette Q4 单人擒抱",
+                {"ptype": "run", "yards": 8},
+                named_def="",
+                def_short="",
+                passer_l="",
+                receiver_l="",
+                rusher_l="T.Etienne",
+                nfl_ev="JAX",
+            ),
+            "D.Everette 单人擒抱 T.Etienne",
+        )
+        self.assertEqual(
+            pbp_export._build_non_td_jump_label(
+                "D.Everette",
+                "defender",
+                "D.Everette Q4 单人擒抱",
+                {"ptype": "pass", "comp": True, "yards": 12},
+                named_def="",
+                def_short="",
+                passer_l="T.Lawrence",
+                receiver_l="B.Thomas",
+                rusher_l="",
+                nfl_ev="JAX",
+            ),
+            "D.Everette 单人擒抱 B.Thomas",
+        )
+        self.assertEqual(
+            pbp_export._build_non_td_jump_label(
+                "D.Greenlaw",
+                "defender",
+                "D.Greenlaw Q2 传球破坏",
+                {"ptype": "pass", "comp": False, "yards": 0},
+                named_def="",
+                def_short="",
+                passer_l="M.Stafford",
+                receiver_l="T.Higbee",
+                rusher_l="",
+                nfl_ev="LAR",
+            ),
+            "D.Greenlaw 破坏传球（目标 T.Higbee）",
+        )
+        lbl_fum, imp_fum = pbp_export._build_td_jump_label(
+            "P.Mahomes",
+            "other",
+            -2.0,
+            "P.Mahomes Q4 掉球失误",
+            {"td": True, "pass_td": False, "rush_td": False, "fumble_lost": True},
+        )
+        self.assertEqual(lbl_fum, "P.Mahomes 掉球被回攻达阵")
+        self.assertEqual(imp_fum, -1)
+
+        lbl_p6, imp_p6 = pbp_export._build_td_jump_label(
+            "J.Battle",
+            "defender",
+            10.0,
+            "J.Battle Q3 Pick-6抄截TD",
+            {"td": True, "pass_td": False, "rush_td": False, "int": True},
+        )
+        self.assertEqual(lbl_p6, "J.Battle 抄截回攻达阵")
+        self.assertEqual(imp_p6, 1)
+
+    def test_simulate_matchup_idp_jump_event_end_to_end(self) -> None:
+        pit_tid = pbp_export.resolve_nfl_pro_team_id("PIT")
+        jax_tid = pbp_export.resolve_nfl_pro_team_id("JAX")
+        assert pit_tid is not None and jax_tid is not None
+        kickoff = 1797124500.0
+        gid = "2026_14_PIT_JAX"
+        week_pbp = {
+            "season": 2026,
+            "week": 14,
+            "watermark": "test",
+            "games": {
+                gid: {
+                    "game_id": gid,
+                    "away_pro_tid": pit_tid,
+                    "home_pro_tid": jax_tid,
+                    "away_abbrev": "PIT",
+                    "home_abbrev": "JAX",
+                    "kickoff_ts": kickoff,
+                    "end_ts": kickoff + 11580.0,
+                    "is_completed": True,
+                    "has_pbp": True,
+                }
+            },
+            "plays": [
+                {
+                    "game_id": gid,
+                    "play_id": 100,
+                    "wall_ts": kickoff + 600.0,
+                    "qtr": 1,
+                    "progress": 0.1,
+                    "pos_tid": jax_tid,
+                    "def_tid": pit_tid,
+                    "ptype": "run",
+                    "yards": 8.0,
+                    "pos_cum_yds": 8.0,
+                    "pos_live_pts": 0.0,
+                    "def_live_pts": 0.0,
+                    "passer_espn": None,
+                    "passer_name": "",
+                    "rusher_espn": None,
+                    "rusher_name": "T.Etienne",
+                    "receiver_espn": None,
+                    "receiver_name": "",
+                    "def_team": "PIT",
+                    "comp": False,
+                    "sack": False,
+                    "scramble": False,
+                    "int": False,
+                    "fumble": False,
+                    "fumble_lost": False,
+                    "td": False,
+                    "pass_td": False,
+                    "rush_td": False,
+                    "two_pt": False,
+                    "two_pt_good": False,
+                    "safety": False,
+                    "blocked": False,
+                    "fg_dist": 0,
+                    "fg_good": False,
+                    "xp_good": False,
+                    "def_tokens": [("d", "everette")],
+                },
+                {
+                    "game_id": gid,
+                    "play_id": 200,
+                    "wall_ts": kickoff + 10500.0,
+                    "qtr": 4,
+                    "progress": 0.96,
+                    "pos_tid": jax_tid,
+                    "def_tid": pit_tid,
+                    "ptype": "pass",
+                    "yards": 0.0,
+                    "pos_cum_yds": 8.0,
+                    "pos_live_pts": 0.0,
+                    "def_live_pts": 0.0,
+                    "passer_espn": None,
+                    "passer_name": "T.Lawrence",
+                    "rusher_espn": None,
+                    "rusher_name": "",
+                    "receiver_espn": None,
+                    "receiver_name": "B.Thomas",
+                    "def_team": "PIT",
+                    "comp": False,
+                    "sack": False,
+                    "scramble": False,
+                    "int": False,
+                    "fumble": False,
+                    "fumble_lost": False,
+                    "td": False,
+                    "pass_td": False,
+                    "rush_td": False,
+                    "two_pt": False,
+                    "two_pt_good": False,
+                    "safety": False,
+                    "blocked": False,
+                    "fg_dist": 0,
+                    "fg_good": False,
+                    "xp_good": False,
+                    "def_tokens": [("d", "everette")],
+                },
+            ],
+        }
+        matchups = [
+            {
+                "matchup_id": 106,
+                "is_completed": True,
+                "away_abbr": "AWY",
+                "home_abbr": "HOM",
+                "away_pregame_proj": 5.0,
+                "home_pregame_proj": 5.0,
+                "away_actual": 0.0,
+                "home_actual": 4.0,
+                "duels": [
+                    {
+                        "away_player": {
+                            "id": 4431611,
+                            "name": "Caleb Williams",
+                            "slot": "QB",
+                            "position": "QB",
+                            "pro_team_id": jax_tid,
+                            "proj": 5.0,
+                            "actual": 0.0,
+                            "has_played": True,
+                        },
+                        "home_player": {
+                            "id": 4685327,
+                            "name": "Daylen Everette",
+                            "slot": "DB",
+                            "position": "S",
+                            "pro_team_id": pit_tid,
+                            "proj": 5.0,
+                            "actual": 4.0,
+                            "has_played": True,
+                        },
+                    }
+                ],
+            }
+        ]
+        rules = {"Solo Tackle": 2.0, "Pass Defended": 2.0}
+        trends = pbp_export.NflWinProbEvaluator.build_week_wp_trends(matchups, rules, week_pbp)
+        assert trends is not None
+        events = trends["matchups"]["106"]["jump_events"]
+        self.assertEqual(len(events), 2)
+        for ev in events:
+            self.assertEqual(ev["subjectRole"], "defender")
+            self.assertEqual(ev["nflTeam"], "PIT")
+            self.assertNotIn("冲球", ev["label"])
+            self.assertNotIn("接球", ev["label"])
+            self.assertNotIn("传球未完成", ev["label"])
+        self.assertEqual(events[0]["label"], "D.Everette 单人擒抱 T.Etienne")
+        self.assertEqual(events[1]["label"], "D.Everette 破坏传球（目标 B.Thomas）")
+
 
 if __name__ == "__main__":
     unittest.main()
