@@ -128,6 +128,8 @@ def run_sync(
             fetch_cmd.extend(["--league-id", str(args.league_id)])
         if args.force:
             fetch_cmd.append("--force")
+        if getattr(args, "allow_delayed", False):
+            fetch_cmd.append("--allow-delayed")
         if args.dry_run:
             fetch_cmd.append("--dry-run")
         if args.json_only:
@@ -314,6 +316,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--league-id", type=int)
     ap.add_argument("--checkpoint", choices=CHECKPOINT_TAGS, help="显式指定检查点 A–F")
     ap.add_argument("--force", action="store_true", help="跳过检查点窗口与缓存强制重算")
+    ap.add_argument(
+        "--allow-delayed",
+        action="store_true",
+        help="抓取超窗时回溯至最近检查点继续同步（保持后续缓存与 NO_CHANGE 幂等）",
+    )
     ap.add_argument("--dry-run", action="store_true", help="全流程演练，不写数据、不上传线上")
     ap.add_argument("--skip-fetch", action="store_true", help="跳过 ESPN 抓取，复用 espn_raw/")
     ap.add_argument("--skip-pbp", action="store_true", help="跳过 PBP 刷新")

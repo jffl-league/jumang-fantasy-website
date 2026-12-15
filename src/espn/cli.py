@@ -13,7 +13,12 @@ from src.common.constants import BJT
 from src.common.io import configure_utf8_stdout
 from src.common.protocol import emit_sync, redact, say
 from src.espn.archive import archive_payload
-from src.espn.checkpoints import find_checkpoint, next_checkpoint, resolve_week
+from src.espn.checkpoints import (
+    find_checkpoint,
+    latest_past_checkpoint,
+    next_checkpoint,
+    resolve_week,
+)
 from src.espn.client import fetch_league_payload, fetch_scoreboard
 from src.espn.credentials import (
     EXPECTED_SCORING_ITEMS_MIN,
@@ -58,6 +63,11 @@ def main(argv=None) -> int:
     ap.add_argument("--week", type=int)
     ap.add_argument("--league-id", type=int)
     ap.add_argument("--force", action="store_true", help="跳过检查点窗口判断")
+    ap.add_argument(
+        "--allow-delayed",
+        action="store_true",
+        help="超窗时自动回溯到最近已过的检查点继续抓取（供云端延迟 schedule 使用）",
+    )
     ap.add_argument("--dry-run", action="store_true", help="只判断窗口与查公开赛程")
     ap.add_argument(
         "--check-credentials",
@@ -95,6 +105,10 @@ def main(argv=None) -> int:
     now_utc = now_bjt.astimezone(UTC)
 
     checkpoint = find_checkpoint(now_bjt)
+    delayed_fallback = False
+    if checkpoint is None and args.allow_delayed:
+        checkpoint = latest_past_checkpoint(now_bjt)
+        delayed_fallback = checkpoint is not None
     if checkpoint is None and not args.force:
         nxt = next_checkpoint(now_bjt)
         if not args.json_only:
@@ -123,6 +137,11 @@ def main(argv=None) -> int:
     cp_tag = checkpoint[0] if checkpoint else "MANUAL"
     cp_label = checkpoint[1] if checkpoint else "手动触发"
     cp_at = checkpoint[2] if checkpoint else now_bjt
+    if delayed_fallback and not args.json_only:
+        say(
+            "[SYNC] 当前超出检查点窗口，启用 --allow-delayed 回溯至最近检查点 %s（%s %s）"
+            % (cp_tag, cp_label, cp_at.strftime("%m-%d %H:%M"))
+        )
 
     week = resolve_week(baseline, cp_tag, args.week)
     if not args.json_only:
@@ -164,6 +183,7 @@ def main(argv=None) -> int:
                 "status": "DRY_RUN_OK",
                 "exitCode": 0,
                 "checkpoint": cp_tag,
+                "delayed": delayed_fallback,
                 "season": season,
                 "week": week,
                 "scoreboardTotal": board_total,
@@ -325,6 +345,7 @@ def main(argv=None) -> int:
             "checkpoint": cp_tag,
             "checkpointLabel": cp_label,
             "checkpointAt": cp_at.isoformat(timespec="minutes"),
+            "delayed": delayed_fallback,
             "season": season,
             "week": week,
             "leagueId": league_id,

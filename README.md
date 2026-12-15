@@ -61,7 +61,7 @@ JFFL-Fantasy-Web/
 - **跨平台去硬编码与凭据隔离**：全面兼容 Linux、macOS 与 Windows 路径及 Chrome / Chromium 自动探测；进程环境变量优先级高于 `.env`，零凭据打印、落盘或入库。
 - **配置集中与统一流水线**：`config/league.json` 集中维护联盟参数、6 检查点与 EdgeOne 部署目标（`jumang-fantasy-football-league` / `jumangfantasyfootball.cn` / `chinese-mainland`）；`src/cli.py` + `src/sync.py` 串联全流程，`src/deploy/edgeone.py` 复用 `pack.py` 白名单与凭据防泄露门禁实现一键部署（保留 zip 打包兜底）。
 - **数据质量与图表同步**：同周同步自动刷新 ESPN 实时胜率（含数值未变不刷时间戳的 `NO_CHANGE` 幂等保护与 `hold` 冻结保护）并在 diff 报告呈现；`pbp_export.py` 导出赛段横轴时间窗，`pbp-chart.js` 自动渲染并在缺窗时重算补齐；nflverse 拉取支持 `GITHUB_TOKEN` + Releases 直链 + 本地缓存三层兜底。
-- **日志与可观测性**：`logs/sync-history.jsonl` 滚动日志（保留最近 50 条）、全字段递归凭据脱敏、阶段耗时与调度漂移统计（`scheduleDriftMin`）、GitHub Actions Step Summary 诊断面板，以及只读健康快照 `preview-fusion/data/sync-status.json`（保留最近 20 条）。
+- **日志与可观测性**：`logs/sync-history.jsonl` 滚动日志（保留最近 50 条）、全字段递归凭据脱敏、阶段耗时与调度漂移统计（`scheduleDriftMin`）、GitHub Actions Step Summary 诊断面板，以及只读健康快照 `preview-fusion/data/sync-status.json`（保留最近 20 条，页面页脚自动读取展示最近 5 条云端同步健康状态）。
 - **离线回归与提交前门禁**：`npm run check:all` 一键覆盖 Ruff、Pyright、ESLint、Prettier、`tsc --noEmit`（`NodeNext`）、Python/前端离线单测、`release_check.py --self-test` 与 `build-long.cjs --dry-run`。
 
 ---
@@ -147,7 +147,7 @@ npm run check:all
    - `F` 全周收官：周二 20:07 / 21:07 BJT（`12:07 / 13:07 UTC`）
    - **可观测与 PBP 防限流**：工作流自动注入原生 `GITHUB_TOKEN`（PBP 拉取遇到 403/429 还会自动切换 GitHub Releases 直链下载）；每次运行都会计算调度漂移（`scheduleDriftMin`）、生成 Step Summary 诊断表格、上传 `logs/` 目录（含 `sync-summary.json` 与滚动 `sync-history.jsonl`，保留 30 天），并在 `prod` 正式变更或异常时同步更新只读状态快照 `preview-fusion/data/sync-status.json`。
 3. **测试、手动触发与准点外部触发（可选）**：
-   - GitHub `schedule` 仅在默认分支（`prod`）生效，且免费队列高峰期可能严重延迟或丢点；在 **Actions → Sync ESPN & Deploy EdgeOne → Run workflow** 可随时选 `dev` 或 `prod` 分支手动触发（在 `dev` 测试推荐勾选 `dry_run=true`，或将 `deploy_env` 设为 `preview` 验证 EdgeOne 预览环境，且仅 `prod` + `production` 会回写仓库）。
+   - GitHub `schedule` 仅在默认分支（`prod`）生效，且免费队列高峰期可能严重延迟或丢点（云端 `schedule` 触发已自动附带 `--allow-delayed`，即使迟到超过 3 小时也会回溯至最近检查点完成同步，不再静默空跑）；在 **Actions → Sync ESPN & Deploy EdgeOne → Run workflow** 可随时选 `dev` 或 `prod` 分支手动触发（在 `dev` 测试推荐勾选 `dry_run=true`，或将 `deploy_env` 设为 `preview` 验证 EdgeOne 预览环境，且仅 `prod` + `production` 会回写仓库）。
    - **准点触发方案**：推荐使用 **腾讯云 SCF 云函数定时触发**（选中国香港或新加坡地域，按 6 检查点北京时间调用 GitHub `workflow_dispatch` API），与仓库内置 `schedule` 形成双保险（亦可选 cron-job.org 等外部定时服务）。
    - 云端 Runner 会自动安装 `fonts-noto-cjk` 中文字体保证长图中文清晰，缓存 `_pbp_cache/` 加速；数据或长图有变化时会自动附带 `[skip ci]` 回写 `prod` 并部署上线。
 

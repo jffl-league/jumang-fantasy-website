@@ -94,6 +94,8 @@ class TestGitHubWorkflows(unittest.TestCase):
         self.assertIn("npm ci --omit=dev", text)
         self.assertIn("--summary-json logs/sync-summary.json", text)
         self.assertIn("--write-status", text)
+        self.assertIn("EVENT_NAME: ${{ github.event_name }}", text)
+        self.assertIn("--allow-delayed", text)
         self.assertIn("path: logs/", text)
         self.assertIn("actions/upload-artifact@v7", text)
         self.assertIn("fonts-noto-cjk", text)

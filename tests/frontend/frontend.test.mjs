@@ -365,3 +365,70 @@ test('pbp-chart resolveBands prefers pbpCurve.windows and falls back to winTrend
 
   assert.deepEqual(PbpChart.resolveBands({}, {}), []);
 });
+
+test('dual-sync summarizeHealth and renderHealth format healthy, failed, and invalid status', () => {
+  assert.equal(DualSync.summarizeHealth(null), null);
+  assert.equal(DualSync.summarizeHealth({ schemaVersion: 2 }), null);
+  assert.equal(DualSync.renderHealth(null, stamp), '');
+
+  const okSummary = DualSync.summarizeHealth({
+    schemaVersion: 1,
+    updatedAt: '2026-12-15T13:37:00+08:00',
+    lastSuccessAt: '2026-12-15T13:37:00+08:00',
+    latest: {
+      trigger: 'schedule',
+      startedAt: '2026-12-15T13:37:00+08:00',
+      finishedAt: '2026-12-15T13:39:10+08:00',
+      durationSec: 130.4,
+      status: 'SYNCED',
+      exitCode: 0,
+      checkpoint: 'E',
+      scheduleDriftMin: 7.0,
+    },
+  });
+  assert.ok(okSummary);
+  assert.equal(okSummary.ok, true);
+  assert.equal(okSummary.triggerLabel, '定时');
+  assert.equal(okSummary.checkpoint, 'E');
+  assert.equal(okSummary.history.length, 1);
+
+  const okHtml = DualSync.renderHealth(
+    {
+      schemaVersion: 1,
+      lastSuccessAt: '2026-12-15T13:37:00+08:00',
+      latest: {
+        trigger: 'schedule',
+        finishedAt: '2026-12-15T13:39:10+08:00',
+        durationSec: 130.4,
+        status: 'SYNCED',
+        exitCode: 0,
+        checkpoint: 'E',
+        scheduleDriftMin: 7.0,
+      },
+    },
+    stamp
+  );
+  assert.match(okHtml, /sync-health-dot is-ok/);
+  assert.match(okHtml, /云端同步正常 · 检查点 E/);
+  assert.match(okHtml, /已同步/);
+
+  const errHtml = DualSync.renderHealth(
+    {
+      schemaVersion: 1,
+      lastSuccessAt: '2026-12-14T13:00:00+08:00',
+      latest: {
+        trigger: 'workflow_dispatch',
+        finishedAt: '2026-12-15T14:00:00+08:00',
+        durationSec: 12.0,
+        status: 'FETCH_FAILED',
+        exitCode: 4,
+        checkpoint: 'E',
+        failedStage: 'fetch',
+      },
+    },
+    stamp
+  );
+  assert.match(errHtml, /sync-health-dot is-err/);
+  assert.match(errHtml, /最近同步异常/);
+  assert.match(errHtml, /失败阶段 fetch/);
+});
