@@ -483,7 +483,7 @@ test('match-card renders BYE playoff matchups and tier labels safely', () => {
   assert.match(loserHtml, /W15 · 保级赛/);
 });
 
-test('consolation-ladder builds #8-BYE adjacent bracket in projected and live modes', () => {
+test('consolation-ladder builds decoupled #8-BYE staggered bracket with exact-pair guard', () => {
   const mkTeams = (n) =>
     Array.from({ length: n }, (_, i) => ({
       id: 100 + i + 1,
@@ -503,9 +503,11 @@ test('consolation-ladder builds #8-BYE adjacent bracket in projected and live mo
   assert.equal(ConsolationLadder.buildPlan(mkTeams(15), baseSettings, 13), null);
   assert.equal(ConsolationLadder.buildPlan(teams16, { ...baseSettings, teamCount: 6 }, 13), null);
 
+  // 1) Projected mode: #8 BYE + 9v10/11v12/13v14/15v16, W16 保级半决赛 yellow (climax)
   const projected = ConsolationLadder.buildPlan(teams16, baseSettings, 13);
   assert.ok(projected);
   assert.equal(projected.projected, true);
+  assert.equal(projected.pendingSync, false);
   assert.deepEqual(projected.weeks, [15, 16, 17]);
   assert.equal(projected.rounds[0][0].kind, 'bye');
   assert.equal(projected.rounds[0][0].top.team.rank, 8);
@@ -514,64 +516,222 @@ test('consolation-ladder builds #8-BYE adjacent bracket in projected and live mo
   assert.equal(projected.rounds[0][4].top.team.rank, 15);
   assert.equal(projected.rounds[0][4].bottom.team.rank, 16);
   assert.equal(projected.rounds[1][0].top.team.rank, 8);
+  assert.equal(projected.rounds[1][3].tone, 'climax');
   assert.equal(projected.rounds[1][4].tone, 'relegation');
   assert.equal(projected.rounds[2][0].tone, 'bye');
   assert.equal(projected.rounds[2][3].tone, 'climax');
   assert.equal(projected.rounds[2][4].tone, 'relegation');
+  const flattenRanks = (round) =>
+    round.flatMap((c) => (c.bottom ? [c.top.ladderRank, c.bottom.ladderRank] : [c.top.ladderRank]));
+  assert.deepEqual(flattenRanks(projected.rounds[0]), [8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  assert.deepEqual(flattenRanks(projected.rounds[1]), [8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  assert.deepEqual(flattenRanks(projected.rounds[2]), [8, 9, 10, 11, 12, 13, 14, 15, 16]);
 
-  const liveSettings = {
+  // 2) Anti-timing-gap hold-back: mismatched ESPN W15 (#16 BYE + 8v9/10v11/12v13/14v15) holds back cleanly
+  const mismatchedW15 = {
     ...baseSettings,
     consolationMatchups: [
       {
         id: 301,
         matchupPeriod: 15,
-        winner: 'UNDECIDED',
+        winner: 'HOME',
         playoffTierType: 'LOSERS_CONSOLATION_LADDER',
-        sides: { home: { teamId: 108, points: 0 }, away: null },
+        sides: { home: { teamId: 108, points: 200 }, away: { teamId: 109, points: 180 } },
       },
       {
         id: 302,
         matchupPeriod: 15,
         winner: 'HOME',
         playoffTierType: 'LOSERS_CONSOLATION_LADDER',
-        sides: { home: { teamId: 109, points: 188.4 }, away: { teamId: 110, points: 162.1 } },
+        sides: { home: { teamId: 110, points: 210 }, away: { teamId: 111, points: 190 } },
       },
       {
         id: 303,
         matchupPeriod: 15,
-        winner: 'AWAY',
+        winner: 'HOME',
         playoffTierType: 'LOSERS_CONSOLATION_LADDER',
-        sides: { home: { teamId: 111, points: 140.0 }, away: { teamId: 112, points: 175.5 } },
+        sides: { home: { teamId: 112, points: 220 }, away: { teamId: 113, points: 170 } },
       },
       {
         id: 304,
         matchupPeriod: 15,
-        winner: 'UNDECIDED',
+        winner: 'HOME',
         playoffTierType: 'LOSERS_CONSOLATION_LADDER',
-        sides: { home: { teamId: 113, points: 121.25 }, away: { teamId: 114, points: 118.5 } },
+        sides: { home: { teamId: 114, points: 230 }, away: { teamId: 115, points: 160 } },
       },
       {
         id: 305,
         matchupPeriod: 15,
         winner: 'HOME',
         playoffTierType: 'LOSERS_CONSOLATION_LADDER',
-        sides: { home: { teamId: 115, points: 165.0 }, away: { teamId: 116, points: 149.2 } },
+        sides: { home: { teamId: 116, points: 0 }, away: null },
       },
     ],
   };
+  const heldW15 = ConsolationLadder.buildPlan(teams16, mismatchedW15, 15);
+  assert.ok(heldW15);
+  assert.equal(heldW15.projected, false);
+  assert.equal(heldW15.hasLiveW15, false);
+  assert.equal(heldW15.pendingSync, true);
+  assert.equal(heldW15.rounds[0][0].top.team.id, 108);
+  assert.equal(heldW15.rounds[0][1].top.points, null);
+  assert.equal(heldW15.rounds[0][1].top.isWinner, false);
+  assert.match(heldW15.rounds[0][1].note, /暂不更新/);
+  assert.equal(heldW15.rounds[1][0].bottom.team, null);
 
-  const live = ConsolationLadder.buildPlan(teams16, liveSettings, 15);
-  assert.ok(live);
-  assert.equal(live.projected, false);
-  assert.equal(live.hasLiveW15, true);
-  assert.equal(live.rounds[0][0].top.team.id, 108);
-  assert.equal(live.rounds[0][1].top.points, 188.4);
-  assert.equal(live.rounds[0][1].top.isWinner, true);
-  assert.equal(live.rounds[0][3].top.points, 121.25);
-  assert.equal(live.rounds[1][0].bottom.team.id, 109);
-  assert.equal(live.rounds[1][1].top.team.id, 110);
-  assert.equal(live.rounds[1][1].bottom.team.id, 112);
-  assert.equal(live.rounds[1][2].top.team.id, 111);
-  assert.equal(live.rounds[1][3].bottom.team.id, 115);
-  assert.equal(live.rounds[1][4].top.team.id, 116);
+  // 3) Live W15 exact-pair match with reversed home/away (#10 home vs #9 away) auto-populates W16
+  const w15Matchups = [
+    {
+      id: 301,
+      matchupPeriod: 15,
+      winner: 'UNDECIDED',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 108, points: 0 }, away: null },
+    },
+    {
+      id: 302,
+      matchupPeriod: 15,
+      winner: 'AWAY',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 110, points: 162.1 }, away: { teamId: 109, points: 188.4 } },
+    },
+    {
+      id: 303,
+      matchupPeriod: 15,
+      winner: 'AWAY',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 111, points: 140.0 }, away: { teamId: 112, points: 175.5 } },
+    },
+    {
+      id: 304,
+      matchupPeriod: 15,
+      winner: 'HOME',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 113, points: 190.25 }, away: { teamId: 114, points: 178.5 } },
+    },
+    {
+      id: 305,
+      matchupPeriod: 15,
+      winner: 'HOME',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 115, points: 165.0 }, away: { teamId: 116, points: 149.2 } },
+    },
+  ];
+  const liveW15 = ConsolationLadder.buildPlan(
+    teams16,
+    { ...baseSettings, consolationMatchups: w15Matchups },
+    15
+  );
+  assert.ok(liveW15);
+  assert.equal(liveW15.hasLiveW15, true);
+  assert.equal(liveW15.pendingSync, false);
+  // Seed #9 stays on top, #10 on bottom despite reversed ESPN home/away
+  assert.equal(liveW15.rounds[0][1].top.team.id, 109);
+  assert.equal(liveW15.rounds[0][1].top.points, 188.4);
+  assert.equal(liveW15.rounds[0][1].top.isWinner, true);
+  assert.equal(liveW15.rounds[0][1].bottom.team.id, 110);
+  assert.equal(liveW15.rounds[0][1].bottom.points, 162.1);
+  // W16 auto-populated from W15 outcomes
+  assert.equal(liveW15.rounds[1][0].top.team.id, 108);
+  assert.equal(liveW15.rounds[1][0].bottom.team.id, 109);
+  assert.equal(liveW15.rounds[1][1].top.team.id, 110);
+  assert.equal(liveW15.rounds[1][1].bottom.team.id, 112);
+  assert.equal(liveW15.rounds[1][2].top.team.id, 111);
+  assert.equal(liveW15.rounds[1][2].bottom.team.id, 113);
+  assert.equal(liveW15.rounds[1][3].top.team.id, 114);
+  assert.equal(liveW15.rounds[1][3].bottom.team.id, 115);
+  assert.equal(liveW15.rounds[1][4].top.team.id, 116);
+
+  // 4) At W16 before ESPN updates W16 schedule: W16 holds back scores/winners cleanly
+  const heldW16 = ConsolationLadder.buildPlan(
+    teams16,
+    { ...baseSettings, consolationMatchups: w15Matchups },
+    16
+  );
+  assert.equal(heldW16.pendingSync, true);
+  assert.equal(heldW16.rounds[1][0].pendingSync, true);
+  assert.equal(heldW16.rounds[1][0].top.points, null);
+  assert.match(heldW16.rounds[1][0].note, /暂不更新/);
+  assert.equal(heldW16.rounds[2][0].top.team, null);
+
+  // 5) Full W15 + W16 + W17 exact-pair matches populate all 3 rounds cleanly
+  const w16AndW17 = [
+    ...w15Matchups,
+    {
+      id: 311,
+      matchupPeriod: 16,
+      winner: 'AWAY',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 108, points: 210.0 }, away: { teamId: 109, points: 225.0 } },
+    },
+    {
+      id: 312,
+      matchupPeriod: 16,
+      winner: 'HOME',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 110, points: 205.0 }, away: { teamId: 112, points: 198.0 } },
+    },
+    {
+      id: 313,
+      matchupPeriod: 16,
+      winner: 'AWAY',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 111, points: 185.0 }, away: { teamId: 113, points: 202.0 } },
+    },
+    {
+      id: 314,
+      matchupPeriod: 16,
+      winner: 'HOME',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 114, points: 212.0 }, away: { teamId: 115, points: 195.0 } },
+    },
+    {
+      id: 321,
+      matchupPeriod: 17,
+      winner: 'HOME',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 108, points: 240.0 }, away: { teamId: 110, points: 220.0 } },
+    },
+    {
+      id: 322,
+      matchupPeriod: 17,
+      winner: 'AWAY',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 112, points: 201.0 }, away: { teamId: 113, points: 215.0 } },
+    },
+    {
+      id: 323,
+      matchupPeriod: 17,
+      winner: 'HOME',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 111, points: 233.0 }, away: { teamId: 114, points: 218.0 } },
+    },
+    {
+      id: 324,
+      matchupPeriod: 17,
+      winner: 'AWAY',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 115, points: 190.0 }, away: { teamId: 116, points: 209.0 } },
+    },
+  ];
+  const fullLive = ConsolationLadder.buildPlan(
+    teams16,
+    { ...baseSettings, consolationMatchups: w16AndW17 },
+    17
+  );
+  assert.equal(fullLive.pendingSync, false);
+  assert.deepEqual(fullLive.matchedCounts, [4, 4, 4]);
+  assert.equal(fullLive.rounds[2][0].top.team.id, 109);
+  assert.equal(fullLive.rounds[2][1].top.team.id, 108);
+  assert.equal(fullLive.rounds[2][1].top.isWinner, true);
+  assert.equal(fullLive.rounds[2][3].top.team.id, 111);
+  assert.equal(fullLive.rounds[2][3].top.isWinner, true);
+  assert.equal(fullLive.rounds[2][4].top.team.id, 115);
+  assert.equal(fullLive.rounds[2][4].bottom.team.id, 116);
+  assert.equal(fullLive.rounds[2][4].bottom.isWinner, true);
+  assert.deepEqual(flattenRanks(fullLive.rounds[0]), [8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  assert.deepEqual(flattenRanks(fullLive.rounds[1]), [8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  assert.deepEqual(flattenRanks(fullLive.rounds[2]), [8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  assert.equal(fullLive.rounds[2][0].top.ladderRank, 8);
+  assert.equal(fullLive.rounds[2][1].top.ladderRank, 9);
 });

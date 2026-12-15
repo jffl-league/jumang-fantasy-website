@@ -9,6 +9,7 @@ const JFFLConsolationLadder = (() => {
   function makeTeamSlot(team, opts = {}) {
     return {
       team: team || null,
+      ladderRank: Number.isInteger(opts.ladderRank) ? opts.ladderRank : null,
       placeholder: opts.placeholder || '球队待定',
       sub: opts.sub || '等待对阵确定',
       points: isFiniteNum(opts.points) ? opts.points : null,
@@ -26,70 +27,89 @@ const JFFLConsolationLadder = (() => {
     return ranked;
   }
 
-  function activeGamesForPeriod(matchups, period, rankOf) {
-    return (matchups || [])
-      .filter(
-        (m) =>
-          m &&
-          m.matchupPeriod === period &&
-          (!m.playoffTierType || CONSOLATION_TIERS.has(m.playoffTierType)) &&
-          m.sides?.home?.teamId != null &&
-          m.sides?.away?.teamId != null
-      )
-      .sort((a, b) => {
-        const ra = Math.min(rankOf(a.sides.home.teamId), rankOf(a.sides.away.teamId));
-        const rb = Math.min(rankOf(b.sides.home.teamId), rankOf(b.sides.away.teamId));
-        if (ra !== rb) return ra - rb;
-        const ma = Math.max(rankOf(a.sides.home.teamId), rankOf(a.sides.away.teamId));
-        const mb = Math.max(rankOf(b.sides.home.teamId), rankOf(b.sides.away.teamId));
-        if (ma !== mb) return ma - mb;
-        return (a.id ?? 0) - (b.id ?? 0);
-      });
-  }
-
-  function findByeTeam(seeds, activeGames) {
-    const activeIds = new Set(
-      activeGames.flatMap((m) => [m.sides.home.teamId, m.sides.away.teamId])
-    );
-    return seeds.find((t) => !activeIds.has(t.id)) || null;
-  }
-
-  function matchOutcome(m, byId) {
-    if (!m || !m.sides?.home || !m.sides?.away) return { winnerTeam: null, loserTeam: null };
-    const homeTeam = byId.get(m.sides.home.teamId) || null;
-    const awayTeam = byId.get(m.sides.away.teamId) || null;
-    if (m.winner === 'HOME') return { winnerTeam: homeTeam, loserTeam: awayTeam };
-    if (m.winner === 'AWAY') return { winnerTeam: awayTeam, loserTeam: homeTeam };
-    return { winnerTeam: null, loserTeam: null };
-  }
-
-  function toSideSlot(side, isWinner, showScore, byId) {
-    const t = side && byId.get(side.teamId);
-    if (!t) return makeTeamSlot(null, { placeholder: '球队待定', sub: '等待 ESPN 更新' });
-    return makeTeamSlot(t, {
-      points: showScore && isFiniteNum(side.points) ? side.points : null,
-      isWinner,
+  function findExactPairMatch(consolation, period, topTeam, bottomTeam) {
+    if (!topTeam || !bottomTeam) return null;
+    const match = (consolation || []).find((m) => {
+      if (!m || m.matchupPeriod !== period) return false;
+      if (m.playoffTierType && !CONSOLATION_TIERS.has(m.playoffTierType)) return false;
+      const hid = m.sides?.home?.teamId;
+      const aid = m.sides?.away?.teamId;
+      if (hid == null || aid == null) return false;
+      return (
+        (hid === topTeam.id && aid === bottomTeam.id) ||
+        (hid === bottomTeam.id && aid === topTeam.id)
+      );
     });
-  }
+    if (!match) return null;
 
-  function liveMatchCard(id, label, note, m, byId, tone = 'default') {
+    const home = match.sides.home;
+    const away = match.sides.away;
+    const topSide = home.teamId === topTeam.id ? home : away;
+    const bottomSide = home.teamId === bottomTeam.id ? home : away;
+    const topPts = isFiniteNum(topSide?.points) ? topSide.points : null;
+    const bottomPts = isFiniteNum(bottomSide?.points) ? bottomSide.points : null;
     const showScore =
-      m.winner !== 'UNDECIDED' ||
-      (isFiniteNum(m.sides.home?.points) && m.sides.home.points > 0) ||
-      (isFiniteNum(m.sides.away?.points) && m.sides.away.points > 0);
+      match.winner !== 'UNDECIDED' ||
+      (isFiniteNum(topPts) && topPts > 0) ||
+      (isFiniteNum(bottomPts) && bottomPts > 0);
+    let winnerTeam = null;
+    let loserTeam = null;
+    if (match.winner === 'HOME') {
+      winnerTeam = home.teamId === topTeam.id ? topTeam : bottomTeam;
+      loserTeam = home.teamId === topTeam.id ? bottomTeam : topTeam;
+    } else if (match.winner === 'AWAY') {
+      winnerTeam = away.teamId === topTeam.id ? topTeam : bottomTeam;
+      loserTeam = away.teamId === topTeam.id ? bottomTeam : topTeam;
+    }
     return {
-      id,
-      kind: 'match',
-      label,
-      tone,
-      note,
-      top: toSideSlot(m.sides.home, m.winner === 'HOME', showScore, byId),
-      bottom: toSideSlot(m.sides.away, m.winner === 'AWAY', showScore, byId),
+      matched: true,
+      topPts: showScore ? topPts : null,
+      bottomPts: showScore ? bottomPts : null,
+      winnerTeam,
+      loserTeam,
     };
   }
 
-  function slotFromTeamOrWait(team, placeholder, sub) {
-    return team ? makeTeamSlot(team) : makeTeamSlot(null, { placeholder, sub });
+  function buildMatchCard(
+    spec,
+    topTeam,
+    bottomTeam,
+    topPh,
+    topSub,
+    botPh,
+    botSub,
+    pairData,
+    awaitingSync
+  ) {
+    const holdBack = Boolean(awaitingSync && topTeam && bottomTeam && !pairData);
+    const winnerId = holdBack ? null : (pairData?.winnerTeam?.id ?? null);
+    const topRank = Array.isArray(spec.ranks) ? spec.ranks[0] : null;
+    const bottomRank = Array.isArray(spec.ranks) ? spec.ranks[1] : null;
+    const topSlot = topTeam
+      ? makeTeamSlot(topTeam, {
+          ladderRank: topRank,
+          points: holdBack ? null : (pairData?.topPts ?? null),
+          isWinner: winnerId === topTeam.id,
+        })
+      : makeTeamSlot(null, { ladderRank: topRank, placeholder: topPh, sub: topSub });
+    const bottomSlot = bottomTeam
+      ? makeTeamSlot(bottomTeam, {
+          ladderRank: bottomRank,
+          points: holdBack ? null : (pairData?.bottomPts ?? null),
+          isWinner: winnerId === bottomTeam.id,
+        })
+      : makeTeamSlot(null, { ladderRank: bottomRank, placeholder: botPh, sub: botSub });
+
+    return {
+      id: spec.id,
+      kind: 'match',
+      label: spec.label,
+      tone: spec.tone || 'default',
+      note: holdBack ? '等待 ESPN 同步本场对阵 · 暂不更新赛果' : spec.note,
+      pendingSync: holdBack,
+      top: topSlot,
+      bottom: bottomSlot,
+    };
   }
 
   function buildPlan(teams, settings, currentPeriod) {
@@ -103,48 +123,50 @@ const JFFLConsolationLadder = (() => {
     const first = regWeeks + 1;
     const projected = !Number.isInteger(currentPeriod) || currentPeriod <= regWeeks;
 
-    const byId = new Map(seeds.map((t) => [t.id, t]));
     const byRank = new Map(seeds.map((t) => [t.rank, t]));
     const seed = (r) => byRank.get(r) || null;
-    const rankOf = (id) => byId.get(id)?.rank ?? 99;
     const consolation = Array.isArray(settings.consolationMatchups)
       ? settings.consolationMatchups
       : [];
 
-    const w15Active = !projected ? activeGamesForPeriod(consolation, first, rankOf) : [];
-    const w16Active = !projected ? activeGamesForPeriod(consolation, first + 1, rankOf) : [];
-    const w17Active = !projected ? activeGamesForPeriod(consolation, first + 2, rankOf) : [];
-    const hasLiveW15 = w15Active.length === 4;
-    const hasLiveW16 = w16Active.length === 4;
-    const hasLiveW17 = w17Active.length === 4;
+    const seed8 = seed(8);
 
-    const r1ByeTeam = hasLiveW15 ? findByeTeam(seeds, w15Active) || seed(8) : seed(8);
+    // W15: #8 BYE + 9v10, 11v12, 13v14, 15v16
     const r1Specs = [
       {
         id: 'c-r1-1',
         label: '排位赛 1 · 9 VS 10',
-        note: '胜者进顶组（保级）· 败者打次轮 1',
+        note: '胜者进 W16 顶组（保级）· 败者打次轮 1',
         pair: [9, 10],
+        ranks: [9, 10],
       },
       {
         id: 'c-r1-2',
         label: '排位赛 2 · 11 VS 12',
-        note: '胜者进次轮 1 · 败者下沉次轮 2',
+        note: '胜者进次轮 1（保级）· 败者下沉次轮 2',
         pair: [11, 12],
+        ranks: [11, 12],
       },
       {
         id: 'c-r1-3',
         label: '排位赛 3 · 13 VS 14',
         note: '胜者进次轮 2 · 败者进保级半决赛',
         pair: [13, 14],
+        ranks: [13, 14],
       },
       {
         id: 'c-r1-4',
         label: '保级首轮 · 15 VS 16',
-        note: '胜者进保级半决赛 · 败者落入垫底轮空',
+        note: '胜者进保级半决赛 · 败者直接降级（W16 轮空）',
         pair: [15, 16],
+        ranks: [15, 16],
       },
     ];
+    const r1Data = r1Specs.map((spec) =>
+      projected
+        ? null
+        : findExactPairMatch(consolation, first, seed(spec.pair[0]), seed(spec.pair[1]))
+    );
     const r1Slots = [
       {
         id: 'c-r1-0',
@@ -152,156 +174,229 @@ const JFFLConsolationLadder = (() => {
         label: '首轮轮空 · 第八种子',
         tone: 'bye',
         note: 'BYE · 直接晋级 W16 顶组（提前保级）',
-        top: makeTeamSlot(r1ByeTeam),
+        top: makeTeamSlot(seed8, { ladderRank: 8 }),
         bottom: null,
       },
       ...r1Specs.map((spec, idx) =>
-        hasLiveW15
-          ? liveMatchCard(spec.id, spec.label, spec.note, w15Active[idx], byId)
-          : {
-              id: spec.id,
-              kind: 'match',
-              label: spec.label,
-              tone: 'default',
-              note: spec.note,
-              top: makeTeamSlot(seed(spec.pair[0])),
-              bottom: makeTeamSlot(seed(spec.pair[1])),
-            }
+        buildMatchCard(
+          spec,
+          seed(spec.pair[0]),
+          seed(spec.pair[1]),
+          '球队待定',
+          '等待数据',
+          '球队待定',
+          '等待数据',
+          r1Data[idx],
+          !projected && currentPeriod >= first
+        )
       ),
     ];
 
-    const r1Out = hasLiveW15 ? w15Active.map((m) => matchOutcome(m, byId)) : [{}, {}, {}, {}];
+    const r1Out = r1Data.map((d) => d || { winnerTeam: null, loserTeam: null });
+
+    // W16: #8 vs W(9v10), L(9v10) vs W(11v12), L(11v12) vs W(13v14), L(13v14) vs W(15v16), L(15v16) BYE
     const r2Specs = [
       {
         id: 'c-r2-0',
         label: '第 8 名资格战',
-        note: '胜者锁定 #8 · 败者争 #9 / #10',
-        top: makeTeamSlot(r1ByeTeam),
-        bottom: slotFromTeamOrWait(r1Out[0].winnerTeam, '9 / 10 对阵胜者', '首轮结束后确定'),
+        tone: 'bye',
+        note: '胜者锁定 #8（W17 轮空）· 败者争 #9 / #10',
+        ranks: [8, 9],
+        top: seed8,
+        topPh: '第八种子',
+        topSub: '首轮轮空晋级',
+        bottom: r1Out[0].winnerTeam,
+        botPh: '9 / 10 对阵胜者',
+        botSub: '首轮结束后确定',
       },
       {
         id: 'c-r2-1',
-        label: '次轮排位战 1',
+        label: '次轮排位战 1 · 均已保级',
+        tone: 'default',
         note: '胜者争 #9 / #10 · 败者争 #11 / #12',
-        top: slotFromTeamOrWait(r1Out[0].loserTeam, '9 / 10 对阵败者', '首轮结束后确定'),
-        bottom: slotFromTeamOrWait(r1Out[1].winnerTeam, '11 / 12 对阵胜者', '首轮结束后确定'),
+        ranks: [10, 11],
+        top: r1Out[0].loserTeam,
+        topPh: '9 / 10 对阵败者',
+        topSub: '首轮结束后确定',
+        bottom: r1Out[1].winnerTeam,
+        botPh: '11 / 12 对阵胜者',
+        botSub: '首轮结束后确定',
       },
       {
         id: 'c-r2-2',
         label: '次轮排位战 2',
-        note: '胜者争 #11 / #12 · 败者进 #13/#14 生死战',
-        top: slotFromTeamOrWait(r1Out[1].loserTeam, '11 / 12 对阵败者', '首轮结束后确定'),
-        bottom: slotFromTeamOrWait(r1Out[2].winnerTeam, '13 / 14 对阵胜者', '首轮结束后确定'),
+        tone: 'default',
+        note: '胜者争 #11 / #12（保级）· 败者进 #13/#14 生死战',
+        ranks: [12, 13],
+        top: r1Out[1].loserTeam,
+        topPh: '11 / 12 对阵败者',
+        topSub: '首轮结束后确定',
+        bottom: r1Out[2].winnerTeam,
+        botPh: '13 / 14 对阵胜者',
+        botSub: '首轮结束后确定',
       },
       {
         id: 'c-r2-3',
         label: '保级半决赛',
-        note: '胜者进 #13/#14 生死战 · 败者进 #15/#16 垫底战',
-        top: slotFromTeamOrWait(r1Out[2].loserTeam, '13 / 14 对阵败者', '首轮结束后确定'),
-        bottom: slotFromTeamOrWait(r1Out[3].winnerTeam, '15 / 16 对阵胜者', '首轮结束后确定'),
+        tone: 'climax',
+        note: '胜者进 #13/#14 生死战 · 败者直接降级（#15）',
+        ranks: [14, 15],
+        top: r1Out[2].loserTeam,
+        topPh: '13 / 14 对阵败者',
+        topSub: '首轮结束后确定',
+        bottom: r1Out[3].winnerTeam,
+        botPh: '15 / 16 对阵胜者',
+        botSub: '首轮结束后确定',
       },
     ];
-    const r2ByeTeam = hasLiveW16 ? findByeTeam(seeds, w16Active) : r1Out[3].loserTeam || null;
+    const r2Data = r2Specs.map((spec) =>
+      projected ? null : findExactPairMatch(consolation, first + 1, spec.top, spec.bottom)
+    );
     const r2Slots = [
       ...r2Specs.map((spec, idx) =>
-        hasLiveW16
-          ? liveMatchCard(spec.id, spec.label, spec.note, w16Active[idx], byId)
-          : {
-              id: spec.id,
-              kind: 'match',
-              label: spec.label,
-              tone: 'default',
-              note: spec.note,
-              top: spec.top,
-              bottom: spec.bottom,
-            }
+        buildMatchCard(
+          spec,
+          spec.top,
+          spec.bottom,
+          spec.topPh,
+          spec.topSub,
+          spec.botPh,
+          spec.botSub,
+          r2Data[idx],
+          !projected && currentPeriod >= first + 1
+        )
       ),
       {
         id: 'c-r2-4',
         kind: 'bye',
         label: '垫底待定席 · 轮空',
         tone: 'relegation',
-        note: 'BYE · 已落入降级区，W17 争 #15 / #16',
-        top: slotFromTeamOrWait(r2ByeTeam, '15 / 16 对阵败者', '首轮负后进入垫底战'),
+        note: 'BYE · 已直接降级（#16），W17 打 #15 / #16 排位赛',
+        top: r1Out[3].loserTeam
+          ? makeTeamSlot(r1Out[3].loserTeam, { ladderRank: 16 })
+          : makeTeamSlot(null, {
+              ladderRank: 16,
+              placeholder: '15 / 16 对阵败者',
+              sub: '首轮负后进入垫底战',
+            }),
         bottom: null,
       },
     ];
 
-    const r2Out = hasLiveW16 ? w16Active.map((m) => matchOutcome(m, byId)) : [{}, {}, {}, {}];
-    const r3ByeTeam = hasLiveW17 ? findByeTeam(seeds, w17Active) : r2Out[0].winnerTeam || null;
+    const r2Out = r2Data.map((d) => d || { winnerTeam: null, loserTeam: null });
+
+    // W17: W(W16 顶组) BYE, #9/#10, #11/#12, 🔥 #13/#14, #15/#16
     const r3Specs = [
       {
         id: 'c-r3-1',
         label: '第 9 / 10 名排位赛',
         tone: 'default',
         note: '双方均已保级 · 争夺第 9 名',
-        top: slotFromTeamOrWait(r2Out[0].loserTeam, 'W16 顶组败者', '次轮结束后确定'),
-        bottom: slotFromTeamOrWait(r2Out[1].winnerTeam, 'W16 次轮 1 胜者', '次轮结束后确定'),
+        ranks: [9, 10],
+        top: r2Out[0].loserTeam,
+        topPh: 'W16 顶组败者',
+        topSub: '次轮结束后确定',
+        bottom: r2Out[1].winnerTeam,
+        botPh: 'W16 次轮 1 胜者',
+        botSub: '次轮结束后确定',
       },
       {
         id: 'c-r3-2',
         label: '第 11 / 12 名排位赛',
         tone: 'default',
         note: '双方均已保级 · 争夺第 11 名',
-        top: slotFromTeamOrWait(r2Out[1].loserTeam, 'W16 次轮 1 败者', '次轮结束后确定'),
-        bottom: slotFromTeamOrWait(r2Out[2].winnerTeam, 'W16 次轮 2 胜者', '次轮结束后确定'),
+        ranks: [11, 12],
+        top: r2Out[1].loserTeam,
+        topPh: 'W16 次轮 1 败者',
+        topSub: '次轮结束后确定',
+        bottom: r2Out[2].winnerTeam,
+        botPh: 'W16 次轮 2 胜者',
+        botSub: '次轮结束后确定',
       },
       {
         id: 'c-r3-3',
-        label: '🔥 第 13 / 14 名 · 保级终极生死战',
+        label: '🔥 第 13 / 14 名 · 最终保级决战',
         tone: 'climax',
-        note: '胜者 #13 保级 · 败者 #14 降级',
-        top: slotFromTeamOrWait(r2Out[2].loserTeam, 'W16 次轮 2 败者', '次轮结束后确定'),
-        bottom: slotFromTeamOrWait(r2Out[3].winnerTeam, 'W16 保级半决赛胜者', '次轮结束后确定'),
+        note: '胜者 #13 惊险保级 · 败者 #14 降级至新手盟',
+        ranks: [13, 14],
+        top: r2Out[2].loserTeam,
+        topPh: 'W16 次轮 2 败者',
+        topSub: '次轮结束后确定',
+        bottom: r2Out[3].winnerTeam,
+        botPh: 'W16 保级半决赛胜者',
+        botSub: '次轮结束后确定',
       },
       {
         id: 'c-r3-4',
         label: '第 15 / 16 名 · 垫底排位赛',
         tone: 'relegation',
-        note: '双方均已降级 · 争夺第 15 名',
-        top: slotFromTeamOrWait(r2Out[3].loserTeam, 'W16 保级半决赛败者', '次轮结束后确定'),
-        bottom: slotFromTeamOrWait(r2ByeTeam, '15 / 16 首轮败者', 'W16 轮空直接落位'),
+        note: '双方均已降级 · 争夺最终第 15 名',
+        ranks: [15, 16],
+        top: r2Out[3].loserTeam,
+        topPh: 'W16 保级半决赛败者',
+        topSub: '次轮结束后确定',
+        bottom: r1Out[3].loserTeam,
+        botPh: '15 / 16 首轮败者',
+        botSub: 'W16 轮空直接落位',
       },
     ];
+    const r3Data = r3Specs.map((spec) =>
+      projected ? null : findExactPairMatch(consolation, first + 2, spec.top, spec.bottom)
+    );
     const r3Slots = [
       {
         id: 'c-r3-0',
         kind: 'bye',
         label: '最终第 8 名 · 收官轮空',
         tone: 'bye',
-        note: '排位赛头名 · 已锁定 #8（保级安全）',
-        top: slotFromTeamOrWait(r3ByeTeam, 'W16 顶组胜者', '第 8 名最终锁定'),
+        note: '排位赛头名 · 已锁定最终 #8（保级安全）',
+        top: r2Out[0].winnerTeam
+          ? makeTeamSlot(r2Out[0].winnerTeam, { ladderRank: 8 })
+          : makeTeamSlot(null, {
+              ladderRank: 8,
+              placeholder: 'W16 顶组胜者',
+              sub: '第 8 名最终锁定',
+            }),
         bottom: null,
       },
       ...r3Specs.map((spec, idx) =>
-        hasLiveW17
-          ? liveMatchCard(spec.id, spec.label, spec.note, w17Active[idx], byId, spec.tone)
-          : {
-              id: spec.id,
-              kind: 'match',
-              label: spec.label,
-              tone: spec.tone,
-              note: spec.note,
-              top: spec.top,
-              bottom: spec.bottom,
-            }
+        buildMatchCard(
+          spec,
+          spec.top,
+          spec.bottom,
+          spec.topPh,
+          spec.topSub,
+          spec.botPh,
+          spec.botSub,
+          r3Data[idx],
+          !projected && currentPeriod >= first + 2
+        )
       ),
     ];
 
+    const r1Matched = r1Data.filter(Boolean).length;
+    const r2Matched = r2Data.filter(Boolean).length;
+    const r3Matched = r3Data.filter(Boolean).length;
+    const hasLiveW15 = r1Matched === 4;
+    const pendingSync =
+      !projected && [...r1Slots, ...r2Slots, ...r3Slots].some((slot) => Boolean(slot.pendingSync));
+
     const badge = projected
       ? '当前排名推演 · 尚未锁定'
-      : hasLiveW15
-        ? '排位与保级赛进行中'
-        : '等待 ESPN 排位赛程';
+      : pendingSync
+        ? '等待 ESPN 同步本周对阵'
+        : '排位与保级赛进行中 · 本站锁定赛程';
     const intro = projected
-      ? `<strong>第 8 名轮空 · 相邻种子两两捉对 · 决出 #8–#16 最终名次</strong><span>如果常规赛以当前排名结束，第 ${regWeeks} 周后将按以下相邻排位天梯展开，最终第 14–16 名降级。</span>`
-      : hasLiveW15
-        ? '<strong>第 8 名轮空 · 相邻捉对厮杀 · 第 13 / 14 名生死战定最后保级名额</strong><span>已同步 ESPN 排位赛实际对阵与比分；每轮胜者保位或上行、败者下沉一档，第 14–16 名降级。</span>'
-        : '<strong>第 8 名轮空 · 相邻种子排位赛制</strong><span>正在等待 ESPN 更新本周排位赛对阵，以下暂按常规赛种子推演，第 14–16 名降级。</span>';
+      ? `<strong>第 8 名轮空 · 相邻种子阶梯交锋 · 决出 #8–#16 最终名次</strong><span>如果常规赛以当前排名结束，第 ${regWeeks} 周后将按以下阶梯式排位天梯展开，#15/#16 仍可通过三连胜逆袭保级，最终第 14–16 名降级。</span>`
+      : pendingSync
+        ? '<strong>第 8 名首轮轮空 · 相邻阶梯自主推进 · 部分场次等待 ESPN 对阵同步</strong><span>已锁定常规赛种子并按阶梯规则推进；与预期对阵尚未匹配的对局暂不更新赛果，待 ESPN 同步后自动填入。</span>'
+        : '<strong>第 8 名首轮轮空 · 相邻阶梯自主推进 · 第 13 / 14 名决战定最后保级名额</strong><span>已锁定常规赛种子并按阶梯式规则自主推进 W15–W17（仅精确匹配 ESPN 赛果）；排名越高保级容错越大，第 14–16 名降级。</span>';
 
     return {
       projected,
       hasLiveW15,
+      matchedCounts: [r1Matched, r2Matched, r3Matched],
+      pendingSync,
       badge,
       intro,
       weeks: [first, first + 1, first + 2],

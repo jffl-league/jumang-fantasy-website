@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from src.common.config import REPO_ROOT
+from src.common.config import REPO_ROOT, load_league_config
 from src.common.io import atomic_write, configure_utf8_stdout
 from src.common.io import make_backup as _make_backup
 from src.common.protocol import emit_sync, say
@@ -109,7 +109,15 @@ def main(argv=None) -> int:
                 % (v["id"], "；".join(v["reasons"]))
             )
 
-    new = build_league(payload, baseline, week, args.checkpoint, verdict_by_id, cross_week)
+    new = build_league(
+        payload,
+        baseline,
+        week,
+        args.checkpoint,
+        verdict_by_id,
+        cross_week,
+        config=load_league_config(root),
+    )
     odds_summary = recompute_odds(new, payload)
     report_summary = sync_friend_report(payload, new, payload_path, root, args.dry_run)
     if not args.json_only:

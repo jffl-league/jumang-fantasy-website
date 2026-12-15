@@ -27,8 +27,8 @@ function renderPlayoffs() {
   };
   const official = settings.officialMatchups || [],
     projected = league.matchupPeriod <= settings.regularSeasonWeeks;
-  const teamRow = (t, extra = '') =>
-    `<button class="bracket-team" data-playoff-team="${t.id}" aria-label="查看${esc(t.name)}的球队详情"><span class="bracket-seed">${t.rank}</span>${avatar(t.logo, t.name)}<span class="bracket-name"><b>${esc(t.name)}</b><small>${esc(manager(t))}</small></span>${extra ? `<span class="bracket-score">${extra}</span>` : ''}</button>`;
+  const teamRow = (t, extra = '', isWinner = false) =>
+    `<button class="bracket-team${isWinner ? ' is-winner' : ''}" data-playoff-team="${t.id}" aria-label="查看${esc(t.name)}的球队详情"><span class="bracket-seed">${t.rank}</span>${avatar(t.logo, t.name)}<span class="bracket-name"><b>${esc(t.name)}</b><small>${esc(manager(t))}</small></span>${extra ? `<span class="bracket-score">${extra}</span>` : ''}</button>`;
   const empty = (name, sub) =>
     `<div class="bracket-team bracket-placeholder"><span class="bracket-seed">—</span><span class="bracket-name"><b>${esc(name)}</b><small>${esc(sub)}</small></span></div>`;
   const card = (label, rows, cls = '') =>
@@ -44,8 +44,9 @@ function renderPlayoffs() {
           const showScore =
             m.winner !== 'UNDECIDED' ||
             (typeof m.sides[k].points === 'number' && m.sides[k].points > 0);
+          const isWinner = m.winner === k.toUpperCase();
           return t
-            ? teamRow(t, showScore ? fixed(m.sides[k].points) : '')
+            ? teamRow(t, showScore ? fixed(m.sides[k].points) : '', isWinner)
             : empty('球队待定', '等待 ESPN 更新');
         })
         .join(''),
@@ -158,11 +159,13 @@ function renderConsolation() {
   const slotRow = (slot) => {
     if (!slot) return '';
     if (!slot.team) {
-      return `<div class="bracket-team bracket-placeholder"><span class="bracket-seed">—</span><span class="bracket-name"><b>${esc(slot.placeholder)}</b><small>${esc(slot.sub)}</small></span></div>`;
+      const rankLabel = Number.isInteger(slot.ladderRank) ? slot.ladderRank : '—';
+      return `<div class="bracket-team bracket-placeholder"><span class="bracket-seed">${rankLabel}</span><span class="bracket-name"><b>${esc(slot.placeholder)}</b><small>${esc(slot.sub)}</small></span></div>`;
     }
     const t = slot.team;
+    const rankLabel = Number.isInteger(slot.ladderRank) ? slot.ladderRank : t.rank;
     const score = typeof slot.points === 'number' ? fixed(slot.points) : '';
-    return `<button class="bracket-team${slot.isWinner ? ' is-winner' : ''}" data-playoff-team="${t.id}" aria-label="查看${esc(t.name)}的球队详情"><span class="bracket-seed">${t.rank}</span>${avatar(t.logo, t.name)}<span class="bracket-name"><b>${esc(t.name)}</b><small>${esc(manager(t))}</small></span>${score ? `<span class="bracket-score">${score}</span>` : ''}</button>`;
+    return `<button class="bracket-team${slot.isWinner ? ' is-winner' : ''}" data-playoff-team="${t.id}" aria-label="查看${esc(t.name)}的球队详情"><span class="bracket-seed">${rankLabel}</span>${avatar(t.logo, t.name)}<span class="bracket-name"><b>${esc(t.name)}</b><small>${esc(manager(t))}</small></span>${score ? `<span class="bracket-score">${score}</span>` : ''}</button>`;
   };
   const card = (slot) => {
     const toneClass =
@@ -182,13 +185,13 @@ function renderConsolation() {
 
   const join1 =
     '<svg viewBox="0 0 84 716" preserveAspectRatio="none" aria-hidden="true">' +
-    '<path class="join-win" d="M0 66H34V52H84 M0 198H48V80H84 M0 344H48V226H84 M0 490H48V372H84 M0 636H48V518H84"/>' +
-    '<path class="join-drop" d="M0 226H28V198H84 M0 372H28V344H84 M0 518H28V490H84 M0 664H28V650H84"/>' +
+    '<path class="join-win" d="M0 46H84 M0 186H54V88H84 M0 332H54V234H84 M0 478H54V380H84 M0 624H54V526H84"/>' +
+    '<path class="join-drop" d="M0 234H28V198H84 M0 380H28V344H84 M0 526H28V490H84 M0 672H28V636H84"/>' +
     '</svg>';
   const join2 =
     '<svg viewBox="0 0 84 716" preserveAspectRatio="none" aria-hidden="true">' +
-    '<path class="join-win" d="M0 54H34V66H84 M0 198H52V226H84 M0 344H52V372H84 M0 490H52V518H84"/>' +
-    '<path class="join-drop" d="M0 80H28V198H84 M0 226H28V344H84 M0 372H28V490H84 M0 518H28V636H84 M0 650H52V664H84"/>' +
+    '<path class="join-win" d="M0 46H84 M0 186H54V234H84 M0 332H54V380H84 M0 478H54V526H84"/>' +
+    '<path class="join-drop" d="M0 88H28V198H84 M0 234H28V344H84 M0 380H28V490H84 M0 526H28V636H84 M0 630H54V672H84"/>' +
     '</svg>';
 
   const r1Html = plan.rounds[0].map(card).join('');
@@ -198,10 +201,10 @@ function renderConsolation() {
   badge.textContent = plan.badge;
   intro.innerHTML = plan.intro;
   root.innerHTML =
-    '<div class="consolation-legend"><span><i class="legend-line is-win"></i>实线：胜者保位 / 上行（含 #8 首轮轮空）</span><span><i class="legend-line is-drop"></i>虚线：败者下沉一档</span><span><i class="legend-dot is-climax"></i>第 13 / 14 名终极保级战</span><span><i class="legend-dot is-rel"></i>第 14–16 名降级区</span></div>' +
+    '<div class="consolation-legend"><span><i class="legend-line is-win"></i>实线：胜者保位 / 上行（含 #8 首轮轮空）</span><span><i class="legend-line is-drop"></i>虚线：败者下沉一档</span><span><i class="legend-dot is-climax"></i>保级半决赛 / 最终保级决战</span><span><i class="legend-dot is-rel"></i>第 14–16 名降级区</span></div>' +
     '<p class="bracket-scroll-hint">左右滑动，查看完整排位与保级路线</p>' +
     `<div class="bracket-scroll" tabindex="0" role="region" aria-label="排位与保级赛程树，可左右滚动"><div class="bracket-board consolation-board"><div class="bracket-head bracket-head-first"><span>${weekLabel(plan.weeks[0])}</span><h3>首轮排位赛</h3></div><div class="bracket-head bracket-head-semi"><span>${weekLabel(plan.weeks[1])}</span><h3>晋级与保级次轮</h3></div><div class="bracket-head bracket-head-final"><span>${weekLabel(plan.weeks[2])}</span><h3>最终定级与生死战</h3></div><div class="bracket-round consolation-round consolation-round-1">${r1Html}</div><div class="bracket-join consolation-join consolation-join-1">${join1}</div><div class="bracket-round consolation-round consolation-round-2">${r2Html}</div><div class="bracket-join consolation-join consolation-join-2">${join2}</div><div class="bracket-round consolation-round consolation-round-3">${r3Html}</div></div></div>`;
-  footnote.innerHTML = `<span class="playoff-rule">排位与降级规则</span>第 8 名首轮轮空提前上岸；第 9–16 名按相邻种子两两对阵，每轮胜者上行或保位、败者下沉，最终第 14–16 名降级至新手盟。<span class="playoff-source">由盟主同步维护 ESPN 排位赛程 · 数据时间 ${stamp(league.syncedAt)}（北京时间）${plan.projected ? ' · 当前为常规赛排名推演，未锁定最终对阵。' : ''}</span>`;
+  footnote.innerHTML = `<span class="playoff-rule">排位与降级规则</span>第 8 名首轮轮空提前保级；第 9–16 名按相邻阶梯式对阵（次轮 #8 vs 9/10胜、9/10败 vs 11/12胜，以此类推），第 15/16 名仍有三连胜逆袭保级机会，最终第 14–16 名降级至新手盟。<span class="playoff-source">本站锁定常规赛种子并按阶梯规则自主推进（仅精确匹配 ESPN 赛果，未匹配场次暂不更新） · 数据时间 ${stamp(league.syncedAt)}（北京时间）${plan.projected ? ' · 当前为常规赛排名推演，未锁定最终对阵。' : ''}</span>`;
   root
     .querySelectorAll('[data-playoff-team]')
     .forEach((b) => (b.onclick = () => openTeam(+b.dataset.playoffTeam)));

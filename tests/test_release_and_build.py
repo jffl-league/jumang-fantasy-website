@@ -395,6 +395,66 @@ class TestReleaseAndBuild(unittest.TestCase):
         diff_lines = blr.diff_report(built, built_b)
         self.assertTrue(any("matchups[202].sides.home.points" in line for line in diff_lines))
 
+    def test_postseason_locks_regular_season_seeds_against_espn_playoff_seed_changes(self) -> None:
+        base = copy.deepcopy(self.baseline)
+        # Ensure baseline has distinct deterministic ranks 1..16
+        for idx, team in enumerate(base["teams"], start=1):
+            team["rank"] = idx
+        team_ids = [t["id"] for t in base["teams"]]
+        cfg = {"lockedPlayoffSeeds": {str(base["season"]): team_ids}}
+
+        # Build a scrambled ESPN teams list (swapping #8 and #16 playoffSeed)
+        scrambled_teams = []
+        for idx, t in enumerate(base["teams"], start=1):
+            seed = 16 if idx == 8 else (8 if idx == 16 else idx)
+            scrambled_teams.append({"id": t["id"], "playoffSeed": seed, "roster": {"entries": []}})
+
+        # 1) Regular season (week=13, currentMatchupPeriod=13): ESPN playoffSeed updates rank
+        reg_payload = {
+            "id": base["leagueId"],
+            "seasonId": base["season"],
+            "status": {"currentMatchupPeriod": 13},
+            "settings": {"name": base["leagueName"]},
+            "teams": scrambled_teams,
+            "schedule": [],
+        }
+        reg_built = blr.build_league(
+            reg_payload, copy.deepcopy(base), 13, "A", verdicts={}, cross_week=False, config=cfg
+        )
+        reg_ranks = {t["id"]: t["rank"] for t in reg_built["teams"]}
+        self.assertEqual(reg_ranks[team_ids[7]], 16)
+        self.assertEqual(reg_ranks[team_ids[15]], 8)
+
+        # 2) Postseason (week=15, currentMatchupPeriod=15) with lockedPlayoffSeeds ignores ESPN seed changes
+        post_payload = {
+            "id": base["leagueId"],
+            "seasonId": base["season"],
+            "status": {"currentMatchupPeriod": 15},
+            "settings": {"name": base["leagueName"]},
+            "teams": scrambled_teams,
+            "schedule": [],
+        }
+        post_built = blr.build_league(
+            post_payload, copy.deepcopy(base), 15, "A", verdicts={}, cross_week=False, config=cfg
+        )
+        post_ranks = {t["id"]: t["rank"] for t in post_built["teams"]}
+        self.assertEqual(post_ranks[team_ids[7]], 8)
+        self.assertEqual(post_ranks[team_ids[15]], 16)
+
+        # 3) Postseason without explicit lockedPlayoffSeeds preserves baseline rank instead of ESPN seed
+        fallback_built = blr.build_league(
+            post_payload,
+            copy.deepcopy(base),
+            15,
+            "A",
+            verdicts={},
+            cross_week=False,
+            config={"lockedPlayoffSeeds": {}},
+        )
+        fallback_ranks = {t["id"]: t["rank"] for t in fallback_built["teams"]}
+        self.assertEqual(fallback_ranks[team_ids[7]], 8)
+        self.assertEqual(fallback_ranks[team_ids[15]], 16)
+
 
 if __name__ == "__main__":
     unittest.main()
