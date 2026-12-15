@@ -2,16 +2,16 @@
   "schemaVersion": 1,
   "season": 2026,
   "week": 14,
-  "generatedAt": "2026-12-15T07:40:34.359271+00:00",
-  "sourceLeagueJsonSha256": "58ffce474ff5b5cea9238f66f7b475e2fb4ea5218f3872e1a3c3f6517c495a1c",
+  "generatedAt": "2026-12-15T08:18:05.415963+00:00",
+  "sourceLeagueJsonSha256": "d26e337e2840bbeda9309c5f20ce6080df2098c51c22af9b746d730f622dca99",
   "tag": "pbp-autorefresh",
   "provenance": {
     "inputSha256": {
-      "league": "58ffce474ff5b5cea9238f66f7b475e2fb4ea5218f3872e1a3c3f6517c495a1c",
+      "league": "d26e337e2840bbeda9309c5f20ce6080df2098c51c22af9b746d730f622dca99",
       "pbp": "b7ba8d48a145a3ce8bc9569a87bd99617b224947787c838d03e4ad0dbb3e5a48",
-      "espn_raw": "96704adcc948132d2a609bc46e9b0140a1b377f6ef653bcab1c75a1708ea5128",
-      "games": "48cb4b0610fc3ef675b0603e8d5e928de55e8c3ea346b02e75834b9dd09b0e35",
-      "players": "f00a7afbe7300ece2c80d1951b6dcfe6500549534b76fa106e39b36dfe039512"
+      "espn_raw": "b6beacfb362c834c45e957f4a34e7b76ea52c9f631ce0b6ae1cc758a1edf9ef8",
+      "games": "b63022356d6c60df91e907176d6a17fe6ae1f55d8452b51d2b9dd66dc8291710",
+      "players": "988e73440441dc84a38db12b79d076f33ad3b59cc9229f393dc09affd9c97f07"
     },
     "engineSourceSha256": {
       "parsers/constants.py": "3fdfea955a6e3fc89a96cd259f6891a6104dcdff7f211ecad84343fba08fab7b",
@@ -48,24 +48,24 @@
       },
       "games": {
         "file": "_pbp_cache/games.parquet",
-        "sha256": "48cb4b0610fc3ef675b0603e8d5e928de55e8c3ea346b02e75834b9dd09b0e35",
+        "sha256": "b63022356d6c60df91e907176d6a17fe6ae1f55d8452b51d2b9dd66dc8291710",
         "bytes": 525226
       },
       "players": {
         "file": "_pbp_cache/players.parquet",
-        "sha256": "f00a7afbe7300ece2c80d1951b6dcfe6500549534b76fa106e39b36dfe039512",
-        "bytes": 68869863
+        "sha256": "988e73440441dc84a38db12b79d076f33ad3b59cc9229f393dc09affd9c97f07",
+        "bytes": 143324762
       }
     },
-    "rawFile": "espn_raw/espn_2026w14_96704adcc948_20261215T074028Z.json",
-    "rawSha256": "96704adcc948132d2a609bc46e9b0140a1b377f6ef653bcab1c75a1708ea5128",
+    "rawFile": "espn_raw/espn_2026w14_b6beacfb362c_20261215T081758Z.json",
+    "rawSha256": "b6beacfb362c834c45e957f4a34e7b76ea52c9f631ce0b6ae1cc758a1edf9ef8",
     "baselineRebuiltFromRaw": true,
     "relaxedChecks": [
       "Completed D/ST series not validated in this exporter version"
     ],
     "skippedMatchups": [],
     "refresher": "pbp_refresh.py v2",
-    "leagueSha256": "9cdb01ebf36192a038d5bfafeee0f4360a619dc7a71b824d676e60306af0101d",
+    "leagueSha256": "83bbccb9301152f48cb21d79eadd0f2577029762bc63098ec598f7d11b1b8625",
     "inheritedEvents": 170
   },
   "matchups": [
@@ -74,14 +74,14 @@
       "homeTeamId": 5,
       "awayTeamId": 11,
       "projectionBaseline": {
-        "asOf": "2026-12-15T07:40:29.370129+00:00",
+        "asOf": "2026-12-15T08:17:59.815596+00:00",
         "policy": "sum_of_current_baseline_starter_projections",
         "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
         "historicalPregameTotals": [],
         "home": {
           "teamId": 5,
           "playerProjectionSum": 227.62720604,
-          "snapshotLiveProjection": 262.87,
+          "snapshotLiveProjection": 227.63,
           "players": [
             {
               "id": 3929630,
@@ -163,7 +163,7 @@
         "away": {
           "teamId": 11,
           "playerProjectionSum": 272.33048798,
-          "snapshotLiveProjection": 257.66,
+          "snapshotLiveProjection": 272.33,
           "players": [
             {
               "id": 4362628,
@@ -245,7 +245,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-15T07:40:34.359271+00:00",
+        "computedAt": "2026-12-15T08:18:05.415963+00:00",
         "points": [
           {
             "t": 0.0,
@@ -6445,7 +6445,7 @@
             "actor": "J.Hines-Allen",
             "actorRole": "scorer",
             "subject": "J.Hines-Allen",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "J.Hines-Allen 擒杀 M.Rudolph，损失 2 码",
             "isTouchdown": false,
@@ -6457,7 +6457,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "PIT",
+            "nflTeam": "JAX",
             "isContext": false,
             "deltaWp": 0.1522,
             "source": "nflverse pbp 2026_14_PIT_JAX play 206"
@@ -6592,9 +6592,9 @@
             "actor": "J.Hines-Allen",
             "actorRole": "scorer",
             "subject": "J.Hines-Allen",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "J.Hines-Allen 冲球 1 码",
+            "label": "J.Hines-Allen 单人擒抱 R.Dowdle",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 704,
@@ -6604,7 +6604,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "PIT",
+            "nflTeam": "JAX",
             "isContext": false,
             "deltaWp": 0.0685,
             "source": "nflverse pbp 2026_14_PIT_JAX play 3018"
@@ -6908,14 +6908,14 @@
       "homeTeamId": 16,
       "awayTeamId": 15,
       "projectionBaseline": {
-        "asOf": "2026-12-15T07:40:29.370129+00:00",
+        "asOf": "2026-12-15T08:17:59.815596+00:00",
         "policy": "sum_of_current_baseline_starter_projections",
         "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
         "historicalPregameTotals": [],
         "home": {
           "teamId": 16,
           "playerProjectionSum": 268.42478391,
-          "snapshotLiveProjection": 222.82,
+          "snapshotLiveProjection": 268.42,
           "players": [
             {
               "id": 4374302,
@@ -6997,7 +6997,7 @@
         "away": {
           "teamId": 15,
           "playerProjectionSum": 244.65220365,
-          "snapshotLiveProjection": 224.72,
+          "snapshotLiveProjection": 244.65,
           "players": [
             {
               "id": 4431611,
@@ -7079,7 +7079,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-15T07:40:34.359271+00:00",
+        "computedAt": "2026-12-15T08:18:05.415963+00:00",
         "points": [
           {
             "t": 0.0,
@@ -13524,7 +13524,7 @@
             "actor": "S.Styles",
             "actorRole": "scorer",
             "subject": "S.Styles",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "S.Styles 抄截 C.Stroud 的传球",
             "isTouchdown": false,
@@ -13536,7 +13536,7 @@
             "gameId": "2026_14_HOU_WAS",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "HOU",
+            "nflTeam": "WSH",
             "isContext": false,
             "deltaWp": 0.1209,
             "source": "nflverse pbp 2026_14_HOU_WAS play 3563"
@@ -13671,7 +13671,7 @@
             "actor": "T.Tuipulotu",
             "actorRole": "scorer",
             "subject": "T.Tuipulotu",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "T.Tuipulotu 擒杀 A.O'Connell，损失 8 码",
             "isTouchdown": false,
@@ -13683,7 +13683,7 @@
             "gameId": "2026_14_LAC_LV",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "LV",
+            "nflTeam": "LAC",
             "isContext": false,
             "deltaWp": -0.1489,
             "source": "nflverse pbp 2026_14_LAC_LV play 4038"
@@ -13776,9 +13776,9 @@
             "actor": "D.Everette",
             "actorRole": "scorer",
             "subject": "D.Everette",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "D.Everette 接球推进 12 码",
+            "label": "D.Everette 单人擒抱 J.Cameron",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 749,
@@ -13788,7 +13788,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "JAX",
+            "nflTeam": "PIT",
             "isContext": false,
             "deltaWp": -0.1461,
             "source": "nflverse pbp 2026_14_PIT_JAX play 2764"
@@ -13818,9 +13818,9 @@
             "actor": "D.Everette",
             "actorRole": "scorer",
             "subject": "D.Everette",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "D.Everette 接球推进 4 码",
+            "label": "D.Everette 单人擒抱 J.Cameron",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 758,
@@ -13830,7 +13830,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "JAX",
+            "nflTeam": "PIT",
             "isContext": false,
             "deltaWp": -0.1537,
             "source": "nflverse pbp 2026_14_PIT_JAX play 3152"
@@ -13860,9 +13860,9 @@
             "actor": "D.Everette",
             "actorRole": "scorer",
             "subject": "D.Everette",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "D.Everette 冲球 8 码",
+            "label": "D.Everette 单人擒抱 B.Tuten",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 774,
@@ -13872,7 +13872,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "JAX",
+            "nflTeam": "PIT",
             "isContext": false,
             "deltaWp": -0.1099,
             "source": "nflverse pbp 2026_14_PIT_JAX play 3848"
@@ -14134,14 +14134,14 @@
       "homeTeamId": 2,
       "awayTeamId": 7,
       "projectionBaseline": {
-        "asOf": "2026-12-15T07:40:29.370129+00:00",
+        "asOf": "2026-12-15T08:17:59.815596+00:00",
         "policy": "sum_of_current_baseline_starter_projections",
         "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
         "historicalPregameTotals": [],
         "home": {
           "teamId": 2,
           "playerProjectionSum": 260.48516557,
-          "snapshotLiveProjection": 285.48,
+          "snapshotLiveProjection": 260.49,
           "players": [
             {
               "id": 4890973,
@@ -14223,7 +14223,7 @@
         "away": {
           "teamId": 7,
           "playerProjectionSum": 225.25899265,
-          "snapshotLiveProjection": 221.03,
+          "snapshotLiveProjection": 225.26,
           "players": [
             {
               "id": 4239996,
@@ -14305,7 +14305,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-15T07:40:34.359271+00:00",
+        "computedAt": "2026-12-15T08:18:05.415963+00:00",
         "points": [
           {
             "t": 0.0,
@@ -20555,7 +20555,7 @@
             "actor": "C.Robinson",
             "actorRole": "scorer",
             "subject": "C.Robinson",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "C.Robinson 擒杀 C.Williams，损失 12 码",
             "isTouchdown": false,
@@ -20567,7 +20567,7 @@
             "gameId": "2026_14_CHI_MIA",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "CHI",
+            "nflTeam": "MIA",
             "isContext": false,
             "deltaWp": -0.0236,
             "source": "nflverse pbp 2026_14_CHI_MIA play 3468"
@@ -20641,9 +20641,9 @@
             "subject": "P.Mahomes",
             "subjectRole": "other",
             "target": null,
-            "label": "P.Mahomes 防守/特勤达阵",
+            "label": "P.Mahomes 掉球被回攻达阵",
             "isTouchdown": true,
-            "impact": 1,
+            "impact": -1,
             "pointIndex": 391,
             "t": 0.44867,
             "category": "play",
@@ -20913,14 +20913,14 @@
       "homeTeamId": 1,
       "awayTeamId": 14,
       "projectionBaseline": {
-        "asOf": "2026-12-15T07:40:29.370129+00:00",
+        "asOf": "2026-12-15T08:17:59.815596+00:00",
         "policy": "sum_of_current_baseline_starter_projections",
         "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
         "historicalPregameTotals": [],
         "home": {
           "teamId": 1,
           "playerProjectionSum": 240.26585792,
-          "snapshotLiveProjection": 204.14,
+          "snapshotLiveProjection": 240.27,
           "players": [
             {
               "id": 4429615,
@@ -21002,7 +21002,7 @@
         "away": {
           "teamId": 14,
           "playerProjectionSum": 247.70031781,
-          "snapshotLiveProjection": 240.99,
+          "snapshotLiveProjection": 247.7,
           "players": [
             {
               "id": 4430807,
@@ -21084,7 +21084,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-15T07:40:34.359271+00:00",
+        "computedAt": "2026-12-15T08:18:05.415963+00:00",
         "points": [
           {
             "t": 0.0,
@@ -27515,7 +27515,7 @@
             "actor": "J.Rodriguez",
             "actorRole": "scorer",
             "subject": "J.Rodriguez",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "J.Rodriguez 抄截 C.Williams 的传球",
             "isTouchdown": false,
@@ -27527,7 +27527,7 @@
             "gameId": "2026_14_CHI_MIA",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "CHI",
+            "nflTeam": "MIA",
             "isContext": false,
             "deltaWp": -0.0513,
             "source": "nflverse pbp 2026_14_CHI_MIA play 2753"
@@ -27641,9 +27641,9 @@
             "actor": "D.Greenlaw",
             "actorRole": "scorer",
             "subject": "D.Greenlaw",
-            "subjectRole": "passer",
+            "subjectRole": "defender",
             "target": null,
-            "label": "D.Greenlaw 传球未完成，目标 T.Higbee",
+            "label": "D.Greenlaw 破坏传球（目标 T.Higbee）",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 483,
@@ -27653,7 +27653,7 @@
             "gameId": "2026_14_LA_SF",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "LAR",
+            "nflTeam": "SF",
             "isContext": false,
             "deltaWp": 0.0277,
             "source": "nflverse pbp 2026_14_LA_SF play 1747"
@@ -27683,9 +27683,9 @@
             "actor": "D.Greenlaw",
             "actorRole": "scorer",
             "subject": "D.Greenlaw",
-            "subjectRole": "passer",
+            "subjectRole": "defender",
             "target": null,
-            "label": "D.Greenlaw 传球未完成，目标 T.Higbee",
+            "label": "D.Greenlaw 破坏传球（目标 T.Higbee）",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 504,
@@ -27695,7 +27695,7 @@
             "gameId": "2026_14_LA_SF",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "LAR",
+            "nflTeam": "SF",
             "isContext": false,
             "deltaWp": 0.0284,
             "source": "nflverse pbp 2026_14_LA_SF play 2082"
@@ -27704,9 +27704,9 @@
             "actor": "J.Chinn",
             "actorRole": "scorer",
             "subject": "J.Chinn",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "J.Chinn 接球推进 3 码",
+            "label": "J.Chinn 单人擒抱 L.McConkey",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 505,
@@ -27716,7 +27716,7 @@
             "gameId": "2026_14_LAC_LV",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "LAC",
+            "nflTeam": "LV",
             "isContext": false,
             "deltaWp": -0.018,
             "source": "nflverse pbp 2026_14_LAC_LV play 3030"
@@ -27725,9 +27725,9 @@
             "actor": "F.Warner",
             "actorRole": "scorer",
             "subject": "F.Warner",
-            "subjectRole": "passer",
+            "subjectRole": "defender",
             "target": null,
-            "label": "F.Warner 传球未完成，目标 T.Higbee",
+            "label": "F.Warner 破坏传球（目标 T.Higbee）",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 527,
@@ -27737,7 +27737,7 @@
             "gameId": "2026_14_LA_SF",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "LAR",
+            "nflTeam": "SF",
             "isContext": false,
             "deltaWp": 0.0315,
             "source": "nflverse pbp 2026_14_LA_SF play 2397"
@@ -27746,7 +27746,7 @@
             "actor": "Seahawks D/ST",
             "actorRole": "scorer",
             "subject": "Seahawks D/ST",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "R.Mills 擒杀 J.McCarthy，损失 8 码",
             "isTouchdown": false,
@@ -27758,7 +27758,7 @@
             "gameId": "2026_14_NYG_SEA",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "NYG",
+            "nflTeam": "SEA",
             "isContext": false,
             "deltaWp": 0.0242,
             "source": "nflverse pbp 2026_14_NYG_SEA play 3020"
@@ -27767,7 +27767,7 @@
             "actor": "Seahawks D/ST",
             "actorRole": "scorer",
             "subject": "Seahawks D/ST",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "R.Thomas 抄截 J.McCarthy 的传球",
             "isTouchdown": false,
@@ -27779,7 +27779,7 @@
             "gameId": "2026_14_NYG_SEA",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "NYG",
+            "nflTeam": "SEA",
             "isContext": false,
             "deltaWp": 0.0254,
             "source": "nflverse pbp 2026_14_NYG_SEA play 3256"
@@ -27830,7 +27830,7 @@
             "actor": "Seahawks D/ST",
             "actorRole": "scorer",
             "subject": "Seahawks D/ST",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "E.Jones 抄截 J.Winston 的传球",
             "isTouchdown": false,
@@ -27842,7 +27842,7 @@
             "gameId": "2026_14_NYG_SEA",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "NYG",
+            "nflTeam": "SEA",
             "isContext": false,
             "deltaWp": 0.0454,
             "source": "nflverse pbp 2026_14_NYG_SEA play 3641"
@@ -27851,9 +27851,9 @@
             "actor": "F.Warner",
             "actorRole": "scorer",
             "subject": "F.Warner",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "F.Warner 接球推进 8 码",
+            "label": "F.Warner 单人擒抱 C.Parkinson",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 584,
@@ -27863,7 +27863,7 @@
             "gameId": "2026_14_LA_SF",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "LAR",
+            "nflTeam": "SF",
             "isContext": false,
             "deltaWp": 0.0253,
             "source": "nflverse pbp 2026_14_LA_SF play 3285"
@@ -27872,7 +27872,7 @@
             "actor": "N.Bosa",
             "actorRole": "scorer",
             "subject": "N.Bosa",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "N.Bosa 擒杀 M.Stafford，损失 11 码",
             "isTouchdown": false,
@@ -27884,7 +27884,7 @@
             "gameId": "2026_14_LA_SF",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "LAR",
+            "nflTeam": "SF",
             "isContext": false,
             "deltaWp": 0.1056,
             "source": "nflverse pbp 2026_14_LA_SF play 3379"
@@ -27893,9 +27893,9 @@
             "actor": "J.Brown",
             "actorRole": "scorer",
             "subject": "J.Brown",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "J.Brown 接球推进 5 码",
+            "label": "J.Brown 单人擒抱 K.Mumpfield",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 593,
@@ -27905,7 +27905,7 @@
             "gameId": "2026_14_LA_SF",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "LAR",
+            "nflTeam": "SF",
             "isContext": false,
             "deltaWp": 0.0303,
             "source": "nflverse pbp 2026_14_LA_SF play 3586"
@@ -27914,9 +27914,9 @@
             "actor": "J.Brown",
             "actorRole": "scorer",
             "subject": "J.Brown",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "J.Brown 接球推进 20 码",
+            "label": "J.Brown 单人擒抱 C.Daniels",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 596,
@@ -27926,7 +27926,7 @@
             "gameId": "2026_14_LA_SF",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "LAR",
+            "nflTeam": "SF",
             "isContext": false,
             "deltaWp": 0.0283,
             "source": "nflverse pbp 2026_14_LA_SF play 3816"
@@ -27935,7 +27935,7 @@
             "actor": "J.Brown",
             "actorRole": "scorer",
             "subject": "J.Brown",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "J.Brown 抄截 M.Stafford 的传球",
             "isTouchdown": false,
@@ -27947,7 +27947,7 @@
             "gameId": "2026_14_LA_SF",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "LAR",
+            "nflTeam": "SF",
             "isContext": false,
             "deltaWp": 0.1408,
             "source": "nflverse pbp 2026_14_LA_SF play 3864"
@@ -28251,14 +28251,14 @@
       "homeTeamId": 10,
       "awayTeamId": 6,
       "projectionBaseline": {
-        "asOf": "2026-12-15T07:40:29.370129+00:00",
+        "asOf": "2026-12-15T08:17:59.815596+00:00",
         "policy": "sum_of_current_baseline_starter_projections",
         "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
         "historicalPregameTotals": [],
         "home": {
           "teamId": 10,
           "playerProjectionSum": 246.9490929,
-          "snapshotLiveProjection": 256.65,
+          "snapshotLiveProjection": 246.95,
           "players": [
             {
               "id": 3117251,
@@ -28340,7 +28340,7 @@
         "away": {
           "teamId": 6,
           "playerProjectionSum": 264.59859731,
-          "snapshotLiveProjection": 299.64,
+          "snapshotLiveProjection": 264.6,
           "players": [
             {
               "id": 4430878,
@@ -28422,7 +28422,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-15T07:40:34.359271+00:00",
+        "computedAt": "2026-12-15T08:18:05.415963+00:00",
         "points": [
           {
             "t": 0.0,
@@ -34968,7 +34968,7 @@
             "actor": "A.Hill",
             "actorRole": "scorer",
             "subject": "A.Hill",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "A.Hill 擒杀 J.Goff，损失 9 码",
             "isTouchdown": false,
@@ -34980,7 +34980,7 @@
             "gameId": "2026_14_TEN_DET",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "DET",
+            "nflTeam": "TEN",
             "isContext": false,
             "deltaWp": -0.0204,
             "source": "nflverse pbp 2026_14_TEN_DET play 1874"
@@ -35136,7 +35136,7 @@
             "actor": "A.Adebawore",
             "actorRole": "scorer",
             "subject": "A.Adebawore",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "A.Adebawore 擒杀 J.Milton，损失 8 码",
             "isTouchdown": false,
@@ -35148,7 +35148,7 @@
             "gameId": "2026_14_IND_PHI",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "PHI",
+            "nflTeam": "IND",
             "isContext": false,
             "deltaWp": 0.0332,
             "source": "nflverse pbp 2026_14_IND_PHI play 3448"
@@ -35157,7 +35157,7 @@
             "actor": "D.Thieneman",
             "actorRole": "scorer",
             "subject": "D.Thieneman",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "D.Thieneman 擒杀 K.McCord，损失 5 码",
             "isTouchdown": false,
@@ -35169,7 +35169,7 @@
             "gameId": "2026_14_CHI_MIA",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "MIA",
+            "nflTeam": "CHI",
             "isContext": false,
             "deltaWp": 0.0676,
             "source": "nflverse pbp 2026_14_CHI_MIA play 3913"
@@ -35409,7 +35409,7 @@
             "actor": "Raiders D/ST",
             "actorRole": "scorer",
             "subject": "Raiders D/ST",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "Raiders D/ST 防守/特勤达阵",
             "isTouchdown": true,
@@ -35421,7 +35421,7 @@
             "gameId": "2026_14_LAC_LV",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "LAC",
+            "nflTeam": "LV",
             "isContext": false,
             "deltaWp": 0.0,
             "source": "nflverse pbp 2026_14_LAC_LV play 4150"
@@ -35725,14 +35725,14 @@
       "homeTeamId": 3,
       "awayTeamId": 4,
       "projectionBaseline": {
-        "asOf": "2026-12-15T07:40:29.370129+00:00",
+        "asOf": "2026-12-15T08:17:59.815596+00:00",
         "policy": "sum_of_current_baseline_starter_projections",
         "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
         "historicalPregameTotals": [],
         "home": {
           "teamId": 3,
           "playerProjectionSum": 226.82081972,
-          "snapshotLiveProjection": 234.33,
+          "snapshotLiveProjection": 226.82,
           "players": [
             {
               "id": 4685382,
@@ -35814,7 +35814,7 @@
         "away": {
           "teamId": 4,
           "playerProjectionSum": 200.7169995,
-          "snapshotLiveProjection": 201.12,
+          "snapshotLiveProjection": 200.72,
           "players": [
             {
               "id": 4360248,
@@ -35896,7 +35896,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-15T07:40:34.359271+00:00",
+        "computedAt": "2026-12-15T08:18:05.415963+00:00",
         "points": [
           {
             "t": 0.0,
@@ -42268,7 +42268,7 @@
             "actor": "J.Battle",
             "actorRole": "scorer",
             "subject": "J.Battle",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "J.Battle 抄截 P.Mahomes 的传球",
             "isTouchdown": false,
@@ -42280,7 +42280,7 @@
             "gameId": "2026_14_KC_CIN",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "KC",
+            "nflTeam": "CIN",
             "isContext": false,
             "deltaWp": -0.0476,
             "source": "nflverse pbp 2026_14_KC_CIN play 1444"
@@ -42436,9 +42436,9 @@
             "actor": "A.Booker",
             "actorRole": "scorer",
             "subject": "A.Booker",
-            "subjectRole": "passer",
+            "subjectRole": "defender",
             "target": null,
-            "label": "A.Booker 传球未完成，目标 K.Allen",
+            "label": "A.Booker 破坏传球（目标 K.Allen）",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 314,
@@ -42448,7 +42448,7 @@
             "gameId": "2026_14_CHI_MIA",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "MIA",
+            "nflTeam": "CHI",
             "isContext": false,
             "deltaWp": -0.017,
             "source": "nflverse pbp 2026_14_CHI_MIA play 3115"
@@ -42457,9 +42457,9 @@
             "actor": "J.Battle",
             "actorRole": "scorer",
             "subject": "J.Battle",
-            "subjectRole": "passer",
+            "subjectRole": "defender",
             "target": null,
-            "label": "J.Battle 传球未完成，目标 R.Rice",
+            "label": "J.Battle 破坏传球（目标 R.Rice）",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 321,
@@ -42469,7 +42469,7 @@
             "gameId": "2026_14_KC_CIN",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "KC",
+            "nflTeam": "CIN",
             "isContext": false,
             "deltaWp": -0.0178,
             "source": "nflverse pbp 2026_14_KC_CIN play 3007"
@@ -42975,14 +42975,14 @@
       "homeTeamId": 9,
       "awayTeamId": 12,
       "projectionBaseline": {
-        "asOf": "2026-12-15T07:40:29.370129+00:00",
+        "asOf": "2026-12-15T08:17:59.815596+00:00",
         "policy": "sum_of_current_baseline_starter_projections",
         "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
         "historicalPregameTotals": [],
         "home": {
           "teamId": 9,
           "playerProjectionSum": 230.2740314,
-          "snapshotLiveProjection": 261.43,
+          "snapshotLiveProjection": 230.27,
           "players": [
             {
               "id": 4685278,
@@ -43064,7 +43064,7 @@
         "away": {
           "teamId": 12,
           "playerProjectionSum": 206.76270018,
-          "snapshotLiveProjection": 192,
+          "snapshotLiveProjection": 206.76,
           "players": [
             {
               "id": 3918298,
@@ -43146,7 +43146,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-15T07:40:34.359271+00:00",
+        "computedAt": "2026-12-15T08:18:05.415963+00:00",
         "points": [
           {
             "t": 0.0,
@@ -48950,7 +48950,7 @@
             "actor": "J.Trotter",
             "actorRole": "scorer",
             "subject": "J.Trotter",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "J.Trotter 拾回 J.Brissett 的掉球",
             "isTouchdown": false,
@@ -48962,7 +48962,7 @@
             "gameId": "2026_14_TB_BAL",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "BAL",
+            "nflTeam": "TB",
             "isContext": false,
             "deltaWp": 0.0265,
             "source": "nflverse pbp 2026_14_TB_BAL play 1320"
@@ -49434,14 +49434,14 @@
       "homeTeamId": 8,
       "awayTeamId": 13,
       "projectionBaseline": {
-        "asOf": "2026-12-15T07:40:29.370129+00:00",
+        "asOf": "2026-12-15T08:17:59.815596+00:00",
         "policy": "sum_of_current_baseline_starter_projections",
         "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
         "historicalPregameTotals": [],
         "home": {
           "teamId": 8,
           "playerProjectionSum": 238.4230438,
-          "snapshotLiveProjection": 204.49,
+          "snapshotLiveProjection": 238.42,
           "players": [
             {
               "id": 4362238,
@@ -49523,7 +49523,7 @@
         "away": {
           "teamId": 13,
           "playerProjectionSum": 263.16908429,
-          "snapshotLiveProjection": 216.71,
+          "snapshotLiveProjection": 263.17,
           "players": [
             {
               "id": 4241478,
@@ -49605,7 +49605,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-15T07:40:34.359271+00:00",
+        "computedAt": "2026-12-15T08:18:05.415963+00:00",
         "points": [
           {
             "t": 0.0,
@@ -55876,7 +55876,7 @@
             "actor": "J.Love",
             "actorRole": "scorer",
             "subject": "J.Love",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "J.Love 擒杀 J.McCarthy，损失 7 码",
             "isTouchdown": false,
@@ -55888,7 +55888,7 @@
             "gameId": "2026_14_NYG_SEA",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "NYG",
+            "nflTeam": "SEA",
             "isContext": false,
             "deltaWp": -0.0479,
             "source": "nflverse pbp 2026_14_NYG_SEA play 1377"
@@ -56023,9 +56023,9 @@
             "actor": "P.Wilson",
             "actorRole": "scorer",
             "subject": "P.Wilson",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "P.Wilson 冲球 17 码",
+            "label": "P.Wilson 单人擒抱 B.Tuten",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 688,
@@ -56035,7 +56035,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "JAX",
+            "nflTeam": "PIT",
             "isContext": false,
             "deltaWp": 0.0684,
             "source": "nflverse pbp 2026_14_PIT_JAX play 1463"
@@ -56044,9 +56044,9 @@
             "actor": "P.Wilson",
             "actorRole": "scorer",
             "subject": "P.Wilson",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "P.Wilson 接球推进 24 码",
+            "label": "P.Wilson 单人擒抱 J.Meyers",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 693,
@@ -56056,7 +56056,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "JAX",
+            "nflTeam": "PIT",
             "isContext": false,
             "deltaWp": 0.0554,
             "source": "nflverse pbp 2026_14_PIT_JAX play 1708"
@@ -56065,9 +56065,9 @@
             "actor": "P.Queen",
             "actorRole": "scorer",
             "subject": "P.Queen",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "P.Queen 冲球 5 码",
+            "label": "P.Queen 单人擒抱 B.Tuten",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 700,
@@ -56077,7 +56077,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "JAX",
+            "nflTeam": "PIT",
             "isContext": false,
             "deltaWp": -0.0656,
             "source": "nflverse pbp 2026_14_PIT_JAX play 1905"
@@ -56086,7 +56086,7 @@
             "actor": "Jaguars D/ST",
             "actorRole": "scorer",
             "subject": "Jaguars D/ST",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "T.Walker 擒杀 M.Rudolph，损失 8 码",
             "isTouchdown": false,
@@ -56098,7 +56098,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "PIT",
+            "nflTeam": "JAX",
             "isContext": false,
             "deltaWp": 0.0658,
             "source": "nflverse pbp 2026_14_PIT_JAX play 2145"
@@ -56107,9 +56107,9 @@
             "actor": "V.Miller",
             "actorRole": "scorer",
             "subject": "V.Miller",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "V.Miller 接球推进 6 码",
+            "label": "V.Miller 联合擒抱 D.Washington",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 731,
@@ -56119,7 +56119,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "PIT",
+            "nflTeam": "JAX",
             "isContext": false,
             "deltaWp": -0.0646,
             "source": "nflverse pbp 2026_14_PIT_JAX play 3220"
@@ -56128,7 +56128,7 @@
             "actor": "Jaguars D/ST",
             "actorRole": "scorer",
             "subject": "Jaguars D/ST",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "T.Hunter 抄截 M.Rudolph 的传球",
             "isTouchdown": false,
@@ -56140,7 +56140,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "PIT",
+            "nflTeam": "JAX",
             "isContext": false,
             "deltaWp": 0.1321,
             "source": "nflverse pbp 2026_14_PIT_JAX play 3321"
@@ -56149,9 +56149,9 @@
             "actor": "P.Queen",
             "actorRole": "scorer",
             "subject": "P.Queen",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
-            "label": "P.Queen 冲球 -1 码",
+            "label": "P.Queen 联合擒抱 B.Tuten",
             "isTouchdown": false,
             "impact": 1,
             "pointIndex": 736,
@@ -56161,7 +56161,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "home",
             "rosterSide": "home",
-            "nflTeam": "JAX",
+            "nflTeam": "PIT",
             "isContext": false,
             "deltaWp": -0.0606,
             "source": "nflverse pbp 2026_14_PIT_JAX play 3358"
@@ -56170,7 +56170,7 @@
             "actor": "P.Wilson",
             "actorRole": "scorer",
             "subject": "P.Wilson",
-            "subjectRole": "other",
+            "subjectRole": "defender",
             "target": null,
             "label": "C.Heyward 抄截 T.Lawrence 的传球",
             "isTouchdown": false,
@@ -56182,7 +56182,7 @@
             "gameId": "2026_14_PIT_JAX",
             "side": "away",
             "rosterSide": "away",
-            "nflTeam": "JAX",
+            "nflTeam": "PIT",
             "isContext": false,
             "deltaWp": 0.1554,
             "source": "nflverse pbp 2026_14_PIT_JAX play 3671"
