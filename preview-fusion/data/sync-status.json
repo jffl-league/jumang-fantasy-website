@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-15T16:19:22+08:00",
-  "lastSuccessAt": "2026-12-15T16:19:22+08:00",
+  "updatedAt": "2026-12-15T20:02:18+08:00",
+  "lastSuccessAt": "2026-12-15T20:02:18+08:00",
   "latest": {
-    "runId": "49495848612",
+    "runId": "49534971535",
     "trigger": "workflow_dispatch",
-    "startedAt": "2026-12-15T16:17:58+08:00",
-    "finishedAt": "2026-12-15T16:19:22+08:00",
-    "durationSec": 83.52,
+    "startedAt": "2026-12-15T20:00:49+08:00",
+    "finishedAt": "2026-12-15T20:02:18+08:00",
+    "durationSec": 88.7,
     "status": "SYNCED",
     "exitCode": 0,
     "changed": true,
     "deployed": true,
-    "checkpoint": "E",
-    "targetAt": "2026-12-15T13:30+08:00",
-    "scheduleDriftMin": 168.0,
+    "checkpoint": "F",
+    "targetAt": "2026-12-15T20:00+08:00",
+    "scheduleDriftMin": 0.8,
     "inWindow": true,
     "failedStage": null,
     "deployUrl": "https://jumang-fantasy-football-league-p6wf2hz4.edgeone.dev",
@@ -22,35 +22,83 @@
       "fetch": {
         "status": "FETCHED",
         "exitCode": 0,
-        "durationSec": 0.93,
+        "durationSec": 1.02,
         "week": 14
       },
       "build": {
         "status": "BUILT",
         "exitCode": 0,
-        "durationSec": 0.2,
+        "durationSec": 0.26,
         "week": 14
       },
       "pbp": {
-        "status": "BUILT",
+        "status": "NO_CHANGE",
         "exitCode": 0,
-        "durationSec": 5.82,
+        "durationSec": 5.89,
         "week": 14
       },
       "long": {
         "status": "OK",
         "exitCode": 0,
-        "durationSec": 29.93
+        "durationSec": 30.04
       },
       "deploy": {
         "status": "DEPLOYED",
         "exitCode": 0,
-        "durationSec": 46.65,
+        "durationSec": 51.49,
         "deployUrl": "https://jumang-fantasy-football-league-p6wf2hz4.edgeone.dev"
       }
     }
   },
   "history": [
+    {
+      "runId": "49534971535",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-15T20:00:49+08:00",
+      "finishedAt": "2026-12-15T20:02:18+08:00",
+      "durationSec": 88.7,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": true,
+      "checkpoint": "F",
+      "targetAt": "2026-12-15T20:00+08:00",
+      "scheduleDriftMin": 0.8,
+      "inWindow": true,
+      "failedStage": null,
+      "deployUrl": "https://jumang-fantasy-football-league-p6wf2hz4.edgeone.dev",
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 1.02,
+          "week": 14
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.26,
+          "week": 14
+        },
+        "pbp": {
+          "status": "NO_CHANGE",
+          "exitCode": 0,
+          "durationSec": 5.89,
+          "week": 14
+        },
+        "long": {
+          "status": "OK",
+          "exitCode": 0,
+          "durationSec": 30.04
+        },
+        "deploy": {
+          "status": "DEPLOYED",
+          "exitCode": 0,
+          "durationSec": 51.49,
+          "deployUrl": "https://jumang-fantasy-football-league-p6wf2hz4.edgeone.dev"
+        }
+      }
+    },
     {
       "runId": "49495848612",
       "trigger": "workflow_dispatch",

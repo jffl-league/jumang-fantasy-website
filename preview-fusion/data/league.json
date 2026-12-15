@@ -5,8 +5,8 @@
   "season": 2026,
   "week": 14,
   "matchupPeriod": 15,
-  "syncedAt": "2026-12-15T08:17:59.815596+00:00",
-  "standingsUpdatedAt": 1797321802492,
+  "syncedAt": "2026-12-15T12:00:50.684950+00:00",
+  "standingsUpdatedAt": 1797325012477,
   "syncMode": "snapshot",
   "teams": [
     {
@@ -8925,7 +8925,7 @@
         "playoffTierType": "LOSERS_CONSOLATION_LADDER",
         "sides": {
           "home": {
-            "teamId": 9,
+            "teamId": 12,
             "points": 0
           },
           "away": {
@@ -8941,7 +8941,7 @@
         "playoffTierType": "LOSERS_CONSOLATION_LADDER",
         "sides": {
           "home": {
-            "teamId": 12,
+            "teamId": 15,
             "points": 0
           },
           "away": {
@@ -8957,7 +8957,7 @@
         "playoffTierType": "LOSERS_CONSOLATION_LADDER",
         "sides": {
           "home": {
-            "teamId": 15,
+            "teamId": 3,
             "points": 0
           },
           "away": {
@@ -8973,11 +8973,11 @@
         "playoffTierType": "LOSERS_CONSOLATION_LADDER",
         "sides": {
           "home": {
-            "teamId": 3,
+            "teamId": 7,
             "points": 0
           },
           "away": {
-            "teamId": 7,
+            "teamId": 8,
             "points": 0
           }
         }
@@ -8989,7 +8989,7 @@
         "playoffTierType": "LOSERS_CONSOLATION_LADDER",
         "sides": {
           "home": {
-            "teamId": 8,
+            "teamId": 9,
             "points": 0
           },
           "away": null
@@ -8999,7 +8999,7 @@
   },
   "oddsModel": {
     "version": "jffl-outcome-v2",
-    "inputHash": "5a1ffcaa7cca0e3aedd29cffc6b782f0a35fc19bb9012379f55e666303455b5a",
+    "inputHash": "3a77f4107be88dec716888fdf6ccc2095adf35f047fa174eae94d7c1bb8c1834",
     "computedAt": "2026-12-15T08:17:59.820964+00:00",
     "simulations": 1,
     "sourceAsOf": "2026-12-15T08:17:59.815596+00:00",
@@ -9019,7 +9019,7 @@
     "name": "巨蟒fantasy精英盟"
   },
   "lastSync": {
-    "syncedAt": "2026-12-15T08:17:59.815596+00:00",
-    "checkpoint": "E"
+    "syncedAt": "2026-12-15T12:00:50.684950+00:00",
+    "checkpoint": "F"
   }
 }
