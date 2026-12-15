@@ -48,11 +48,11 @@ def default_step_runner(cmd: list[str], cwd: Path) -> tuple[int, str, str]:
     return proc.returncode, proc.stdout or "", proc.stderr or ""
 
 
-def _cli_cmd(subcmd: str, *extra: str) -> list[str]:
+def cli_cmd(subcmd: str, *extra: str) -> list[str]:
     return [sys.executable, "-m", "src.cli", subcmd, *extra]
 
 
-def _step_info(rc: int, parsed: dict[str, Any] | None, stderr: str) -> dict[str, Any]:
+def step_info(rc: int, parsed: dict[str, Any] | None, stderr: str) -> dict[str, Any]:
     info: dict[str, Any] = dict(parsed or {})
     info.setdefault("exitCode", rc)
     if rc != 0 and stderr.strip() and "detail" not in info:
@@ -60,12 +60,15 @@ def _step_info(rc: int, parsed: dict[str, Any] | None, stderr: str) -> dict[str,
     return info
 
 
-def run_sync(
+def run_single_sync(
     args: argparse.Namespace,
     *,
     runner: Callable[[list[str], Path], tuple[int, str, str]] = default_step_runner,
-) -> int:
-    """按顺序串联同步流水线；任一关键环节失败或窗口外自动停止。"""
+    emit_protocol: bool = True,
+    write_summary: bool = True,
+    append_history: bool = True,
+) -> tuple[int, dict[str, Any]]:
+    """按顺序串联单个联盟的同步流水线；任一关键环节失败或窗口外自动停止。"""
     root = Path(args.root).resolve() if args.root else REPO_ROOT
     league_slug = getattr(args, "league", None)
     summary_json_arg = getattr(args, "summary_json", None)
@@ -94,10 +97,11 @@ def run_sync(
         }
         if not args.json_only:
             say("[ALL] 配置错误：" + str(e))
-        emit_sync(payload)
-        return 2
+        if emit_protocol:
+            emit_sync(payload)
+        return 2, payload
 
-    def finalize(payload: dict[str, Any], rc: int) -> int:
+    def finalize(payload: dict[str, Any], rc: int) -> tuple[int, dict[str, Any]]:
         drift_info = compute_schedule_drift(started_dt, checkpoint, config=ctx.config)
         payload = {
             **drift_info,
@@ -108,20 +112,23 @@ def run_sync(
         }
         if league_slug:
             payload.setdefault("league", ctx.slug)
-        emit_sync(payload)
-        write_summary_outputs(
-            payload,
-            summary_json_path=summary_json_path,
-            event_name=event_name,
-            run_url=run_url,
-        )
+        if emit_protocol:
+            emit_sync(payload)
+        if write_summary:
+            write_summary_outputs(
+                payload,
+                summary_json_path=summary_json_path,
+                event_name=event_name,
+                run_url=run_url,
+            )
         log_entry = build_log_entry(payload, trigger=event_name, run_url=run_url)
-        append_jsonl_history(root / "logs" / "sync-history.jsonl", log_entry)
+        if append_history:
+            append_jsonl_history(root / "logs" / "sync-history.jsonl", log_entry)
         if write_status and not args.dry_run and (changed or deployed or rc != 0):
             update_sync_status_file(ctx.sync_status_file, log_entry)
-        return rc
+        return rc, payload
 
-    def fail_stage(stage: str, rc: int) -> int:
+    def fail_stage(stage: str, rc: int) -> tuple[int, dict[str, Any]]:
         if not args.json_only:
             say("[ALL] %s 阶段失败（exitCode=%d），流水线中止。" % (stage, rc))
         return finalize(
@@ -136,7 +143,7 @@ def run_sync(
 
     # 1. ESPN 抓取
     if not args.skip_fetch:
-        fetch_cmd = _cli_cmd("fetch", "--root", str(root))
+        fetch_cmd = cli_cmd("fetch", "--root", str(root))
         if league_slug:
             fetch_cmd.extend(["--league", league_slug])
         if args.season is not None:
@@ -157,7 +164,7 @@ def run_sync(
         t0 = time.monotonic()
         rc, out, err = runner(fetch_cmd, REPO_ROOT)
         parsed = parse_protocol_line(out)
-        steps["fetch"] = _step_info(rc, parsed, err)
+        steps["fetch"] = step_info(rc, parsed, err)
         steps["fetch"]["durationSec"] = round(time.monotonic() - t0, 2)
         if rc != 0:
             return fail_stage("fetch", rc)
@@ -192,7 +199,7 @@ def run_sync(
             )
 
     # 2. 构建 league.json + odds + friend-report
-    build_cmd = _cli_cmd("build", "--root", str(root))
+    build_cmd = cli_cmd("build", "--root", str(root))
     if league_slug:
         build_cmd.extend(["--league", league_slug])
     if args.week is not None:
@@ -207,7 +214,7 @@ def run_sync(
     t0 = time.monotonic()
     rc, out, err = runner(build_cmd, REPO_ROOT)
     parsed = parse_protocol_line(out)
-    steps["build"] = _step_info(rc, parsed, err)
+    steps["build"] = step_info(rc, parsed, err)
     steps["build"]["durationSec"] = round(time.monotonic() - t0, 2)
     if rc != 0:
         return fail_stage("build", rc)
@@ -216,7 +223,7 @@ def run_sync(
 
     # 3. 刷新 PBP 胜率曲线快照
     if not args.skip_pbp:
-        pbp_cmd = _cli_cmd("pbp", "--root", str(root))
+        pbp_cmd = cli_cmd("pbp", "--root", str(root))
         if league_slug:
             pbp_cmd.extend(["--league", league_slug])
         if args.season is not None:
@@ -233,7 +240,7 @@ def run_sync(
         t0 = time.monotonic()
         rc, out, err = runner(pbp_cmd, REPO_ROOT)
         parsed = parse_protocol_line(out)
-        steps["pbp"] = _step_info(rc, parsed, err)
+        steps["pbp"] = step_info(rc, parsed, err)
         steps["pbp"]["durationSec"] = round(time.monotonic() - t0, 2)
         if rc != 0:
             return fail_stage("pbp", rc)
@@ -273,7 +280,7 @@ def run_sync(
 
     # 5. 可选 zip 打包
     if args.pack and not args.dry_run:
-        pack_cmd = _cli_cmd("pack", "--root", str(root))
+        pack_cmd = cli_cmd("pack", "--root", str(root))
         t0 = time.monotonic()
         rc, out, err = runner(pack_cmd, REPO_ROOT)
         pack_info: dict[str, Any] = {
@@ -296,7 +303,7 @@ def run_sync(
         if not (changed or args.deploy_always or args.dry_run):
             steps["deploy"] = {"status": "SKIPPED_NO_CHANGE", "exitCode": 0}
         else:
-            deploy_cmd = _cli_cmd("deploy", "--root", str(root))
+            deploy_cmd = cli_cmd("deploy", "--root", str(root))
             if args.project:
                 deploy_cmd.extend(["--project", args.project])
             if args.env:
@@ -311,7 +318,7 @@ def run_sync(
             t0 = time.monotonic()
             rc, out, err = runner(deploy_cmd, REPO_ROOT)
             parsed = parse_protocol_line(out)
-            steps["deploy"] = _step_info(rc, parsed, err)
+            steps["deploy"] = step_info(rc, parsed, err)
             steps["deploy"]["durationSec"] = round(time.monotonic() - t0, 2)
             if rc != 0:
                 return fail_stage("deploy", rc)
@@ -333,10 +340,40 @@ def run_sync(
     )
 
 
+def run_sync(
+    args: argparse.Namespace,
+    *,
+    runner: Callable[[list[str], Path], tuple[int, str, str]] = default_step_runner,
+) -> int:
+    """按顺序串联同步流水线；支持单盟与 --all-leagues 批量同步。"""
+    if getattr(args, "all_leagues", False):
+        if getattr(args, "league", None):
+            payload = {
+                "status": "INVALID_CONFIG",
+                "detail": "--all-leagues 与 --league 不能同时使用",
+                "exitCode": 2,
+            }
+            if not getattr(args, "json_only", False):
+                say("[ALL] 配置错误：" + str(payload["detail"]))
+            emit_sync(payload)
+            return 2
+        from src.sync_multi import run_multi_sync
+
+        return run_multi_sync(args, runner=runner)
+
+    rc, _ = run_single_sync(args, runner=runner)
+    return rc
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="JFFL 全流程同步：抓取 → 构建 → PBP → 长图 → 部署")
     ap.add_argument("--root", help="项目根目录（默认仓库根目录）")
     ap.add_argument("--league", help="联盟配置 slug（默认按 config/league.json 解析）")
+    ap.add_argument(
+        "--all-leagues",
+        action="store_true",
+        help="按 config/league.json 清单批量同步所有已启用联盟，并统一打包/部署一次",
+    )
     ap.add_argument("--season", type=int)
     ap.add_argument("--week", type=int)
     ap.add_argument("--league-id", type=int)

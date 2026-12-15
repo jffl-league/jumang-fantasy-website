@@ -431,6 +431,35 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
             self.assertEqual(len(long_cmds), 1)
             self.assertIn("--league=rookie", long_cmds[0])
 
+    def test_repo_rookie_config_isolated_context_and_enabled_only_filter(self) -> None:
+        from src.league.manifest import build_leagues_manifest
+
+        all_slugs = list_configured_leagues(REPO_ROOT)
+        enabled_slugs = list_configured_leagues(REPO_ROOT, enabled_only=True)
+        self.assertEqual(all_slugs, ["elite", "rookie"])
+        self.assertEqual(enabled_slugs, ["elite"])
+
+        rookie_cfg = load_league_config(REPO_ROOT, league="rookie")
+        self.assertEqual(rookie_cfg["defaultLeagueId"], 474092901)
+        self.assertEqual(rookie_cfg["divisions"], 1)
+        self.assertEqual(rookie_cfg["regularSeasonWeeks"], 15)
+        self.assertEqual(rookie_cfg["playoffTeams"], 7)
+        self.assertFalse(rookie_cfg["hasSeparatePlayoffPeriods"])
+        self.assertFalse(rookie_cfg["reseed"])
+        self.assertIsNone(rookie_cfg["relegation"])
+        self.assertFalse(rookie_cfg["syncEnabled"])
+
+        elite_ctx = resolve_league_context(REPO_ROOT, "elite")
+        rookie_ctx = resolve_league_context(REPO_ROOT, "rookie")
+        self.assertEqual(rookie_ctx.data_dir, REPO_ROOT / "preview-fusion" / "data" / "rookie")
+        self.assertEqual(rookie_ctx.raw_dir, REPO_ROOT / "espn_raw" / "rookie")
+        self.assertEqual(rookie_ctx.pbp_cache_dir, elite_ctx.pbp_cache_dir)
+        self.assertEqual(rookie_ctx.bye_weeks_file, elite_ctx.data_dir / "bye-weeks.json")
+
+        # Rookie data does not exist on disk yet, so manifest only exposes elite
+        manifest = build_leagues_manifest(REPO_ROOT)
+        self.assertEqual([item["slug"] for item in manifest["leagues"]], ["elite"])
+
 
 if __name__ == "__main__":
     unittest.main()

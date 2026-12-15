@@ -22,9 +22,26 @@ STATUS_ICONS: dict[str, str] = {
     "SKIPPED_NO_CHANGE": "⏭️",
     "DRY_RUN": "🧪",
     "DRY_RUN_OK": "🧪",
+    "PARTIAL_FAILED": "⚠️",
+    "SKIPPED_DISABLED": "⏭️",
+    "SKIPPED_ALL_FAILED": "⏭️",
+    "SKIPPED_PACK_FAILED": "⏭️",
+    "BOOTSTRAPPED": "✅",
+    "BOOTSTRAPPED_PARTIAL": "⚠️",
+    "SKIPPED_NO_PBP": "⏭️",
 }
 
-STAGE_ORDER = ("fetch", "build", "pbp", "long", "pack", "deploy")
+STAGE_ORDER = (
+    "fetch",
+    "init",
+    "build",
+    "pbp",
+    "long",
+    "manifest",
+    "validate",
+    "pack",
+    "deploy",
+)
 
 
 def _status_icon(status: str, exit_code: Any = 0) -> str:
@@ -69,6 +86,8 @@ def _step_detail(step_name: str, info: dict[str, Any]) -> str:
         return "-"
     if step_name == "long":
         return str(info.get("output") or "-")[:160]
+    if step_name == "manifest":
+        return str(info.get("detail") or f"{info.get('count', 0)} leagues")
     if step_name == "pack":
         return str(info.get("out") or "-")
     if step_name == "deploy":
@@ -115,6 +134,40 @@ def render_step_summary_markdown(
     if run_url:
         lines.append(f"\n运行详情: {run_url}")
     lines.append("")
+
+    leagues: dict[str, Any] | None = (
+        result.get("leagues") if isinstance(result.get("leagues"), dict) else None
+    )
+    if leagues:
+        lines.extend(
+            [
+                "| 联盟 | 状态 | 变更 | 退出码 | 耗时 | 摘要 |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        for slug, l_raw in leagues.items():
+            info_l = l_raw if isinstance(l_raw, dict) else {}
+            l_st = str(info_l.get("status") or "UNKNOWN")
+            l_rc = info_l.get("exitCode", 0)
+            l_chg = "是" if info_l.get("changed") else "否"
+            l_dur = info_l.get("durationSec")
+            l_dur_s = f"{l_dur}s" if l_dur is not None else "-"
+            raw_l_steps = info_l.get("steps")
+            l_steps: dict[str, Any] = raw_l_steps if isinstance(raw_l_steps, dict) else {}
+            l_note = "-"
+            for s_name in reversed([s for s in STAGE_ORDER if s in l_steps]):
+                s_info = l_steps.get(s_name) or {}
+                if s_info.get("exitCode", 0) != 0 or s_name in ("build", "fetch", "long"):
+                    d = _step_detail(s_name, s_info)
+                    if d and d != "-":
+                        l_note = f"{s_name}: {d}"
+                        break
+            l_note_clean = l_note.replace("|", "\\|").replace("\n", " ")[:160]
+            l_icon = _status_icon(l_st, l_rc)
+            lines.append(
+                f"| `{slug}` | {l_icon} `{l_st}` | {l_chg} | `{l_rc}` | `{l_dur_s}` | {l_note_clean} |"
+            )
+        lines.append("")
 
     steps: dict[str, Any] = result.get("steps") or {}
     if steps:

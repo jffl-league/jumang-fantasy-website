@@ -17,6 +17,19 @@ on:
 
   workflow_dispatch:
     inputs:
+      mode:
+        description: "运行模式：sync（常规同步与部署）或 bootstrap（仅冷启动初始化新盟数据到非 prod 分支，绝不部署线上）"
+        required: false
+        type: choice
+        default: "sync"
+        options:
+          - sync
+          - bootstrap
+      league:
+        description: "可选：指定同步单个联盟 slug（如 elite、rookie；留空或 all 表示同步所有已启用联盟）"
+        required: false
+        type: string
+        default: "all"
       dry_run:
         description: "仅演练，不写数据、不部署线上"
         required: false
@@ -112,15 +125,51 @@ jobs:
           .venv/bin/pip install -r requirements.txt
           npm ci --omit=dev
 
-      - name: Run unified sync & EdgeOne deploy
+      - name: Run league bootstrap (no deploy)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'bootstrap' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ESPN_SWID: ${{ secrets.ESPN_SWID }}
           ESPN_S2: ${{ secrets.ESPN_S2 }}
+          ROOKIE_ESPN_SWID: ${{ secrets.ROOKIE_ESPN_SWID }}
+          ROOKIE_ESPN_S2: ${{ secrets.ROOKIE_ESPN_S2 }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_LEAGUE: ${{ inputs.league }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_WEEK: ${{ inputs.week }}
+        run: |
+          if [[ "$REF_NAME" == "prod" || "$REF_NAME" == "main" ]]; then
+            echo "::error::bootstrap mode is forbidden on protected branch $REF_NAME"
+            exit 2
+          fi
+          if [[ -z "$INPUT_LEAGUE" || "$INPUT_LEAGUE" == "all" || "$INPUT_LEAGUE" == "elite" ]]; then
+            echo "::error::bootstrap mode requires a specific non-elite league slug (got '$INPUT_LEAGUE')"
+            exit 2
+          fi
+          args=(--root . --league "$INPUT_LEAGUE" --summary-json logs/sync-summary.json)
+          if [[ -n "$INPUT_WEEK" ]]; then
+            args+=(--week "$INPUT_WEEK")
+          fi
+          if [[ "$INPUT_DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          .venv/bin/python -m src.cli bootstrap "${args[@]}"
+
+      - name: Run unified sync & EdgeOne deploy
+        if: ${{ inputs.mode != 'bootstrap' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ESPN_SWID: ${{ secrets.ESPN_SWID }}
+          ESPN_S2: ${{ secrets.ESPN_S2 }}
+          ROOKIE_ESPN_SWID: ${{ secrets.ROOKIE_ESPN_SWID }}
+          ROOKIE_ESPN_S2: ${{ secrets.ROOKIE_ESPN_S2 }}
           EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REF_NAME: ${{ github.ref_name }}
           EVENT_NAME: ${{ github.event_name }}
+          INPUT_LEAGUE: ${{ inputs.league }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_FORCE: ${{ inputs.force }}
           INPUT_DEPLOY_ALWAYS: ${{ inputs.deploy_always }}
@@ -129,6 +178,11 @@ jobs:
           INPUT_WEEK: ${{ inputs.week }}
         run: |
           args=(--root . --deploy --summary-json logs/sync-summary.json)
+          if [[ -n "$INPUT_LEAGUE" && "$INPUT_LEAGUE" != "all" ]]; then
+            args+=(--league "$INPUT_LEAGUE")
+          else
+            args+=(--all-leagues)
+          fi
           if [[ "$EVENT_NAME" == "schedule" ]]; then
             args+=(--allow-delayed)
           fi
@@ -165,7 +219,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Commit and push updated static data
-        if: ${{ inputs.dry_run != true && github.ref_name == 'prod' && (inputs.deploy_env == '' || inputs.deploy_env == 'production') }}
+        if: ${{ inputs.mode != 'bootstrap' && inputs.dry_run != true && github.ref_name == 'prod' && (inputs.deploy_env == '' || inputs.deploy_env == 'production') }}
         run: |
           targets=()
           for path in preview-fusion/data preview-fusion/周报长图.png preview-fusion/build-info.json; do
@@ -185,3 +239,31 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "chore(sync): auto-update league data and longreport [skip ci]"
           git push origin "HEAD:${{ github.ref_name }}"
+
+      - name: Commit and push bootstrapped league data (non-prod only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'bootstrap' && inputs.dry_run != true && github.ref_name != 'prod' && github.ref_name != 'main' }}
+        env:
+          INPUT_LEAGUE: ${{ inputs.league }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ -z "$INPUT_LEAGUE" || "$INPUT_LEAGUE" == "all" || "$INPUT_LEAGUE" == "elite" ]]; then
+            exit 0
+          fi
+          targets=()
+          for path in "preview-fusion/data/$INPUT_LEAGUE" "preview-fusion/data/leagues.json"; do
+            if [[ -e "$path" ]]; then
+              targets+=("$path")
+            fi
+          done
+          if [[ "${#targets[@]}" -eq 0 ]]; then
+            exit 0
+          fi
+          git add -A -- "${targets[@]}"
+          if git diff --cached --quiet; then
+            echo "No bootstrapped artifacts changed; skipping commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(bootstrap): initialize ${INPUT_LEAGUE} league data [skip ci]"
+          git push origin "HEAD:$REF_NAME"

@@ -350,6 +350,164 @@ class TestBootstrapAndAuthoritativeBuilders(unittest.TestCase):
             live_report = json.loads((out_dir / "friend-report.json").read_text(encoding="utf-8"))
             self.assertIn("QB Player 16", live_report["markdown"])
 
+    @staticmethod
+    def _seed_bootstrap_workspace(
+        root: Path, *, with_pbp: bool = False, leak: bool = False
+    ) -> None:
+        import json as _json
+
+        cfg_dir = root / "config"
+        (cfg_dir / "rules").mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "leagues").mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "rules" / "common.json").write_text('{"provider": "espn"}', encoding="utf-8")
+        (cfg_dir / "league.json").write_text(
+            '{"defaultLeague": "elite", "leagues": ["elite", "rookie"]}', encoding="utf-8"
+        )
+        (cfg_dir / "leagues" / "elite.json").write_text(
+            '{"slug": "elite", "defaultLeagueId": 1669256142}', encoding="utf-8"
+        )
+        (cfg_dir / "leagues" / "rookie.json").write_text(
+            _json.dumps(
+                {
+                    "slug": "rookie",
+                    "defaultLeagueId": 474092901,
+                    "syncEnabled": False,
+                    "divisions": 1,
+                    "regularSeasonWeeks": 15,
+                    "playoffTeams": 7,
+                }
+            ),
+            encoding="utf-8",
+        )
+        rookie_dir = root / "preview-fusion" / "data" / "rookie"
+        rookie_dir.mkdir(parents=True, exist_ok=True)
+        league_payload = (
+            {"leak": "ESPN_S2_LEAK"}
+            if leak
+            else {"leagueId": 474092901, "season": 2026, "week": 15}
+        )
+        (rookie_dir / "league.json").write_text(_json.dumps(league_payload), encoding="utf-8")
+        if with_pbp:
+            (rookie_dir / "pbp-snapshot.json").write_text('{"matchups": []}', encoding="utf-8")
+            (rookie_dir / "pbp-manifest.json").write_text('{"files": []}', encoding="utf-8")
+
+    def test_run_bootstrap_guards_happy_path_partial_and_credential_risk(self) -> None:
+        import argparse
+
+        from src.league.bootstrap_flow import run_bootstrap
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_bootstrap_workspace(root, with_pbp=True)
+
+            # 1. Reject elite by default
+            buf_elite = io.StringIO()
+            with contextlib.redirect_stdout(buf_elite):
+                rc_elite = run_bootstrap(
+                    argparse.Namespace(root=str(root), league="elite", json_only=True),
+                    runner=lambda _c, _d: (0, "", ""),
+                )
+            self.assertEqual(rc_elite, 2)
+            self.assertIn("INVALID_CONFIG", buf_elite.getvalue())
+
+            # 2. Dry-run stops after fetch without invoking init
+            dry_ran: list[str] = []
+
+            def _dry_runner(cmd, _cwd):
+                dry_ran.append(cmd[cmd.index("src.cli") + 1] if "src.cli" in cmd else "long")
+                return 0, 'SYNC_RESULT {"status": "DRY_RUN"}\n', ""
+
+            buf_dry = io.StringIO()
+            with contextlib.redirect_stdout(buf_dry):
+                rc_dry = run_bootstrap(
+                    argparse.Namespace(
+                        root=str(root), league="rookie", dry_run=True, json_only=True
+                    ),
+                    runner=_dry_runner,
+                )
+            self.assertEqual(rc_dry, 0)
+            self.assertEqual(dry_ran, ["fetch"])
+            self.assertIn('"status": "DRY_RUN"', buf_dry.getvalue())
+
+            # 3. Happy path runs fetch -> init -> pbp -> long -> manifest -> validate (no deploy!)
+            happy_ran: list[str] = []
+
+            def _happy_runner(cmd, _cwd):
+                sub = cmd[cmd.index("src.cli") + 1] if "src.cli" in cmd else "long"
+                happy_ran.append(sub)
+                if sub == "fetch":
+                    return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "F"}\n', ""
+                if sub == "init":
+                    return 0, 'SYNC_RESULT {"status": "INITIALIZED"}\n', ""
+                if sub == "pbp":
+                    return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                return 0, "BUILT\n", ""
+
+            buf_ok = io.StringIO()
+            with contextlib.redirect_stdout(buf_ok):
+                rc_ok = run_bootstrap(
+                    argparse.Namespace(root=str(root), league="rookie", json_only=True),
+                    runner=_happy_runner,
+                )
+            self.assertEqual(rc_ok, 0)
+            self.assertEqual(happy_ran, ["fetch", "init", "pbp", "long"])
+            self.assertNotIn("deploy", happy_ran)
+            self.assertIn('"status": "BOOTSTRAPPED"', buf_ok.getvalue())
+            self.assertTrue((root / "preview-fusion" / "data" / "leagues.json").is_file())
+
+            # 4. PBP SKIP_NO_GAMES without snapshot -> SKIPPED_NO_PBP, still BOOTSTRAPPED (rc=0)
+            (root / "preview-fusion" / "data" / "rookie" / "pbp-snapshot.json").unlink()
+            (root / "preview-fusion" / "data" / "rookie" / "pbp-manifest.json").unlink()
+
+            def _skip_pbp_runner(cmd, _cwd):
+                sub = cmd[cmd.index("src.cli") + 1] if "src.cli" in cmd else "long"
+                if sub == "pbp":
+                    return 0, 'SYNC_RESULT {"status": "SKIP_NO_GAMES"}\n', ""
+                return 0, 'SYNC_RESULT {"status": "OK"}\n', ""
+
+            buf_skip = io.StringIO()
+            with contextlib.redirect_stdout(buf_skip):
+                rc_skip = run_bootstrap(
+                    argparse.Namespace(root=str(root), league="rookie", json_only=True),
+                    runner=_skip_pbp_runner,
+                )
+            self.assertEqual(rc_skip, 0)
+            self.assertIn("SKIPPED_NO_PBP", buf_skip.getvalue())
+            self.assertIn('"status": "BOOTSTRAPPED"', buf_skip.getvalue())
+
+            # 5. PBP export error -> BOOTSTRAPPED_PARTIAL (rc=0)
+            def _fail_pbp_runner(cmd, _cwd):
+                sub = cmd[cmd.index("src.cli") + 1] if "src.cli" in cmd else "long"
+                if sub == "pbp":
+                    return 5, 'SYNC_RESULT {"status": "EXPORT_ERROR", "exitCode": 5}\n', ""
+                return 0, 'SYNC_RESULT {"status": "OK"}\n', ""
+
+            buf_part = io.StringIO()
+            with contextlib.redirect_stdout(buf_part):
+                rc_part = run_bootstrap(
+                    argparse.Namespace(root=str(root), league="rookie", json_only=True),
+                    runner=_fail_pbp_runner,
+                )
+            self.assertEqual(rc_part, 0)
+            self.assertIn('"status": "BOOTSTRAPPED_PARTIAL"', buf_part.getvalue())
+
+            # 6. Credential leak inside rookie data hard-fails with CREDENTIAL_RISK (rc=2)
+            self._seed_bootstrap_workspace(root, with_pbp=False, leak=True)
+            buf_leak = io.StringIO()
+            with contextlib.redirect_stdout(buf_leak):
+                rc_leak = run_bootstrap(
+                    argparse.Namespace(
+                        root=str(root),
+                        league="rookie",
+                        skip_pbp=True,
+                        skip_long=True,
+                        json_only=True,
+                    ),
+                    runner=_happy_runner,
+                )
+            self.assertEqual(rc_leak, 2)
+            self.assertIn('"status": "CREDENTIAL_RISK"', buf_leak.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

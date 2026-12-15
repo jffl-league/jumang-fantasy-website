@@ -43,8 +43,16 @@ FILES = [
 
 DIRS = ["assets", "data"]
 
-CREDENTIAL_PATTERNS = (b"espn_s2", b"SWID=", b"cookie", b"Cookie", b"EDGEONE_API_TOKEN")
-SCAN_EXTENSIONS = (".json", ".js", ".html", ".css", ".txt", ".py", ".env")
+CREDENTIAL_PATTERNS = (
+    b"espn_s2",
+    b"ESPN_S2",
+    b"ESPN_SWID",
+    b"SWID=",
+    b"cookie",
+    b"Cookie",
+    b"EDGEONE_API_TOKEN",
+)
+SCAN_EXTENSIONS = (".json", ".js", ".mjs", ".cjs", ".html", ".css", ".txt", ".py", ".env", ".md")
 
 
 def default_out_path(root: Path, site: Path) -> Path:

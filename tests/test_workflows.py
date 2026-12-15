@@ -91,6 +91,14 @@ class TestGitHubWorkflows(unittest.TestCase):
 
         # Required pipeline & observability elements
         self.assertIn("python -m src.cli sync", text)
+        self.assertIn("python -m src.cli bootstrap", text)
+        self.assertIn("mode:", text)
+        self.assertIn("inputs.mode != 'bootstrap'", text)
+        self.assertIn("github.ref_name != 'prod' && github.ref_name != 'main'", text)
+        self.assertIn("--all-leagues", text)
+        self.assertIn("INPUT_LEAGUE: ${{ inputs.league }}", text)
+        self.assertIn("ROOKIE_ESPN_SWID: ${{ secrets.ROOKIE_ESPN_SWID }}", text)
+        self.assertIn("ROOKIE_ESPN_S2: ${{ secrets.ROOKIE_ESPN_S2 }}", text)
         self.assertIn("npm ci --omit=dev", text)
         self.assertIn("--summary-json logs/sync-summary.json", text)
         self.assertIn("--write-status", text)

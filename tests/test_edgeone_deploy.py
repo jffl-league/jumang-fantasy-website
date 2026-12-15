@@ -217,6 +217,43 @@ class TestEdgeOneDeploy(unittest.TestCase):
             self.assertTrue((root / res["out"]).is_file())
             self.assertTrue(res["crc_ok"])
 
+    def test_pack_supports_multi_league_subdirs_and_scans_credentials(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            site = _seed_site(root, week=15)
+            rookie_dir = site / "data" / "rookie"
+            rookie_dir.mkdir(parents=True)
+            (site / "data" / "leagues.json").write_text('{"leagues":[]}\n', encoding="utf-8")
+            (rookie_dir / "league.json").write_text('{"week": 15}\n', encoding="utf-8")
+            (rookie_dir / "build-info.json").write_text('{"v": 1}\n', encoding="utf-8")
+            (rookie_dir / "sync-status.json").write_text('{"status": "OK"}\n', encoding="utf-8")
+            (rookie_dir / "周报长图.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+            rel, missing, bad = pack.validate_site(site)
+            self.assertEqual(missing, [])
+            self.assertEqual(bad, [])
+            for expected in (
+                "data/leagues.json",
+                "data/rookie/league.json",
+                "data/rookie/build-info.json",
+                "data/rookie/sync-status.json",
+                "data/rookie/周报长图.png",
+            ):
+                self.assertIn(expected, rel)
+
+            stage = root / "stage"
+            pack.stage_site(site, stage, rel)
+            self.assertTrue((stage / "data" / "rookie" / "周报长图.png").is_file())
+
+            zip_res = pack.build_zip(site, root / "multi.zip", rel)
+            self.assertTrue(zip_res["crc_ok"])
+            self.assertIn("data/rookie/league.json", zip_res["names"])
+
+            # Leak inside rookie subdir must be caught
+            (rookie_dir / "league.json").write_text('{"leak": "ESPN_S2_VALUE"}\n', encoding="utf-8")
+            _, _, bad_after = pack.validate_site(site)
+            self.assertTrue(any("data/rookie/league.json:ESPN_S2" in item for item in bad_after))
+
 
 if __name__ == "__main__":
     unittest.main()

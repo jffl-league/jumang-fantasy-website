@@ -66,18 +66,31 @@ def _load_index(cfg_root: Path) -> dict[str, Any]:
     return {}
 
 
-def list_configured_leagues(root: Path | None = None) -> list[str]:
+def list_configured_leagues(root: Path | None = None, *, enabled_only: bool = False) -> list[str]:
     """返回已配置的联盟 slug 列表（优先 config/league.json 的 leagues 声明）。"""
     cfg_root = _resolve_config_root(root)
     index = _load_index(cfg_root)
     declared = index.get("leagues")
-    if isinstance(declared, list) and declared:
-        return [str(item) for item in declared if str(item).strip()]
     leagues_dir = cfg_root / "config" / "leagues"
-    if leagues_dir.is_dir():
-        return sorted(p.stem for p in leagues_dir.glob("*.json") if p.is_file())
-    default_slug = str(index.get("defaultLeague") or "elite")
-    return [default_slug]
+    if isinstance(declared, list) and declared:
+        slugs = [str(item) for item in declared if str(item).strip()]
+    elif leagues_dir.is_dir():
+        slugs = sorted(p.stem for p in leagues_dir.glob("*.json") if p.is_file())
+    else:
+        default_slug = str(index.get("defaultLeague") or "elite")
+        slugs = [default_slug]
+
+    if not enabled_only or not leagues_dir.is_dir():
+        return slugs
+
+    enabled: list[str] = []
+    for slug in slugs:
+        if not (leagues_dir / f"{slug}.json").is_file():
+            continue
+        cfg = load_league_config(cfg_root, league=slug)
+        if bool(cfg.get("syncEnabled", True)):
+            enabled.append(slug)
+    return enabled
 
 
 def load_league_config(root: Path | None = None, league: str | None = None) -> dict[str, Any]:
