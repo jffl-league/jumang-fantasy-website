@@ -69,17 +69,18 @@ class TestEdgeOneDeploy(unittest.TestCase):
                 )
                 self.assertEqual(cfg_cli["projectName"], "cli-proj")
                 self.assertEqual(cfg_cli["environment"], "preview")
-                self.assertEqual(cfg_cli["area"], "china")
+                self.assertEqual(cfg_cli["area"], "chinese-mainland")
 
     def test_mask_command_and_stage_site_exclude_build_scripts(self) -> None:
         cmd = edgeone.build_deploy_command(
             Path("/tmp/stage"),
             "proj",
             "production",
-            "china",
+            "chinese-mainland",
             "secret-tok-123",
             cli_bin="edgeone",
         )
+        self.assertIn("--json", cmd)
         masked = edgeone.mask_command(cmd, "secret-tok-123")
         self.assertNotIn("secret-tok-123", " ".join(masked))
         t_idx = masked.index("-t")
@@ -160,8 +161,15 @@ class TestEdgeOneDeploy(unittest.TestCase):
                 stage_path = Path(cmd[cmd.index("deploy") + 1])
                 self.assertTrue((stage_path / "index.html").is_file())
                 self.assertFalse((stage_path / "build-long.cjs").exists())
+                payload = json.dumps(
+                    {
+                        "status": "success",
+                        "url": "https://preview-test.edgeone.dev",
+                        "tokenLeak": secret,
+                    }
+                )
                 return subprocess.CompletedProcess(
-                    cmd, 0, stdout=f"Deployed with {secret} ok", stderr=""
+                    cmd, 0, stdout=f"Deployed with {secret} ok\n{payload}\n", stderr=""
                 )
 
             buf = io.StringIO()
@@ -172,6 +180,7 @@ class TestEdgeOneDeploy(unittest.TestCase):
             self.assertNotIn(secret, out)
             res = _last_sync_result(out)
             self.assertEqual(res["status"], "DEPLOYED")
+            self.assertEqual(res["deployUrl"], "https://preview-test.edgeone.dev")
             self.assertEqual(len(captured_cmds), 1)
 
             def _fail_runner(cmd, **_kw):
