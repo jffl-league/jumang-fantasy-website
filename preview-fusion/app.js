@@ -127,7 +127,76 @@ function renderModelNote() {
       `每次更新共${exact ? '精确枚举' : '抽样模拟'} ${model.simulations.toLocaleString()} 个全联盟赛季结局，所有球队共享这批结局。当前保留 ${model.completedGames} 场已结算赛果，推演 ${model.remainingGames} 场未结算对局。计算时间：${stamp(model.computedAt)}（北京时间）。${exact ? '精确枚举无抽样误差；' : '抽样误差的近似95%范围最大约 ±' + model.maxMonteCarlo95HalfWidth + ' 个百分点；'}不包含模型本身的预测误差。${model.partialWeek ? '本周已有比赛数据，尚未结算的 Fantasy 对局按胜负两种结局推演，并非实时胜率。' : ''}`;
   }
 }
+const DEFAULT_ROSTER_SLOTS = [
+  'QB',
+  'RB',
+  'RB',
+  'WR',
+  'WR',
+  'TE',
+  'FLEX',
+  'LB',
+  'DL',
+  'DL',
+  'DB',
+  'DB',
+  'DP',
+  'D/ST',
+  'K',
+];
+function resolveLeagueRules(data) {
+  const rules = (data && data.rules) || {};
+  const playoffs = (data && data.playoffs) || {};
+  const divs = (data && data.divisions) || [];
+  const teamCount = Array.isArray(data?.teams) ? data.teams.length : 16;
+  const playoffTeams = Number(playoffs.teamCount || rules.playoffTeams || 7);
+  const multiDivision =
+    typeof rules.divisions === 'number'
+      ? rules.divisions > 1
+      : Array.isArray(divs)
+        ? divs.length > 1
+        : true;
+  const hasSeparatePlayoffPeriods =
+    playoffs.hasSeparatePlayoffPeriods !== undefined
+      ? Boolean(playoffs.hasSeparatePlayoffPeriods)
+      : rules.hasSeparatePlayoffPeriods !== undefined
+        ? Boolean(rules.hasSeparatePlayoffPeriods)
+        : true;
+  const relRaw =
+    rules.relegation !== undefined
+      ? rules.relegation
+      : data && data.relegation !== undefined
+        ? data.relegation
+        : undefined;
+  const relegation =
+    relRaw === undefined
+      ? teamCount >= 16 && playoffTeams === 7
+        ? { enabled: true, teams: 4, relegated: 3 }
+        : null
+      : relRaw;
+  const relegationEnabled = Boolean(
+    relegation && typeof relegation === 'object' && relegation.enabled !== false
+  );
+  const relegationTeams =
+    relegationEnabled && typeof relegation.teams === 'number' ? relegation.teams : 4;
+  const rosterSlots =
+    Array.isArray(rules.rosterSlots) && rules.rosterSlots.length
+      ? rules.rosterSlots
+      : DEFAULT_ROSTER_SLOTS;
+  const seatThresholds =
+    rules.seatThresholds && typeof rules.seatThresholds === 'object' ? rules.seatThresholds : null;
+  return {
+    multiDivision,
+    hasSeparatePlayoffPeriods,
+    relegation,
+    relegationEnabled,
+    relegationTeams,
+    rosterSlots,
+    seatThresholds,
+  };
+}
 function standingsRow(t) {
+  const rules = resolveLeagueRules(league);
   const division = league.divisions?.find((d) => d.id === t.divisionId),
     delta =
       typeof t.pointsFor === 'number' && typeof t.pointsAgainst === 'number'
@@ -135,23 +204,36 @@ function standingsRow(t) {
         : null;
   const extra = JFFLFusion.advancement(t, stamp);
   const cutoff = t.rank === league.playoffs?.teamCount,
+    relegationCutoff = rules.relegationEnabled && t.rank === teams.length - rules.relegationTeams,
     seat = JFFLSeatStatus.classify(t, {
       teamCount: teams.length,
       playoffPlaces: league.playoffs?.teamCount || 7,
       regularSeasonComplete:
         league.oddsModel?.status === 'ready' && league.oddsModel.remainingGames === 0,
+      relegation: rules.relegation,
+      thresholds: rules.seatThresholds,
+      multiDivision: rules.multiDivision,
     });
-  return `<tr class="${cutoff ? 'qualification-cutoff' : ''} ${t.rank === teams.length - JFFLSeatStatus.config.relegationTeams ? 'relegation-cutoff' : ''}"><td class="seed-cell">#${t.rank ?? '—'}</td><td>${rankTeam(t)}</td><td><strong>${esc(division?.name || '分区待确认')}</strong><small>分区 ${recordText(t.divisionRecord)}</small></td><td><strong>${recordText(t)}</strong> <span>(${winRate(t)})</span><small>${streakText(t)}</small></td><td><strong>${rankNumber(t.pointsFor)}</strong> / ${rankNumber(t.pointsAgainst)}<small class="${delta === null ? '' : delta >= 0 ? 'metric-positive' : 'metric-negative'}">净胜 ${delta === null ? '—' : (delta > 0 ? '+' : '') + rankNumber(delta)}</small></td><td><strong>${recordText(t.projectedRecord)}</strong><small>${typeof t.modelExpectedSeed === 'number' ? '平均种子 #' + t.modelExpectedSeed.toFixed(1) : '模型待更新'}</small></td><td><strong class="${oddsClass(t.playoffOdds)}">${esc(oddsLabel(t.playoffOdds))}</strong>${typeof t.playoffOdds === 'number' ? `<span class="odds-track" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, t.playoffOdds * 100))}%"></span></span>` : ''}<small>分区冠 ${esc(oddsLabel(t.divisionTitleOdds))}</small></td><td class="seat-cell ${extra ? 'has-advancement' : ''}"><span class="baseline-seat"><span class="seat-label seat-${seat.tone}" title="${esc(seat.reason)}"><span aria-hidden="true">${seat.icon}</span><span>${esc(seat.label)}</span></span><small>${esc(seat.detail)}</small></span>${extra ? `<span hidden class="friend-only">${extra}</span>` : ''}</td></tr>`;
+  return `<tr class="${cutoff ? 'qualification-cutoff' : ''} ${relegationCutoff ? 'relegation-cutoff' : ''}"><td class="seed-cell">#${t.rank ?? '—'}</td><td>${rankTeam(t)}</td><td><strong>${esc(division?.name || '分区待确认')}</strong><small>分区 ${recordText(t.divisionRecord)}</small></td><td><strong>${recordText(t)}</strong> <span>(${winRate(t)})</span><small>${streakText(t)}</small></td><td><strong>${rankNumber(t.pointsFor)}</strong> / ${rankNumber(t.pointsAgainst)}<small class="${delta === null ? '' : delta >= 0 ? 'metric-positive' : 'metric-negative'}">净胜 ${delta === null ? '—' : (delta > 0 ? '+' : '') + rankNumber(delta)}</small></td><td><strong>${recordText(t.projectedRecord)}</strong><small>${typeof t.modelExpectedSeed === 'number' ? '平均种子 #' + t.modelExpectedSeed.toFixed(1) : '模型待更新'}</small></td><td><strong class="${oddsClass(t.playoffOdds)}">${esc(oddsLabel(t.playoffOdds))}</strong>${typeof t.playoffOdds === 'number' ? `<span class="odds-track" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, t.playoffOdds * 100))}%"></span></span>` : ''}<small>${rules.multiDivision ? '分区冠' : '头名'} ${esc(oddsLabel(t.divisionTitleOdds))}</small></td><td class="seat-cell ${extra ? 'has-advancement' : ''}"><span class="baseline-seat"><span class="seat-label seat-${seat.tone}" title="${esc(seat.reason)}"><span aria-hidden="true">${seat.icon}</span><span>${esc(seat.label)}</span></span><small>${esc(seat.detail)}</small></span>${extra ? `<span hidden class="friend-only">${extra}</span>` : ''}</td></tr>`;
 }
 function renderRanks() {
+  const rules = resolveLeagueRules(league);
+  const divTab = $('#tab-divisions');
+  if (divTab) divTab.hidden = !rules.multiDivision;
+  if (!rules.multiDivision && _standingsView === 'divisions') {
+    _standingsView = 'overall';
+    $('#panel-overall').hidden = false;
+    $('#panel-divisions').hidden = true;
+  }
   const q = $('#team-search').value.trim().toLowerCase(),
     match = (t) =>
       (t.name + ' ' + t.abbrev + ' ' + manager(t) + ' ' + nickname(t)).toLowerCase().includes(q);
   const rows = teams.filter(match);
   $('#standings-head').innerHTML = standingsHead();
   renderModelNote();
-  $('#standings-rule').innerHTML =
-    `🏁 <b>季后赛资格线</b>：前 ${league.playoffs?.teamCount ?? '—'} 名晋级<span class="context-muted">（常规赛 ${league.playoffs?.regularSeasonWeeks ?? '—'} 周，第 ${(league.playoffs?.regularSeasonWeeks ?? 0) + 1} 周开启季后赛）</span>`;
+  $('#standings-rule').innerHTML = rules.hasSeparatePlayoffPeriods
+    ? `🏁 <b>季后赛资格线</b>：前 ${league.playoffs?.teamCount ?? '—'} 名晋级<span class="context-muted">（常规赛 ${league.playoffs?.regularSeasonWeeks ?? '—'} 周，第 ${(league.playoffs?.regularSeasonWeeks ?? 0) + 1} 周开启季后赛）</span>`
+    : `🏁 <b>优胜资格线</b>：前 ${league.playoffs?.teamCount ?? '—'} 名<span class="context-muted">（常规赛 ${league.playoffs?.regularSeasonWeeks ?? '—'} 周，常规赛结束即决出名次）</span>`;
   $('#rankings').innerHTML = rows.map(standingsRow).join('');
   $('#empty').hidden = !!rows.length;
   const divisions = (league?.divisions || []).map((v) => ({
@@ -217,24 +299,65 @@ const injuries = {
 const stats = {
   3: '传球码数',
   4: '传球达阵',
+  18: '传球 400+ 码奖励',
+  19: '传球 2 分转换',
   20: '传球被抄截',
   24: '冲球码数',
   25: '冲球达阵',
+  26: '冲球 2 分转换',
   42: '接球码数',
   43: '接球达阵',
+  44: '接球 2 分转换',
   53: '接球次数',
+  57: '接球 200+ 码奖励',
+  63: '掉球回攻达阵',
+  64: '被擒杀',
   68: '掉球',
   72: '丢失球权',
+  77: '射门命中 (40-49 码)',
+  80: '射门命中 (0-39 码)',
   83: '射门命中',
+  85: '射门未中',
   86: '附加分命中',
+  88: '附加分未中',
+  89: 'D/ST 零封对手',
+  90: 'D/ST 失 1-6 分',
+  91: 'D/ST 失 7-13 分',
+  92: 'D/ST 失 14-17 分',
+  93: '封堵回攻达阵',
   95: '抄截',
   96: '掉球回收',
+  97: '封堵踢球',
+  98: '安全分',
   99: '擒杀',
+  101: '开球回攻达阵',
+  102: '弃踢回攻达阵',
+  103: '抄截回攻达阵',
+  104: '掉球回攻达阵',
   106: '制造掉球',
   107: '助攻擒抱',
   108: '独立擒抱',
   109: '总擒抱',
   113: '破坏传球',
+  114: '开球回攻码数',
+  115: '弃踢回攻码数',
+  122: 'D/ST 失 18-27 分',
+  123: 'D/ST 失 28-34 分',
+  124: 'D/ST 失 35-45 分',
+  125: 'D/ST 失 46+ 分',
+  128: 'D/ST 失码 <100',
+  129: 'D/ST 失码 100-199',
+  130: 'D/ST 失码 200-299',
+  131: 'D/ST 失码 300-349',
+  132: 'D/ST 失码 350-399',
+  133: 'D/ST 失码 400-449',
+  134: 'D/ST 失码 450-499',
+  135: 'D/ST 失码 500-549',
+  136: 'D/ST 失码 550+',
+  198: '射门命中 (50-59 码)',
+  201: '射门命中 (60+ 码)',
+  206: '防守 2 分回攻',
+  209: '防守 1 分安全分',
 };
 function playerPerformance(p) {
   const valid = (n) => typeof n === 'number' && Number.isFinite(n);
@@ -381,23 +504,7 @@ function slotDuel(h, a) {
       return verdictMark(valid(av) ? a : h, valid(av) ? av : hv, '暂领先');
     return '<div class="sd-verdict sd-verdict-wait">待计分</div>';
   };
-  const slots = [
-    'QB',
-    'RB',
-    'RB',
-    'WR',
-    'WR',
-    'TE',
-    'FLEX',
-    'LB',
-    'DL',
-    'DL',
-    'DB',
-    'DB',
-    'DP',
-    'D/ST',
-    'K',
-  ];
+  const slots = resolveLeagueRules(league).rosterSlots;
   const seen = {},
     rows = slots
       .map((s) => {
@@ -496,7 +603,7 @@ async function loadLeague() {
       if (
         data.schemaVersion !== 1 ||
         !Array.isArray(data.teams) ||
-        data.teams.length !== 16 ||
+        data.teams.length < 2 ||
         !Array.isArray(data.matchups) ||
         !data.matchups.length
       )

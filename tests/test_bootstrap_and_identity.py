@@ -294,7 +294,12 @@ class TestBootstrapAndAuthoritativeBuilders(unittest.TestCase):
             self.assertEqual(len(league_data["divisions"]), 1)
             self.assertFalse(league_data["playoffs"]["hasSeparatePlayoffPeriods"])
             self.assertEqual(league_data["oddsModel"]["status"], "ready")
+            self.assertIn("rules", league_data)
+            self.assertEqual(league_data["rules"]["divisions"], 1)
+            self.assertEqual(league_data["rules"]["regularSeasonWeeks"], 15)
             league_txt = (out_dir / "league.json").read_text(encoding="utf-8")
+            self.assertNotIn("ESPN_SWID", league_txt)
+            self.assertNotIn("ESPN_S2", league_txt)
             self.assertNotIn("assets/teams/", league_txt)
             self.assertNotIn("新盟·", league_txt)
 

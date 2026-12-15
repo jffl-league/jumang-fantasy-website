@@ -299,6 +299,27 @@ def build_playoffs(payload, baseline):
     return playoffs
 
 
+def extract_public_rules(cfg):
+    """提取不含任何凭据或路径的公开规则快照，供前端与跨周构建消费。"""
+    if not isinstance(cfg, dict):
+        return {}
+    out = {}
+    for key in (
+        "divisions",
+        "playoffTeams",
+        "regularSeasonWeeks",
+        "hasSeparatePlayoffPeriods",
+        "reseed",
+        "relegation",
+        "rosterSlots",
+        "seatThresholds",
+        "tiebreakers",
+    ):
+        if key in cfg:
+            out[key] = copy.deepcopy(cfg[key])
+    return out
+
+
 def apply_league_format(league, cfg):
     """按配置覆写赛制结构（单分区、常规赛周数、季后赛周期开关）；兼容保留已有赛制字段。"""
     if not isinstance(cfg, dict):

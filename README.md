@@ -231,7 +231,7 @@ npm run check:all
   - **目标与改动**：新增 `python -m src.cli init --league <slug>` 冷启动子命令，直接从 ESPN `mSettings` / `mTeam` / `mSchedule` 生成初始 `league.json` 与骨架，彻底消灭从精英盟复制“脏基线”导致的身份/阵容/比分污染；将协作者验证过的球队身份（`identity`）、纯净阵容（`roster_identity`）、真实对局比分（`matchup_identity`）及战报第 1/2/4 节重建（`report_full`）沉淀为标准构建能力，严格保留第 3 节红黑榜赛前 `SKIP` / 赛后重算时序红线；合入对局详情页“客队左、主队右”修复与前端回归单测。
   - **验收门禁**：使用新人盟已归档 raw payload 离线冷启动验证，占位名称与旧头像计数为 0；红黑榜无实战分严格 `SKIP`；新增 Python/JS 离线单测全部通过。
 
-- [ ] **M3：前端规则驱动与赛制模板适配**
+- [x] **M3：前端规则驱动与赛制模板适配**
   - **目标与改动**：解除 `preview-fusion/app.js` 第 499 行 `teams.length !== 16` 写死限制；将 `slotDuel()` 槽位顺序、`seat-status.js` 席位与保级阈值及球员中文统计项映射收口为读取 `effectiveRules`；改造 `playoffs.js`、`consolation-ladder.js`、`seat-status.js` 按赛制与规则开关自动适配单分区（隐藏分区排名 Tab）、无保级制度（隐藏保级区标签与 `#8–#16` 保级天梯）以及不同常规赛周数/季后赛人数模板。
   - **验收门禁**：精英盟界面与渲染结果无任何退化；模拟单分区/无保级/非 16 队规则配置时前端无报错且 UI 区块正确显隐。
 

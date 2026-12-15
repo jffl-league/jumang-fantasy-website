@@ -18,6 +18,7 @@ const Fusion = require('../../preview-fusion/fusion.js');
 const DualSync = require('../../preview-fusion/dual-sync.js');
 const MatchCard = require('../../preview-fusion/match-card.js');
 const ConsolationLadder = require('../../preview-fusion/consolation-ladder.js');
+const Playoffs = require('../../preview-fusion/playoffs.js');
 const Pwa = require('../../preview-fusion/pwa.js');
 require('../../preview-fusion/pbp-chart.js');
 const PbpChart = globalThis.JFFLPbpChart;
@@ -885,4 +886,81 @@ test('openMatch renders detail-score and detail-rosters with away on left and ho
     awayRosterIdx >= 0 && homeRosterIdx > awayRosterIdx,
     'detail-rosters must render away roster on the left and home roster on the right'
   );
+});
+
+test('seat-status respects relegation toggle, single-division copy, and custom thresholds', () => {
+  const noRel = SeatStatus.classify(
+    { rank: 14, qualification: { eliminated: false }, playoffOdds: 0.25 },
+    {
+      teamCount: 16,
+      playoffPlaces: 7,
+      relegation: null,
+      multiDivision: false,
+    }
+  );
+  assert.equal(noRel.label, '逆袭追赶');
+  assert.notEqual(noRel.tone, 'relegation');
+
+  const singleDivLeader = SeatStatus.classify(
+    { rank: 1, qualification: { divisionClinched: true } },
+    { multiDivision: false, relegation: { enabled: false } }
+  );
+  assert.equal(singleDivLeader.label, '锁定常规赛头名');
+
+  const customThresh = SeatStatus.classify(
+    { rank: 3, qualification: {}, playoffOdds: 0.88, divisionTitleOdds: 0.5 },
+    {
+      multiDivision: false,
+      relegation: { enabled: false },
+      thresholds: { secure: 0.85 },
+    }
+  );
+  assert.equal(customThresh.label, '席位稳固');
+  assert.equal(customThresh.detail, '争夺常规赛头名');
+});
+
+test('playoffs resolveFormat handles elite, rookie single-division, and 4/6/8 team formats', () => {
+  const eliteFmt = Playoffs.resolveFormat(
+    {
+      divisions: [{ id: 0 }, { id: 1 }, { id: 2 }, { id: 3 }],
+      playoffs: { teamCount: 7, regularSeasonWeeks: 14 },
+    },
+    Array.from({ length: 16 }, (_, i) => ({ id: i + 1 }))
+  );
+  assert.equal(eliteFmt.multiDivision, true);
+  assert.equal(eliteFmt.relegationEnabled, true);
+  assert.equal(eliteFmt.hasSeparatePlayoffPeriods, true);
+  assert.equal(eliteFmt.teamCount, 7);
+
+  const rookieFmt = Playoffs.resolveFormat(
+    {
+      divisions: [{ id: 0, name: 'League Standings' }],
+      playoffs: { teamCount: 7, regularSeasonWeeks: 15, hasSeparatePlayoffPeriods: false },
+      rules: { divisions: 1, relegation: null, hasSeparatePlayoffPeriods: false },
+    },
+    Array.from({ length: 16 }, (_, i) => ({ id: i + 1 }))
+  );
+  assert.equal(rookieFmt.multiDivision, false);
+  assert.equal(rookieFmt.relegationEnabled, false);
+  assert.equal(rookieFmt.hasSeparatePlayoffPeriods, false);
+  assert.equal(rookieFmt.regularSeasonWeeks, 15);
+
+  const sixFmt = Playoffs.resolveFormat(
+    {
+      divisions: [{ id: 0 }, { id: 1 }],
+      playoffs: { teamCount: 6, regularSeasonWeeks: 14 },
+      rules: { divisions: 2, relegation: { enabled: false } },
+    },
+    Array.from({ length: 12 }, (_, i) => ({ id: i + 1 }))
+  );
+  assert.equal(sixFmt.teamCount, 6);
+  assert.equal(sixFmt.relegationEnabled, false);
+});
+
+test('app.js lifts hardcoded 16-team check and wires slotDuel/standings to resolveLeagueRules', () => {
+  const appSource = fs.readFileSync(path.join(SITE_DIR, 'app.js'), 'utf8');
+  assert.doesNotMatch(appSource, /data\.teams\.length\s*!==\s*16/);
+  assert.match(appSource, /data\.teams\.length\s*<\s*2/);
+  assert.match(appSource, /const slots = resolveLeagueRules\(league\)\.rosterSlots/);
+  assert.match(appSource, /relegation:\s*rules\.relegation/);
 });

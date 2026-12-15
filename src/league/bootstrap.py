@@ -14,6 +14,7 @@ from src.common.protocol import emit_sync, say
 from src.league.builder import (
     apply_league_format,
     build_playoffs,
+    extract_public_rules,
     rebuild_matchup,
     resolve_locked_seed_map,
     validate,
@@ -159,6 +160,7 @@ def build_initial_league(
         "matchups": matchups,
         "divisions": _build_divisions(payload, cfg),
         "playoffs": playoffs,
+        "rules": extract_public_rules(cfg),
         "oddsModel": {},
         "seasonType": 2,
         "phase": "closed" if all_final else "current",
