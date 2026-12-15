@@ -19,6 +19,7 @@ from src.league.identity import (
     rebuild_matchups_authoritative,
     rebuild_rosters_authoritative,
 )
+from src.league.manifest import write_leagues_manifest
 from src.league.reconcile import assess_matchups, load_byes, release_summary
 from src.league.report_full import rebuild_report_file
 from src.models.odds import recompute as recompute_odds
@@ -256,6 +257,7 @@ def main(argv=None) -> int:
     try:
         backup_dir = make_backup(league_file, root, backup_rel)
         atomic_write(league_file, text, validate_json=True)
+        write_leagues_manifest(root, dry_run=False)
     except Exception as e:
         say("[BUILD] 写入失败，原文件保持不变：%s" % e)
         return 3

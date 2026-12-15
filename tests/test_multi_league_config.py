@@ -339,6 +339,98 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
         source = Path(pe.__file__).read_text(encoding="utf-8")
         self.assertNotIn("len(league['teams']) == 16", source)
 
+    def test_manifest_generation_idempotent_and_sync_passes_league_to_long(self) -> None:
+        from src.league.manifest import build_leagues_manifest, write_leagues_manifest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "config"
+            (cfg_dir / "rules").mkdir(parents=True)
+            (cfg_dir / "leagues").mkdir(parents=True)
+            (cfg_dir / "rules" / "common.json").write_text('{"provider": "espn"}', encoding="utf-8")
+            (cfg_dir / "leagues" / "elite.json").write_text(
+                '{"slug": "elite", "name": "Elite", "shortName": "精英", "defaultLeagueId": 1}',
+                encoding="utf-8",
+            )
+            (cfg_dir / "leagues" / "rookie.json").write_text(
+                '{"slug": "rookie", "name": "Rookie", "shortName": "新人", "defaultLeagueId": 2}',
+                encoding="utf-8",
+            )
+            (cfg_dir / "league.json").write_text(
+                '{"defaultLeague": "elite", "leagues": ["elite", "rookie"]}', encoding="utf-8"
+            )
+            for slug, rel_dir in (
+                ("elite", "preview-fusion/data"),
+                ("rookie", "preview-fusion/data/rookie"),
+            ):
+                d = root / rel_dir
+                d.mkdir(parents=True)
+                (d / "league.json").write_text(
+                    json.dumps(
+                        {"leagueId": 1 if slug == "elite" else 2, "season": 2026, "week": 14}
+                    ),
+                    encoding="utf-8",
+                )
+
+            m = build_leagues_manifest(root)
+            self.assertEqual([item["slug"] for item in m["leagues"]], ["elite", "rookie"])
+            self.assertEqual(m["leagues"][1]["dataDir"], "data/rookie")
+            self.assertEqual(m["leagues"][1]["longReport"], "data/rookie/周报长图.png")
+            manifest_str = json.dumps(m)
+            self.assertNotIn("ESPN_SWID", manifest_str)
+            self.assertNotIn("ESPN_S2", manifest_str)
+
+            res1 = write_leagues_manifest(root)
+            res2 = write_leagues_manifest(root)
+            self.assertEqual(res1["status"], "BUILT")
+            self.assertEqual(res2["status"], "NO_CHANGE")
+
+            # Verify sync passes --league=rookie to build-long.cjs
+            raw_dir = root / "espn_raw" / "rookie"
+            raw_dir.mkdir(parents=True)
+            (raw_dir / "espn_2026w14_abc.json").write_text("{}", encoding="utf-8")
+            seen_cmds: list[list[str]] = []
+
+            def _runner(cmd, _cwd):
+                seen_cmds.append(cmd)
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "fetch":
+                        return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "E"}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                return 0, "NO_CHANGE\n", ""
+
+            args = argparse.Namespace(
+                root=str(root),
+                league="rookie",
+                season=2026,
+                week=14,
+                league_id=None,
+                checkpoint=None,
+                force=False,
+                allow_delayed=False,
+                dry_run=False,
+                skip_fetch=False,
+                skip_pbp=True,
+                skip_long=False,
+                pack=False,
+                deploy=False,
+                deploy_always=False,
+                project=None,
+                env=None,
+                area=None,
+                summary_json=None,
+                write_status=False,
+                json_only=True,
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(args, runner=_runner)
+            self.assertEqual(rc, 0)
+            long_cmds = [c for c in seen_cmds if any("build-long.cjs" in part for part in c)]
+            self.assertEqual(len(long_cmds), 1)
+            self.assertIn("--league=rookie", long_cmds[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,6 +19,7 @@ const DualSync = require('../../preview-fusion/dual-sync.js');
 const MatchCard = require('../../preview-fusion/match-card.js');
 const ConsolationLadder = require('../../preview-fusion/consolation-ladder.js');
 const Playoffs = require('../../preview-fusion/playoffs.js');
+const LeagueRegistry = require('../../preview-fusion/league-registry.js');
 const Pwa = require('../../preview-fusion/pwa.js');
 require('../../preview-fusion/pbp-chart.js');
 const PbpChart = globalThis.JFFLPbpChart;
@@ -963,4 +964,72 @@ test('app.js lifts hardcoded 16-team check and wires slotDuel/standings to resol
   assert.match(appSource, /data\.teams\.length\s*<\s*2/);
   assert.match(appSource, /const slots = resolveLeagueRules\(league\)\.rosterSlots/);
   assert.match(appSource, /relegation:\s*rules\.relegation/);
+});
+
+test('league-registry parses query params, resolves active entry, and isolates per-league paths', () => {
+  assert.equal(LeagueRegistry.parseRequestedSlug('?league=rookie&skin=classic'), 'rookie');
+  assert.equal(LeagueRegistry.parseRequestedSlug('?slot=ROOKIE'), 'rookie');
+  assert.equal(LeagueRegistry.parseRequestedSlug('?league=bad/../path'), '');
+
+  const manifest = {
+    defaultLeague: 'elite',
+    leagues: [
+      {
+        slug: 'elite',
+        name: 'Elite',
+        dataDir: 'data',
+        longReport: '周报长图.png',
+        buildInfo: 'build-info.json',
+      },
+      {
+        slug: 'rookie',
+        name: 'Rookie',
+        dataDir: 'data/rookie',
+        longReport: 'data/rookie/周报长图.png',
+        buildInfo: 'data/rookie/build-info.json',
+        syncStatus: 'data/rookie/sync-status.json',
+      },
+    ],
+  };
+
+  const rookie = LeagueRegistry.resolveActiveEntry(manifest, 'rookie', 'elite');
+  assert.equal(rookie.slug, 'rookie');
+  assert.equal(LeagueRegistry.dataUrl(rookie, 'league.json'), 'data/rookie/league.json');
+  assert.equal(LeagueRegistry.longReportUrl(rookie), 'data/rookie/周报长图.png');
+  assert.equal(LeagueRegistry.buildInfoUrl(rookie), 'data/rookie/build-info.json');
+  assert.equal(LeagueRegistry.syncStatusUrl(rookie), 'data/rookie/sync-status.json');
+  assert.deepEqual(LeagueRegistry.byeWeeksUrls(rookie), [
+    'data/rookie/bye-weeks.json',
+    'data/bye-weeks.json',
+  ]);
+
+  const elite = LeagueRegistry.resolveActiveEntry(manifest, '', '');
+  assert.equal(elite.slug, 'elite');
+  assert.deepEqual(LeagueRegistry.byeWeeksUrls(elite), ['data/bye-weeks.json']);
+});
+
+test('frontend modules route fetches via JFFLLeagueRegistry and longreport uses pipe mode', () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8');
+  const pbpSrc = fs.readFileSync(path.join(SITE_DIR, 'pbp-chart.js'), 'utf8');
+  const weeklySrc = fs.readFileSync(path.join(SITE_DIR, 'weekly-report.js'), 'utf8');
+  const fusionSrc = fs.readFileSync(path.join(SITE_DIR, 'fusion.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(SITE_DIR, 'app.js'), 'utf8');
+  const buildLongSrc = fs.readFileSync(path.join(SITE_DIR, 'build-long.cjs'), 'utf8');
+  const longReportSrc = fs.readFileSync(path.join(SITE_DIR, 'longreport.cjs'), 'utf8');
+
+  assert.match(html, /id="league-switch"/);
+  assert.match(html, /src="league-registry\.js/);
+  assert.match(html, /id="espn-league-link"/);
+
+  assert.match(pbpSrc, /JFFLLeagueRegistry/);
+  assert.match(pbpSrc, /\$\{dataDir\}\/pbp-manifest\.json/);
+  assert.match(weeklySrc, /JFFLLeagueRegistry/);
+  assert.match(fusionSrc, /JFFLLeagueRegistry/);
+  assert.match(appSrc, /renderLeagueSwitch/);
+  assert.match(appSrc, /switchLeague/);
+
+  assert.match(buildLongSrc, /arg\('league'\)/);
+  assert.match(buildLongSrc, /\?league=/);
+  assert.match(longReportSrc, /pipe:\s*true/);
+  assert.match(longReportSrc, /os\.tmpdir\(\)/);
 });

@@ -248,6 +248,8 @@ def run_sync(
             str(root / "preview-fusion" / "build-long.cjs"),
             f"--root={root}",
         ]
+        if league_slug:
+            long_cmd.append(f"--league={league_slug}")
         if args.dry_run:
             long_cmd.append("--dry-run")
         elif args.force:

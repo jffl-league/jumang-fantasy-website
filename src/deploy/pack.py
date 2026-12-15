@@ -24,6 +24,7 @@ FILES = [
     "favicon.ico",
     "fusion.js",
     "index.html",
+    "league-registry.js",
     "manifest.json",
     "match-card.js",
     "pbp-chart.js",

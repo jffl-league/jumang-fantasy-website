@@ -21,6 +21,7 @@ from src.league.builder import (
 )
 from src.league.friend_report import sync_friend_report
 from src.league.identity import extract_team_identities
+from src.league.manifest import write_leagues_manifest
 from src.league.report_full import rebuild_report_file
 from src.league.roster import build_roster, round2
 from src.models.odds import recompute as recompute_odds
@@ -247,6 +248,8 @@ def init_league_from_payload(
             validate_json=True,
         )
 
+    manifest_res = write_leagues_manifest(root, dry_run=False)
+
     return {
         "status": "INITIALIZED",
         "exitCode": 0,
@@ -258,6 +261,7 @@ def init_league_from_payload(
         "matchups": len(league["matchups"]),
         "reportRebuild": report_rebuild,
         "reportSync": report_sync,
+        "manifest": manifest_res,
     }
 
 

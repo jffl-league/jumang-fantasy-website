@@ -235,7 +235,7 @@ npm run check:all
   - **目标与改动**：解除 `preview-fusion/app.js` 第 499 行 `teams.length !== 16` 写死限制；将 `slotDuel()` 槽位顺序、`seat-status.js` 席位与保级阈值及球员中文统计项映射收口为读取 `effectiveRules`；改造 `playoffs.js`、`consolation-ladder.js`、`seat-status.js` 按赛制与规则开关自动适配单分区（隐藏分区排名 Tab）、无保级制度（隐藏保级区标签与 `#8–#16` 保级天梯）以及不同常规赛周数/季后赛人数模板。
   - **验收门禁**：精英盟界面与渲染结果无任何退化；模拟单分区/无保级/非 16 队规则配置时前端无报错且 UI 区块正确显隐。
 
-- [ ] **M4：单站多盟切换器与按盟周报长图**
+- [x] **M4：单站多盟切换器与按盟周报长图**
   - **目标与改动**：在单一 `preview-fusion/` 主干（不再复制多份前端目录）引入 `data/leagues.json` 清单与顶部联盟切换器（支持 `?league=<slug>` URL 直达与浏览器按盟独立缓存）；统一 `app.js`、`pbp-chart.js`、`weekly-report.js`、`fusion.js`、`dual-sync.js` 路径解析，切换盟时联动切换对局、积分榜、PBP 胜率曲线、红黑榜、页头品牌/ESPN 链接、同步健康状态与周报长图下载；改造 `preview-fusion/build-long.cjs` 与 `longreport.cjs` 支持 `--league=<slug>` 增量生成与沙箱安全渲染（`pipe: true` + `/tmp/` profile）。
   - **验收门禁**：双盟来回切换时 PBP 与长图不串数据，非数据区 DOM 与双皮肤保持一致；`build-long.cjs --dry-run` 与新增前端切换测试通过。
 

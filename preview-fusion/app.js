@@ -558,42 +558,84 @@ function openTeam(id) {
 }
 let leagueDataSource = 'static',
   byeTeams = new Set();
-async function loadByeWeeks() {
-  try {
-    const response = await fetch('data/bye-weeks.json', { cache: 'no-store' });
-    if (!response.ok) return;
-    const data = await response.json();
-    const list = data?.weeks?.[String(league?.week)];
-    byeTeams = new Set(Array.isArray(list) ? list : []);
-  } catch {}
+const leagueCache = {};
+
+async function loadByeWeeks(entry) {
+  byeTeams = new Set();
+  const urls = JFFLLeagueRegistry?.byeWeeksUrls
+    ? JFFLLeagueRegistry.byeWeeksUrls(entry)
+    : ['data/bye-weeks.json'];
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) continue;
+      const data = await response.json();
+      const list = data?.weeks?.[String(league?.week)];
+      byeTeams = new Set(Array.isArray(list) ? list : []);
+      return;
+    } catch {}
+  }
 }
-async function loadSyncStatus() {
+async function loadSyncStatus(entry) {
   const host = $('#sync-health');
   if (!host) return;
+  const statusUrl = JFFLLeagueRegistry?.syncStatusUrl
+    ? JFFLLeagueRegistry.syncStatusUrl(entry)
+    : 'data/sync-status.json';
   try {
-    const response = await fetch('data/sync-status.json', { cache: 'no-store' });
-    if (!response.ok) return;
+    const response = await fetch(statusUrl, { cache: 'no-store' });
+    if (!response.ok) {
+      host.hidden = true;
+      host.innerHTML = '';
+      return;
+    }
     const data = await response.json();
     const html = JFFLDualSync?.renderHealth?.(data, stamp);
-    if (!html) return;
+    if (!html) {
+      host.hidden = true;
+      host.innerHTML = '';
+      return;
+    }
     host.innerHTML = html;
     host.hidden = false;
-  } catch {}
+  } catch {
+    host.hidden = true;
+    host.innerHTML = '';
+  }
 }
-async function loadLeague() {
+async function loadLeague(entry) {
+  const active = entry || JFFLLeagueRegistry?.getActive?.();
+  const slug = active?.slug || 'elite';
+  if (leagueCache[slug]) {
+    void JFFLPbpChart.loadSnapshot({ dataDir: active?.dataDir }).then(() => {
+      if (!league || JFFLLeagueRegistry?.getActive?.()?.slug !== slug) return;
+      JFFLFusion.report(JFFLPbpChart.displayData(league), { stamp, openMatch });
+      const current = $('#detail-content').dataset.openMatchId;
+      if ($('#detail').open && current && matches.some((m) => m.id === Number(current)))
+        openMatch(Number(current));
+    });
+    return leagueCache[slug];
+  }
   // Optional PBP fetch starts alongside the existing league fallback chain.
   // It never delays the ESPN snapshot or other page rendering.
-  void JFFLPbpChart.loadSnapshot().then(() => {
-    if (!league) return;
+  void JFFLPbpChart.loadSnapshot({ dataDir: active?.dataDir }).then(() => {
+    if (!league || (JFFLLeagueRegistry?.getActive?.()?.slug || 'elite') !== slug) return;
     JFFLFusion.report(JFFLPbpChart.displayData(league), { stamp, openMatch });
     const current = $('#detail-content').dataset.openMatchId;
     if ($('#detail').open && current && matches.some((m) => m.id === Number(current)))
       openMatch(Number(current));
   });
-  for (const [url, source] of [
-    ['/api/league', 'kv'],
-    ['data/league.json', 'static'],
-  ]) {
+  const staticUrl = JFFLLeagueRegistry?.dataUrl
+    ? JFFLLeagueRegistry.dataUrl(active, 'league.json')
+    : 'data/league.json';
+  const candidates =
+    !active || active.dataDir === 'data'
+      ? [
+          ['/api/league', 'kv'],
+          [staticUrl, 'static'],
+        ]
+      : [[staticUrl, 'static']];
+  for (const [url, source] of candidates) {
     const controller = new AbortController(),
       timer = setTimeout(() => controller.abort(), 6000);
     try {
@@ -611,7 +653,9 @@ async function loadLeague() {
       leagueDataSource = ['static', 'kv', 'kv+pbp'].includes(response.headers.get('X-Data-Source'))
         ? response.headers.get('X-Data-Source')
         : source;
-      return await JFFLFusion.loadSeed(data);
+      const seeded = await JFFLFusion.loadSeed(data);
+      leagueCache[slug] = seeded;
+      return seeded;
     } catch {
     } finally {
       clearTimeout(timer);
@@ -624,50 +668,118 @@ function scheduleNote() {
   const source = leagueDataSource === 'static' ? '静态备份' : '边缘数据';
   return `${phase} · ${source} · 六个固定检查点；数据以最近同步时间为准，边缘传播约 1 分钟（另有最多 30 秒接口缓存）。重新打开或刷新页面可查看更新。概率模型保留原始时间；走势记录各检查点的真实胜率。`;
 }
+function applyLeagueBrand(entry, leagueData) {
+  const leagueName = leagueData?.leagueName || entry?.name || '巨蟒橄榄球范特西联盟';
+  const brandTitle = entry?.brand?.title || leagueName;
+  const brandCode = entry?.brand?.code || 'JFFL';
+  const established = entry?.brand?.established || 2026;
+  const headerTitle = $('header .brand-title');
+  if (headerTitle) {
+    headerTitle.innerHTML = `${esc(brandTitle)}<small>${esc(brandCode)} · EST. ${esc(established)}</small>`;
+  }
+  const espnLink = $('#espn-league-link');
+  const lid = leagueData?.leagueId || entry?.leagueId;
+  if (espnLink && lid) {
+    espnLink.setAttribute('href', `https://fantasy.espn.com/football/league?leagueId=${lid}`);
+  }
+  $('#data-banner').innerHTML =
+    `<span class="pill">ESPN 数据</span><span>${esc(leagueName)} · ${leagueData.season} 赛季 · 真实数据快照，非实时比分</span>`;
+}
+function renderLeagueSwitch(manifest, activeSlug) {
+  const host = $('#league-switch');
+  if (!host) return;
+  const list = Array.isArray(manifest?.leagues) ? manifest.leagues : [];
+  if (list.length <= 1) {
+    host.hidden = true;
+    host.innerHTML = '';
+    return;
+  }
+  host.hidden = false;
+  const activeEntry = list.find((item) => item.slug === activeSlug) || list[0];
+  host.innerHTML =
+    '<span class="ls-label">切换联盟</span>' +
+    list
+      .map((item) => {
+        const isActive = item.slug === activeSlug;
+        return `<button type="button" class="ls-tab${isActive ? ' active' : ''}" role="tab" aria-selected="${isActive}" data-league-switch="${esc(item.slug)}">${esc(item.shortName || item.name)}</button>`;
+      })
+      .join('') +
+    `<span class="ls-note">当前：${esc(activeEntry.name || activeEntry.slug)}</span>`;
+  host.querySelectorAll('[data-league-switch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetSlug = /** @type {HTMLElement} */ (btn).dataset.leagueSwitch;
+      if (targetSlug && targetSlug !== activeSlug) void switchLeague(targetSlug);
+    });
+  });
+}
+async function renderLeagueData(entry, data) {
+  league = data;
+  teams = (league.teams || [])
+    .slice()
+    .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || (a.id || 0) - (b.id || 0));
+  league.teams = teams;
+  matches = league.matchups;
+  filter = 'all';
+  await loadByeWeeks(entry);
+  applyLeagueBrand(entry, league);
+  $('#week-title').innerHTML =
+    `WEEK ${league.week} <span>${matches.every((m) => m.playoffTierType === 'NONE') ? '常规赛' : '季后赛'}</span>`;
+  $('#week-stats').innerHTML =
+    `<div><strong>${matches.length}</strong><span>组对阵</span></div><div><strong>${teams.length}</strong><span>支球队</span></div><div><strong>${matches.filter((m) => m.status === 'final').length}</strong><span>组已结束</span></div>`;
+  $('#sync-note').innerHTML =
+    `<span>最近同步：${stamp(league.syncedAt)}${league.lastSync?.checkpoint ? ' · 检查点 ' + esc(league.lastSync.checkpoint) : ''}</span><span>${esc(scheduleNote())}</span><small>页面时间：北京时间 UTC+8</small>`;
+  $('#ranking-note').textContent =
+    `按 ESPN 当前排位；累计战绩和总得分直接取自 ESPN。排名来源更新时间：${stamp(league.standingsUpdatedAt)}（北京时间）。点击球队查看经理昵称和完整阵容。`;
+  $('.filters').innerHTML = [
+    ['all', '全部'],
+    ['final', '已结束'],
+  ]
+    .map(
+      ([s, n]) =>
+        `<button data-filter="${s}" class="${s === 'all' ? 'selected' : ''}" aria-pressed="${s === 'all'}">${n} ${s === 'all' ? matches.length : matches.filter((m) => m.status === s).length}</button>`
+    )
+    .join('');
+  document.querySelectorAll('[data-filter]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        filter = b.dataset.filter;
+        document.querySelectorAll('[data-filter]').forEach((x) => {
+          x.classList.toggle('selected', x === b);
+          x.setAttribute('aria-pressed', String(x === b));
+        });
+        renderMatches();
+      })
+  );
+  renderMatches();
+  renderRanks();
+  renderPlayoffs();
+  JFFLFusion.report(JFFLPbpChart.displayData(league), { stamp, openMatch });
+  void loadSyncStatus(entry);
+}
+async function switchLeague(slug) {
+  if (!JFFLLeagueRegistry) return;
+  if ($('#detail')?.open) $('#detail').close();
+  const nextEntry = JFFLLeagueRegistry.setActive(slug);
+  JFFLLeagueRegistry.updateUrl(nextEntry.slug);
+  renderLeagueSwitch(JFFLLeagueRegistry.getManifest(), nextEntry.slug);
+  try {
+    const data = await loadLeague(nextEntry);
+    await renderLeagueData(nextEntry, data);
+  } catch {
+    $('#data-banner').textContent = `${nextEntry.name || nextEntry.slug} 数据暂时无法加载。`;
+    $('#matches').innerHTML = '<p class="empty-state">数据加载失败。</p>';
+  }
+}
 async function init() {
   try {
-    league = await loadLeague();
-    teams = (league.teams || [])
-      .slice()
-      .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || (a.id || 0) - (b.id || 0));
-    league.teams = teams;
-    matches = league.matchups;
-    await loadByeWeeks();
-    $('#data-banner').innerHTML =
-      `<span class="pill">ESPN 数据</span><span>巨蟒橄榄球范特西联盟 · ${league.season} 赛季 · 真实数据快照，非实时比分</span>`;
-    $('#week-title').innerHTML =
-      `WEEK ${league.week} <span>${matches.every((m) => m.playoffTierType === 'NONE') ? '常规赛' : '季后赛'}</span>`;
-    $('#week-stats').innerHTML =
-      `<div><strong>${matches.length}</strong><span>组对阵</span></div><div><strong>${teams.length}</strong><span>支球队</span></div><div><strong>${matches.filter((m) => m.status === 'final').length}</strong><span>组已结束</span></div>`;
-    $('#sync-note').innerHTML =
-      `<span>最近同步：${stamp(league.syncedAt)}${league.lastSync?.checkpoint ? ' · 检查点 ' + esc(league.lastSync.checkpoint) : ''}</span><span>${esc(scheduleNote())}</span><small>页面时间：北京时间 UTC+8</small>`;
-    $('#ranking-note').textContent =
-      `按 ESPN 当前排位；累计战绩和总得分直接取自 ESPN。排名来源更新时间：${stamp(league.standingsUpdatedAt)}（北京时间）。点击球队查看经理昵称和完整阵容。`;
-    $('.filters').innerHTML = [
-      ['all', '全部'],
-      ['final', '已结束'],
-    ]
-      .map(
-        ([s, n]) =>
-          `<button data-filter="${s}" class="${s === 'all' ? 'selected' : ''}" aria-pressed="${s === 'all'}">${n} ${s === 'all' ? matches.length : matches.filter((m) => m.status === s).length}</button>`
-      )
-      .join('');
-    document.querySelectorAll('[data-filter]').forEach(
-      (b) =>
-        (b.onclick = () => {
-          filter = b.dataset.filter;
-          document.querySelectorAll('[data-filter]').forEach((x) => {
-            x.classList.toggle('selected', x === b);
-            x.setAttribute('aria-pressed', String(x === b));
-          });
-          renderMatches();
-        })
-    );
-    renderMatches();
-    renderRanks();
-    renderPlayoffs();
-    JFFLFusion.report(JFFLPbpChart.displayData(league), { stamp, openMatch });
-    void loadSyncStatus();
+    const state = JFFLLeagueRegistry?.loadManifest
+      ? await JFFLLeagueRegistry.loadManifest()
+      : { manifest: null, active: null };
+    if (state.manifest && state.active) {
+      renderLeagueSwitch(state.manifest, state.active.slug);
+    }
+    const data = await loadLeague(state.active);
+    await renderLeagueData(state.active, data);
   } catch {
     $('#data-banner').textContent = '联盟数据暂时无法加载，请刷新页面重试。';
     $('#matches').innerHTML = '<p class="empty-state">数据加载失败。</p>';
