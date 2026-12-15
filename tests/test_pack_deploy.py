@@ -16,6 +16,8 @@ def _seed_minimal_site(root: Path, week: int = 14) -> Path:
     for rel in pd_mod.FILES:
         if rel == "周报长图.png":
             (site / rel).write_bytes(b"\x89PNG\r\n\x1a\n")
+        elif rel == "favicon.ico":
+            (site / rel).write_bytes(b"\x00\x00\x01\x00\x01\x00")
         else:
             (site / rel).write_text("/* ok */\n", encoding="utf-8")
     (site / "assets" / "logo.txt").write_text("logo", encoding="utf-8")
@@ -50,6 +52,10 @@ class TestPackDeploy(unittest.TestCase):
             with zipfile.ZipFile(out_zip) as zf:
                 self.assertIsNone(zf.testzip())
                 self.assertIn("index.html", zf.namelist())
+                self.assertIn("favicon.ico", zf.namelist())
+                self.assertIn("manifest.json", zf.namelist())
+                self.assertIn("pwa.js", zf.namelist())
+                self.assertIn("sw.js", zf.namelist())
                 self.assertIn("data/league.json", zf.namelist())
 
     def test_pack_deploy_fails_on_missing_file(self) -> None:

@@ -3,7 +3,7 @@
 body.skin-friend.skin-classic{--j-bg-canvas:#181e2e;--j-bg-surface:#222e3b;--j-bg-elevated:#29394b;--j-text-primary:#f1f5f9;--j-text-secondary:#94a3b8;--j-accent-primary:#62bde6;--j-accent-emerald:#10b981;--j-accent-danger:#f43f5e;background:var(--j-bg-canvas);color:var(--j-text-primary);font-family:"Inter","PingFang SC","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 body.skin-friend.skin-classic header{background:#181e2ef5;border-color:#364252}
 body.skin-friend.skin-classic nav a.active,body.skin-friend.skin-classic nav a:hover,body.skin-friend.skin-classic .eyebrow,body.skin-friend.skin-classic .header-book{color:#8ed2ef;border-color:#62bde6}
-body.skin-friend.skin-classic .fusion-version{display:flex!important;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #364252;color:#94a3b8;font-size:12px;padding:10px 0}
+body.skin-friend.skin-classic .fusion-version{display:flex!important;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;border-bottom:1px solid #364252;color:#94a3b8;font-size:12px;padding:10px 0}
 body.skin-friend.skin-classic .fusion-version .skin-toggle{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 12px;border:1px solid #62bde6;border-radius:999px;background:#62bde614;color:#8ed2ef;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
 body.skin-friend.skin-classic .fusion-version .skin-toggle:hover{background:#62bde626;border-color:#8ed2ef}
 body.skin-friend.skin-classic .fusion-version .skin-swatch{width:10px;height:10px;border-radius:50%;background:#8ed2ef;box-shadow:0 0 0 3px #62bde626}
@@ -141,3 +141,6 @@ body.skin-friend.skin-classic #consolation .consolation-join path.join-win{strok
 body.skin-friend.skin-classic #consolation .consolation-join path.join-drop{stroke:#fb718599}
 body.skin-friend.skin-classic #consolation .consolation-legend .legend-line{border-top-color:#62bde6}
 body.skin-friend.skin-classic #consolation .playoff-rule{color:#8ed2ef}
+body.skin-friend.skin-classic .fusion-version .pwa-install-btn{border-color:#10b981;background:#10b9811c;color:#6ee7b7}
+body.skin-friend.skin-classic .fusion-version .pwa-install-btn:hover{background:#10b98130;border-color:#34d399}
+body.skin-friend.skin-classic .pwa-ios-body strong{color:#8ed2ef}

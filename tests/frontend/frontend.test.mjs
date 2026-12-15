@@ -18,6 +18,7 @@ const Fusion = require('../../preview-fusion/fusion.js');
 const DualSync = require('../../preview-fusion/dual-sync.js');
 const MatchCard = require('../../preview-fusion/match-card.js');
 const ConsolationLadder = require('../../preview-fusion/consolation-ladder.js');
+const Pwa = require('../../preview-fusion/pwa.js');
 require('../../preview-fusion/pbp-chart.js');
 const PbpChart = globalThis.JFFLPbpChart;
 
@@ -734,4 +735,133 @@ test('consolation-ladder builds decoupled #8-BYE staggered bracket with exact-pa
   assert.deepEqual(flattenRanks(fullLive.rounds[2]), [8, 9, 10, 11, 12, 13, 14, 15, 16]);
   assert.equal(fullLive.rounds[2][0].top.ladderRank, 8);
   assert.equal(fullLive.rounds[2][1].top.ladderRank, 9);
+});
+
+test('pwa install state hides when installed or standalone and handles native/iOS flows', () => {
+  // Standalone detection across iOS navigator.standalone, display-mode media queries, and TWA referrer.
+  assert.equal(Pwa.isStandalone({ standalone: true }), true);
+  assert.equal(Pwa.isStandalone({ navigator: { standalone: true } }), true);
+  assert.equal(
+    Pwa.isStandalone({
+      matchMedia: (q) => ({ matches: q === '(display-mode: standalone)' }),
+    }),
+    true
+  );
+  assert.equal(
+    Pwa.isStandalone({
+      matchMedia: (q) => ({ matches: q === '(display-mode: minimal-ui)' }),
+    }),
+    true
+  );
+  assert.equal(Pwa.isStandalone({ referrer: 'android-app://com.example.jffl' }), true);
+  assert.equal(Pwa.isStandalone({ matchMedia: () => ({ matches: false }), referrer: '' }), false);
+
+  // iOS Safari detection vs third-party iOS browsers, webviews, and desktop Safari.
+  const iphoneSafariUa =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+  const iphoneChromeUa =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1';
+  const iphoneWechatUa =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.54 Safari/604.1';
+  const macSafariUa =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15';
+
+  assert.equal(Pwa.isIosSafari({ userAgent: iphoneSafariUa, platform: 'iPhone' }), true);
+  assert.equal(
+    Pwa.isIosSafari({ userAgent: macSafariUa, platform: 'MacIntel', maxTouchPoints: 5 }),
+    true
+  );
+  assert.equal(Pwa.isIosSafari({ userAgent: iphoneChromeUa, platform: 'iPhone' }), false);
+  assert.equal(Pwa.isIosSafari({ userAgent: iphoneWechatUa, platform: 'iPhone' }), false);
+  assert.equal(
+    Pwa.isIosSafari({ userAgent: macSafariUa, platform: 'MacIntel', maxTouchPoints: 0 }),
+    false
+  );
+
+  // Install button state machine: installed / standalone ALWAYS wins and hides.
+  assert.deepEqual(
+    Pwa.computeInstallState({
+      standalone: true,
+      installed: false,
+      hasDeferredPrompt: true,
+      iosSafari: true,
+    }),
+    { visible: false, mode: 'installed', label: '' }
+  );
+  assert.deepEqual(
+    Pwa.computeInstallState({
+      standalone: false,
+      installed: true,
+      hasDeferredPrompt: true,
+      iosSafari: false,
+    }),
+    { visible: false, mode: 'installed', label: '' }
+  );
+  assert.deepEqual(
+    Pwa.computeInstallState({
+      standalone: false,
+      installed: false,
+      hasDeferredPrompt: true,
+      iosSafari: false,
+    }),
+    { visible: true, mode: 'native', label: '安装应用' }
+  );
+  assert.deepEqual(
+    Pwa.computeInstallState({
+      standalone: false,
+      installed: false,
+      hasDeferredPrompt: false,
+      iosSafari: true,
+    }),
+    { visible: true, mode: 'ios', label: '添加到主屏幕' }
+  );
+  assert.deepEqual(
+    Pwa.computeInstallState({
+      standalone: false,
+      installed: false,
+      hasDeferredPrompt: false,
+      iosSafari: false,
+    }),
+    { visible: false, mode: 'unsupported', label: '' }
+  );
+});
+
+test('site icons, manifest, sw.js, and index.html PWA entry are wired and intact', () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(SITE_DIR, 'manifest.json'), 'utf8'));
+  const swSource = fs.readFileSync(path.join(SITE_DIR, 'sw.js'), 'utf8');
+
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, './');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
+  for (const icon of manifest.icons) {
+    assert.ok(fs.existsSync(path.join(SITE_DIR, icon.src)), `missing manifest icon: ${icon.src}`);
+  }
+
+  const icoHeader = fs.readFileSync(path.join(SITE_DIR, 'favicon.ico')).subarray(0, 4);
+  assert.deepEqual([...icoHeader], [0x00, 0x00, 0x01, 0x00]);
+  assert.ok(fs.existsSync(path.join(SITE_DIR, 'assets/icons/favicon-32x32.png')));
+  assert.ok(fs.existsSync(path.join(SITE_DIR, 'assets/icons/apple-touch-icon.png')));
+
+  assert.match(html, /<link rel="manifest" href="manifest\.json">/);
+  assert.match(html, /<link rel="icon" href="favicon\.ico"/);
+  assert.match(
+    html,
+    /<link rel="apple-touch-icon"[^>]+href="assets\/icons\/apple-touch-icon\.png"/
+  );
+  assert.match(html, /<script src="pwa\.js\?v=[^"]+"><\/script>/);
+  assert.match(html, /id="pwa-ios-dialog"/);
+
+  const actionsMatch = html.match(/<div class="fusion-version-actions">([\s\S]*?)<\/div>/);
+  assert.ok(actionsMatch, 'missing .fusion-version-actions container');
+  const installIdx = actionsMatch[1].indexOf('id="pwa-install"');
+  const skinIdx = actionsMatch[1].indexOf('id="skin-toggle"');
+  assert.ok(
+    installIdx >= 0 && skinIdx >= 0 && installIdx < skinIdx,
+    'pwa-install must be left of skin-toggle'
+  );
+  assert.match(actionsMatch[1], /id="pwa-install"[^>]*\bhidden\b/);
+
+  assert.match(swSource, /networkFirst/);
+  assert.match(swSource, /\.pdf/);
 });

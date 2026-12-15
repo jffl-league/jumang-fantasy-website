@@ -5,7 +5,7 @@ body.skin-friend .hero,body.skin-friend .has-advancement>.baseline-seat{display:
 body.skin-friend header{background:#080d18f5;border-color:#263146}
 body.skin-friend nav a.active,body.skin-friend nav a:hover,body.skin-friend .eyebrow,body.skin-friend .header-book{color:#fbbf24;border-color:#f59e0b}
 body.skin-friend h2,body.skin-friend .league-grid h2{color:#f1f5f9}
-body.skin-friend .fusion-version{display:flex!important;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #263146;color:#94a3b8;font-size:12px;padding:10px 0}
+body.skin-friend .fusion-version{display:flex!important;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;border-bottom:1px solid #263146;color:#94a3b8;font-size:12px;padding:10px 0}
 body.skin-friend .fusion-version .skin-toggle{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 12px;border:1px solid #f59e0b;border-radius:999px;background:#f59e0b14;color:#fbbf24;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
 body.skin-friend .fusion-version .skin-toggle:hover{background:#f59e0b26;border-color:#fbbf24}
 body.skin-friend .fusion-version .skin-swatch{width:10px;height:10px;border-radius:50%;background:#fbbf24;box-shadow:0 0 0 3px #f59e0b26}
@@ -371,3 +371,15 @@ body.skin-friend #consolation .consolation-join path.join-win{stroke:#34d399cc}
 body.skin-friend #consolation .consolation-join path.join-drop{stroke:#fb718599}
 body.skin-friend #consolation .consolation-legend .legend-line{border-top-color:#34d399}
 body.skin-friend #consolation .playoff-rule{color:#fbbf24}
+body.skin-friend .fusion-version-actions{display:inline-flex;align-items:center;gap:8px;flex-shrink:0}
+body.skin-friend .fusion-version .pwa-install-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border:1px solid #10b981;border-radius:999px;background:#10b9811c;color:#6ee7b7;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+body.skin-friend .fusion-version .pwa-install-btn:hover{background:#10b98130;border-color:#34d399}
+body.skin-friend .fusion-version .pwa-install-btn[hidden]{display:none}
+body.skin-friend .fusion-version .pwa-install-icon{font-size:12px;line-height:1}
+body.skin-friend dialog.pwa-ios-dialog{width:min(420px,92vw);max-width:420px;height:auto;max-height:85vh;padding:22px;margin:auto}
+body.skin-friend .pwa-ios-body{margin-top:14px;font-size:14px;color:#cbd5e1;line-height:1.75}
+body.skin-friend .pwa-ios-body p{margin:0 0 10px;color:#cbd5e1}
+body.skin-friend .pwa-ios-body ol{margin:0 0 12px;padding-left:20px}
+body.skin-friend .pwa-ios-body li{margin:6px 0}
+body.skin-friend .pwa-ios-body strong{color:#fbbf24}
+body.skin-friend .pwa-ios-note{font-size:12px;color:#94a3b8;margin-bottom:0}

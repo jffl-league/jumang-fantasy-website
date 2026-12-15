@@ -18,6 +18,8 @@ def _seed_site(root: Path, week: int = 14) -> Path:
     for rel in pack.FILES:
         if rel == "周报长图.png":
             (site / rel).write_bytes(b"\x89PNG\r\n\x1a\n")
+        elif rel == "favicon.ico":
+            (site / rel).write_bytes(b"\x00\x00\x01\x00\x01\x00")
         else:
             (site / rel).write_text("/* ok */\n", encoding="utf-8")
     (site / "assets" / "logo.png").write_bytes(b"png")
@@ -96,6 +98,10 @@ class TestEdgeOneDeploy(unittest.TestCase):
             copied = pack.stage_site(site, stage, rel)
             self.assertGreater(copied, 0)
             self.assertTrue((stage / "index.html").is_file())
+            self.assertTrue((stage / "favicon.ico").is_file())
+            self.assertTrue((stage / "manifest.json").is_file())
+            self.assertTrue((stage / "pwa.js").is_file())
+            self.assertTrue((stage / "sw.js").is_file())
             self.assertTrue((stage / "data" / "league.json").is_file())
             self.assertTrue((stage / "assets" / "logo.png").is_file())
             self.assertTrue((stage / "周报长图.png").is_file())
