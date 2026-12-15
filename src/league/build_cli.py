@@ -14,7 +14,13 @@ from src.espn.checkpoints import resolve_week
 from src.league.builder import apply_league_format, build_league, validate
 from src.league.diff import diff_report, substantive_changed
 from src.league.friend_report import sync_friend_report
+from src.league.identity import (
+    apply_team_identity,
+    rebuild_matchups_authoritative,
+    rebuild_rosters_authoritative,
+)
 from src.league.reconcile import assess_matchups, load_byes, release_summary
+from src.league.report_full import rebuild_report_file
 from src.models.odds import recompute as recompute_odds
 
 
@@ -127,7 +133,12 @@ def main(argv=None) -> int:
         config=ctx.config,
     )
     apply_league_format(new, ctx.config)
+    apply_team_identity(new, payload, ctx.config)
+    rebuild_rosters_authoritative(new, payload, week, ctx.config)
+    matchup_override = rebuild_matchups_authoritative(new["matchups"], payload, week, ctx.config)
+    new["matchups"] = matchup_override["matchups"]
     odds_summary = recompute_odds(new, payload, config=ctx.config)
+    rebuild_report_file(root, new, ctx.config, args.dry_run, data_dir=ctx.data_dir)
     report_summary = sync_friend_report(
         payload,
         new,

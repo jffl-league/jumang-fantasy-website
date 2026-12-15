@@ -865,3 +865,24 @@ test('site icons, manifest, sw.js, and index.html PWA entry are wired and intact
   assert.match(swSource, /networkFirst/);
   assert.match(swSource, /\.pdf/);
 });
+
+test('openMatch renders detail-score and detail-rosters with away on left and home on right', () => {
+  const appSource = fs.readFileSync(path.join(SITE_DIR, 'app.js'), 'utf8');
+  const openMatchBlock = appSource.match(/function openMatch\(id\) \{[\s\S]*?\n\}/);
+  assert.ok(openMatchBlock, 'missing openMatch(id) in app.js');
+  const body = openMatchBlock[0];
+
+  const awayScoreIdx = body.indexOf('side(m.sides.away)');
+  const homeScoreIdx = body.indexOf('side(m.sides.home)');
+  assert.ok(
+    awayScoreIdx >= 0 && homeScoreIdx > awayScoreIdx,
+    'detail-score must render away team on the left and home team on the right'
+  );
+
+  const awayRosterIdx = body.indexOf('roster(a)');
+  const homeRosterIdx = body.indexOf('roster(h)');
+  assert.ok(
+    awayRosterIdx >= 0 && homeRosterIdx > awayRosterIdx,
+    'detail-rosters must render away roster on the left and home roster on the right'
+  );
+});

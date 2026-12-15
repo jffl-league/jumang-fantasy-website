@@ -31,11 +31,11 @@ JFFL-Fantasy-Web/
 │   ├── leagues/elite.json       精英盟差异覆写与路径配置
 │   └── league.json              联盟索引与向后兼容入口
 ├── src/                         按单一职责拆分的 Python 核心模块
-│   ├── cli.py                   统一命令行入口（python -m src.cli <fetch|build|odds|pbp|check|pack|deploy|sync|logs>）
+│   ├── cli.py                   统一命令行入口（python -m src.cli <init|fetch|build|odds|pbp|check|pack|deploy|sync|logs>）
 │   ├── sync.py                  全流程串联编排（fetch → build → pbp → long → deploy）
 │   ├── common/                  共享常量、配置/.env、原子 IO、脱敏协议、诊断摘要与结构化日志
 │   ├── espn/                    ESPN 抓取、检查点窗口、凭据体检与归档
-│   ├── league/                  league.json 构建、比分对账、diff、红黑榜与放行 CLI
+│   ├── league/                  league.json 冷启动初始化与构建、身份/阵容/比分/战报重建、比分对账与放行 CLI
 │   ├── models/                  季后赛概率与种子枚举模型
 │   ├── pbp/                     nflverse parquet 缓存、基线重建、PBP 刷新与确定性导出器（pbp_export.py）
 │   └── deploy/                  腾讯云 EdgeOne Makers 一键部署、zip 打包与凭据防泄露校验
@@ -227,7 +227,7 @@ npm run check:all
   - **目标与改动**：建立 `config/rules/common.json` + `config/leagues/elite.json`；在 `src/common/config.py` 实现 `deep_merge` 与 `LeagueContext`；清除 `src/espn/cli.py`、`src/espn/credentials.py`、`src/espn/archive.py`、`src/models/odds.py` 模块导入期的 `_CFG` 全局冻结；CLI（`fetch` / `build` / `odds` / `pbp` / `check` / `sync`）全链路支持 `--league <slug>`；按盟隔离 `espn_raw/` 与 `data/<slug>/`（精英盟保留兼容路径），全盟共享 `_pbp_cache/` 与 `bye-weeks.json`；解除 `src/pbp/pbp_export.py` 第 1778 行 `16 队 / 8 场` 写死断言并改由规则驱动；顺手修复 `src/league/friend_report.py` 第 56 行 `slot >= 20` 误排除 `FLEX (23)` 的缺陷；吸收协作者已验证的 `odds.py` 分区/席位参数化与 `apply_league_format`。
   - **验收门禁**：不传 `--league` 时与当前行为 100% 一致；精英盟 8 个生产 JSON 的 SHA-256 零变化；`npm run check:all` 全项通过。
 
-- [ ] **M2：冷启动初始化与权威构建引擎**
+- [x] **M2：冷启动初始化与权威构建引擎**
   - **目标与改动**：新增 `python -m src.cli init --league <slug>` 冷启动子命令，直接从 ESPN `mSettings` / `mTeam` / `mSchedule` 生成初始 `league.json` 与骨架，彻底消灭从精英盟复制“脏基线”导致的身份/阵容/比分污染；将协作者验证过的球队身份（`identity`）、纯净阵容（`roster_identity`）、真实对局比分（`matchup_identity`）及战报第 1/2/4 节重建（`report_full`）沉淀为标准构建能力，严格保留第 3 节红黑榜赛前 `SKIP` / 赛后重算时序红线；合入对局详情页“客队左、主队右”修复与前端回归单测。
   - **验收门禁**：使用新人盟已归档 raw payload 离线冷启动验证，占位名称与旧头像计数为 0；红黑榜无实战分严格 `SKIP`；新增 Python/JS 离线单测全部通过。
 

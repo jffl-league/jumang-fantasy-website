@@ -435,7 +435,7 @@ function openMatch(id) {
     a = m.sides.away && byId(m.sides.away.teamId),
     winner = m.winner === 'HOME' ? h : m.winner === 'AWAY' ? a : null;
   show(
-    `<div class="detail-score">${side(m.sides.home)}<span>WEEK ${league.week}<br>${states[m.status]}</span>${side(m.sides.away)}</div>${m.status === 'final' ? `<p class="result-line">${winner ? esc(winner.name) + ' 获胜' : '平局'}</p>` : ''}<p class="section-note">快照：${stamp(league.syncedAt)}（北京时间）。点击球员查看得分明细；“—”表示 ESPN 尚未提供数据。</p>${slotDuel(h, a)}<div class="detail-rosters">${roster(h)}${a ? roster(a) : ''}</div>${JFFLFusion.dstHtml(m)}`,
+    `<div class="detail-score">${side(m.sides.away)}<span>WEEK ${league.week}<br>${states[m.status]}</span>${side(m.sides.home)}</div>${m.status === 'final' ? `<p class="result-line">${winner ? esc(winner.name) + ' 获胜' : '平局'}</p>` : ''}<p class="section-note">快照：${stamp(league.syncedAt)}（北京时间）。点击球员查看得分明细；“—”表示 ESPN 尚未提供数据。</p>${slotDuel(h, a)}<div class="detail-rosters">${a ? roster(a) : ''}${h ? roster(h) : ''}</div>${JFFLFusion.dstHtml(m)}`,
     'MATCHUP DETAIL · ESPN'
   );
   JFFLFusion.decorate($('#detail-content'), JFFLPbpChart.displayMatch(m, league), stamp);
