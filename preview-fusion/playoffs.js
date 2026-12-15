@@ -41,8 +41,11 @@ function renderPlayoffs() {
       ['home', 'away']
         .map((k) => {
           const t = byId(m.sides[k].teamId);
+          const showScore =
+            m.winner !== 'UNDECIDED' ||
+            (typeof m.sides[k].points === 'number' && m.sides[k].points > 0);
           return t
-            ? teamRow(t, m.winner !== 'UNDECIDED' ? fixed(m.sides[k].points) : '')
+            ? teamRow(t, showScore ? fixed(m.sides[k].points) : '')
             : empty('球队待定', '等待 ESPN 更新');
         })
         .join(''),

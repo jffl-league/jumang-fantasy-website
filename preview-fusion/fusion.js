@@ -269,16 +269,18 @@
     const team = (id) => data.teams.find((t) => t.id === id);
     const actual = data.matchups
       .flatMap((m) =>
-        ['away', 'home'].map((s) => ({
-          team: team(m.sides[s].teamId),
-          score: m.sides[s].points,
-          id: m.id,
-        }))
+        ['away', 'home']
+          .filter((s) => m.sides?.[s] && m.sides[s].teamId != null)
+          .map((s) => ({
+            team: team(m.sides[s].teamId),
+            score: m.sides[s].points,
+            id: m.id,
+          }))
       )
       .filter((x) => num(x.score))
       .sort((a, b) => b.score - a.score)[0];
     const close = data.matchups
-      .filter((m) => num(m.sides.home.projected) && num(m.sides.away.projected))
+      .filter((m) => num(m.sides?.home?.projected) && num(m.sides?.away?.projected))
       .map((m) => ({
         m,
         gap:
@@ -345,7 +347,7 @@
     const dlBase = new URL('周报长图.png', document.baseURI);
     dlBase.search = dlParams.toString();
     const dlHref = dlBase.href;
-    target.innerHTML = `<div class="report-heading"><div><span class="report-kicker">THE WEEKLY / W${data.week}</span><h2>这一周，值得关注。</h2></div><div class="report-heading-right"><p>快照摘报 · ${esc(stamp(data.syncedAt))}<br>北京时间 · ${data.phase === 'closed' ? '赛周已收官' : '赛周进行中'}</p><a id="download-weekly" class="download-weekly" href="${esc(dlHref)}" download="JFFL-W${data.week}-周报长图.png" title="点击直接下载本周完整战报长图">下载本周完整战报</a></div></div><div class="report-cards">${actual ? card('当前最高队分', val(actual.score), esc(actual.team?.name || '未知球队') + ' · 当前累计，并非最终战绩', actual.id) : ''}${close ? card('最接近的预计对局', close.gap.toFixed(2) + ' <em>分</em>', esc(team(close.m.sides.away.teamId)?.name) + ' vs ' + esc(team(close.m.sides.home.teamId)?.name), close.m.id) : ''}${players ? card('全周最高得分', val(players.p.points), esc(players.p.name) + ' · ' + esc(players.t.name), data.matchups.find((m) => [m.sides.home.teamId, m.sides.away.teamId].includes(players.t.id))?.id) : cardPending('全周最高得分', '0.00', '待定 · 本周尚无比赛数据')}</div><div class="report-body"><div class="report-events"><div class="report-subhead"><h3>比赛中的转折</h3><span>已采集关键事件 · ${events.length}</span></div>${
+    target.innerHTML = `<div class="report-heading"><div><span class="report-kicker">THE WEEKLY / W${data.week}</span><h2>这一周，值得关注。</h2></div><div class="report-heading-right"><p>快照摘报 · ${esc(stamp(data.syncedAt))}<br>北京时间 · ${data.phase === 'closed' ? '赛周已收官' : '赛周进行中'}</p><a id="download-weekly" class="download-weekly" href="${esc(dlHref)}" download="JFFL-W${data.week}-周报长图.png" title="点击直接下载本周完整战报长图">下载本周完整战报</a></div></div><div class="report-cards">${actual ? card('当前最高队分', val(actual.score), esc(actual.team?.name || '未知球队') + ' · 当前累计，并非最终战绩', actual.id) : ''}${close ? card('最接近的预计对局', close.gap.toFixed(2) + ' <em>分</em>', esc(team(close.m.sides.away.teamId)?.name) + ' vs ' + esc(team(close.m.sides.home.teamId)?.name), close.m.id) : ''}${players ? card('全周最高得分', val(players.p.points), esc(players.p.name) + ' · ' + esc(players.t.name), data.matchups.find((m) => [m.sides?.home?.teamId, m.sides?.away?.teamId].includes(players.t.id))?.id) : cardPending('全周最高得分', '0.00', '待定 · 本周尚无比赛数据')}</div><div class="report-body"><div class="report-events"><div class="report-subhead"><h3>比赛中的转折</h3><span>已采集关键事件 · ${events.length}</span></div>${
       events.length
         ? events
             .slice(0, 6)

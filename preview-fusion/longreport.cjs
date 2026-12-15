@@ -147,7 +147,7 @@ async function main() {
       for (const id of ids) {
         const m = matches.find((x) => x.id === id);
         if (!m) continue;
-        const h = byId(m.sides.home.teamId),
+        const h = m.sides.home && byId(m.sides.home.teamId),
           a = m.sides.away && byId(m.sides.away.teamId);
         const s = document.createElement('div');
         // 标题：客队图标 客队分 vs 主队分 主队图标
@@ -159,8 +159,12 @@ async function main() {
             : `<span class="lr-mlogo-ph">${(t?.abbrev || '').slice(0, 2)}</span>`;
         const title = document.createElement('h2');
         title.className = 'lr-match-title';
-        title.innerHTML = `<span class="lr-side">${logoImg(a)}<b>${esc(a?.name || '客队')}</b></span><span class="lr-score">${scoreOf('away')} <i>vs</i> ${scoreOf('home')}</span><span class="lr-side"><b>${esc(h?.name || '主队')}</b>${logoImg(h)}</span>`;
+        title.innerHTML = `<span class="lr-side">${logoImg(a)}<b>${esc(a?.name || '轮空')}</b></span><span class="lr-score">${scoreOf('away')} <i>vs</i> ${scoreOf('home')}</span><span class="lr-side"><b>${esc(h?.name || '轮空')}</b>${logoImg(h)}</span>`;
         s.appendChild(title);
+        if (!a || !h) {
+          body.appendChild(s);
+          continue;
+        }
         const disp = JFFLPbpChart.displayMatch(m, league);
         const pbpHtml = JFFLPbpChart.render(disp, stamp);
         if (pbpHtml) {

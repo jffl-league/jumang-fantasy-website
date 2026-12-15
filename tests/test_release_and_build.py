@@ -283,6 +283,112 @@ class TestReleaseAndBuild(unittest.TestCase):
         target_bad = next(m for m in built_bad["matchups"] if m["id"] == target_id)
         self.assertEqual(target_bad["winProbability"], target_built["winProbability"])
 
+    def test_w15_playoffs_cross_week_bye_and_official_matchups(self) -> None:
+        w15 = 15
+        byes = blr.load_byes(REPO_ROOT, w15)
+        team_ids = [t["id"] for t in self.baseline["teams"]]
+        # Build W15 schedule: 3 Wild Card + 1 #1-seed BYE (WINNERS_BRACKET) + 4 Consolation + 1 Consolation BYE = 9 matchups
+        pairs = [
+            (201, "WINNERS_BRACKET", team_ids[0], None),
+            (202, "WINNERS_BRACKET", team_ids[3], team_ids[4]),
+            (203, "WINNERS_BRACKET", team_ids[2], team_ids[5]),
+            (204, "WINNERS_BRACKET", team_ids[1], team_ids[6]),
+            (205, "LOSERS_CONSOLATION_LADDER", team_ids[7], team_ids[8]),
+            (206, "LOSERS_CONSOLATION_LADDER", team_ids[9], team_ids[10]),
+            (207, "LOSERS_CONSOLATION_LADDER", team_ids[11], team_ids[12]),
+            (208, "LOSERS_CONSOLATION_LADDER", team_ids[13], team_ids[14]),
+            (209, "LOSERS_CONSOLATION_LADDER", team_ids[15], None),
+        ]
+        schedule = []
+        for mid, tier, h_id, a_id in pairs:
+            entry = {
+                "id": mid,
+                "matchupPeriodId": w15,
+                "winner": "UNDECIDED",
+                "playoffTierType": tier,
+                "home": {
+                    "teamId": h_id,
+                    "pointsByScoringPeriod": {str(w15): 15.0},
+                    "totalProjectedPointsLive": 220.0,
+                    "adjustment": 0,
+                    "winProbability": 0.6,
+                },
+            }
+            if a_id is not None:
+                entry["away"] = {
+                    "teamId": a_id,
+                    "pointsByScoringPeriod": {str(w15): 15.0},
+                    "totalProjectedPointsLive": 200.0,
+                    "adjustment": 0,
+                    "winProbability": 0.4,
+                }
+            schedule.append(entry)
+
+        teams_payload = []
+        for t in self.baseline["teams"]:
+            entries = []
+            for r in t["roster"]:
+                slot = r.get("slotId")
+                if slot is None:
+                    slot = (
+                        20 if r.get("group") == "bench" else (21 if r.get("group") == "ir" else 0)
+                    )
+                entries.append(
+                    {
+                        "lineupSlotId": slot,
+                        "playerPoolEntry": {
+                            "player": {
+                                "id": r["id"],
+                                "fullName": r.get("name"),
+                                "defaultPositionId": 1,
+                                "proTeamId": 1,
+                                "stats": rc._fake_stat(
+                                    1.0
+                                    if slot not in (20, 21) and r.get("group") == "starter"
+                                    else 0.0,
+                                    w15,
+                                ),
+                            }
+                        },
+                    }
+                )
+            teams_payload.append({"id": t["id"], "roster": {"entries": entries}})
+
+        payload = {
+            "id": self.baseline["leagueId"],
+            "seasonId": self.baseline["season"],
+            "status": {"currentMatchupPeriod": w15},
+            "settings": {"name": self.baseline["leagueName"]},
+            "teams": teams_payload,
+            "schedule": schedule,
+        }
+
+        verdicts = blr.assess_matchups(payload, self.baseline, w15, byes, cross_week=True)
+        self.assertEqual(len(verdicts), 9)
+        bye_verdict = next(v for v in verdicts if v["id"] == 201)
+        self.assertEqual(bye_verdict["sides"]["away"]["state"], "bye")
+        self.assertEqual(bye_verdict["state"], "release")
+
+        verdict_by_id = {v["id"]: v for v in verdicts}
+        built = blr.build_league(payload, self.baseline, w15, "A", verdict_by_id, cross_week=True)
+        self.assertIsNone(blr.validate(built, self.baseline, w15, cross_week=True))
+        self.assertEqual(len(built["matchups"]), 9)
+        m201 = next(m for m in built["matchups"] if m["id"] == 201)
+        self.assertIsNone(m201["sides"]["away"])
+        self.assertNotIn("winProbability", m201)
+
+        official = built["playoffs"]["officialMatchups"]
+        self.assertEqual([m["id"] for m in official], [201, 202, 203, 204])
+        self.assertIsNone(official[0]["sides"]["away"])
+        self.assertEqual(official[1]["sides"]["home"]["points"], 15.0)
+
+        # Subsequent same-week sync & diff_report must handle None away side cleanly
+        payload["schedule"][1]["home"]["pointsByScoringPeriod"][str(w15)] = 25.0
+        built_b = blr.build_league(payload, copy.deepcopy(built), w15, "B", verdict_by_id)
+        self.assertIsNone(blr.validate(built_b, built, w15, cross_week=False))
+        diff_lines = blr.diff_report(built, built_b)
+        self.assertTrue(any("matchups[202].sides.home.points" in line for line in diff_lines))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -32,6 +32,23 @@ def snapshot_has_windows(snap: dict) -> bool:
     )
 
 
+def two_sided_matchup_ids(league: dict) -> list[int]:
+    """筛选主客双方均存在的对局 ID（排除季后赛轮空单侧对局，避免 PBP 导出报错）。"""
+    out: list[int] = []
+    for m in league.get("matchups") or []:
+        sides = m.get("sides") or {}
+        home = sides.get("home")
+        away = sides.get("away")
+        if (
+            isinstance(home, dict)
+            and isinstance(away, dict)
+            and home.get("teamId") is not None
+            and away.get("teamId") is not None
+        ):
+            out.append(m["id"])
+    return out
+
+
 def _build_ns(args, raw, baseline, pbp, games, players, output, mids):
     return argparse.Namespace(
         season=args.season,
@@ -198,7 +215,8 @@ def main(argv=None) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / "pbp-snapshot.json"
 
-    mids = [m["id"] for m in league.get("matchups") or []]
+    all_mids = [m["id"] for m in league.get("matchups") or []]
+    mids = two_sided_matchup_ids(league)
     args.week = week
     args.season = season
     try:
@@ -216,7 +234,11 @@ def main(argv=None) -> int:
         b = lmap.get(mid)
         if not b:
             continue
-        h, a = b["sides"]["home"].get("points"), b["sides"]["away"].get("points")
+        b_home = (b.get("sides") or {}).get("home")
+        b_away = (b.get("sides") or {}).get("away")
+        if not isinstance(b_home, dict) or not isinstance(b_away, dict):
+            continue
+        h, a = b_home.get("points"), b_away.get("points")
         if (
             h is None
             or a is None
@@ -234,7 +256,7 @@ def main(argv=None) -> int:
         return emit("INCONSISTENT", 2, week=week, detail="快照终点分与 league 不符", mismatches=bad)
 
     written_mids = [m["id"] for m in result["matchups"]]
-    skipped = [mid for mid in mids if mid not in written_mids]
+    skipped = [mid for mid in all_mids if mid not in written_mids]
     result["provenance"]["parquetSha256"] = meta["pbp"]["sha256"]
     result["provenance"]["parquetMeta"] = meta
     result["provenance"]["rawFile"] = (

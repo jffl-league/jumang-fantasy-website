@@ -306,6 +306,19 @@ class TestPbpModules(unittest.TestCase):
             )
         )
 
+        self.assertEqual(
+            refresh.two_sided_matchup_ids(
+                {
+                    "matchups": [
+                        {"id": 201, "sides": {"home": {"teamId": 1}, "away": None}},
+                        {"id": 202, "sides": {"home": {"teamId": 4}, "away": {"teamId": 5}}},
+                        {"id": 203, "sides": {"home": None, "away": {"teamId": 6}}},
+                    ]
+                }
+            ),
+            [202],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

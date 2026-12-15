@@ -201,7 +201,7 @@
     const entry = snapshot.matchups.find((m) => m.id === match.id);
     if (!entry) return view;
     if (
-      entry.homeTeamId !== match.sides.home.teamId ||
+      entry.homeTeamId !== match.sides.home?.teamId ||
       entry.awayTeamId !== match.sides.away?.teamId
     ) {
       console.warn('PBP_TEAM_MISMATCH: ' + match.id);
