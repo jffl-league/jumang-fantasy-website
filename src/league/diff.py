@@ -76,14 +76,16 @@ def diff_report(old, new, limit=200):
         )
         for mid in sorted(new_matches, key=lambda x: (x is None, x)):
             nm = new_matches[mid]
-            h, a = nm["sides"]["home"], nm["sides"]["away"]
+            sides = nm.get("sides") or {}
+            h = sides.get("home") or {}
+            a = sides.get("away") or {}
             critical.append(
                 "matchups[%s] 新对局：主 %s %.2f : 客 %s %.2f（%s）"
                 % (
                     mid,
-                    h.get("teamId"),
+                    h.get("teamId") if h.get("teamId") is not None else "轮空",
                     h.get("points") or 0,
-                    a.get("teamId"),
+                    a.get("teamId") if a.get("teamId") is not None else "轮空",
                     a.get("points") or 0,
                     nm.get("status"),
                 )
@@ -98,7 +100,11 @@ def diff_report(old, new, limit=200):
                     "matchups[%s].%s: %r → %r" % (mid, field, om.get(field), nm.get(field))
                 )
         for side in ("home", "away"):
-            a, b = om["sides"][side], nm["sides"][side]
+            a, b = (om.get("sides") or {}).get(side), (nm.get("sides") or {}).get(side)
+            if not isinstance(a, dict) or not isinstance(b, dict):
+                if canon(a) != canon(b):
+                    critical.append("matchups[%s].sides.%s: %r → %r" % (mid, side, a, b))
+                continue
             for field in ("points", "adjustment"):
                 if canon(a.get(field)) != canon(b.get(field)):
                     critical.append(

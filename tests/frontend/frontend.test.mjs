@@ -16,6 +16,7 @@ const SeatStatus = require('../../preview-fusion/seat-status.js');
 const Weekly = require('../../preview-fusion/weekly-report.js');
 const Fusion = require('../../preview-fusion/fusion.js');
 const DualSync = require('../../preview-fusion/dual-sync.js');
+const MatchCard = require('../../preview-fusion/match-card.js');
 require('../../preview-fusion/pbp-chart.js');
 const PbpChart = globalThis.JFFLPbpChart;
 
@@ -431,4 +432,52 @@ test('dual-sync summarizeHealth and renderHealth format healthy, failed, and inv
   assert.match(errHtml, /sync-health-dot is-err/);
   assert.match(errHtml, /最近同步异常/);
   assert.match(errHtml, /失败阶段 fetch/);
+});
+
+test('match-card renders BYE playoff matchups and tier labels safely', () => {
+  const teamsById = new Map([
+    [1, { id: 1, name: '头号种子', abbrev: 'T1', logo: '', managers: [{ name: 'Owner' }] }],
+    [8, { id: 8, name: '保级队A', abbrev: 'T8', logo: '', managers: [{ name: 'A' }] }],
+    [9, { id: 9, name: '保级队B', abbrev: 'T9', logo: '', managers: [{ name: 'B' }] }],
+  ]);
+  const ctx = {
+    byId: (id) => teamsById.get(id),
+    avatar: (_u, n) => `<span>${n.slice(0, 1)}</span>`,
+    manager: (t) => t.managers.map((m) => m.name).join('/'),
+    nickname: () => '',
+    week: 15,
+    stamp,
+  };
+
+  const byeHtml = MatchCard.render(
+    {
+      id: 201,
+      winner: 'UNDECIDED',
+      status: 'progress',
+      playoffTierType: 'WINNERS_BRACKET',
+      sides: {
+        home: { teamId: 1, points: 0, projected: 240, projectionChange: { delta: null } },
+        away: null,
+      },
+    },
+    ctx
+  );
+  assert.match(byeHtml, /W15 · 季后赛/);
+  assert.match(byeHtml, /轮空晋级/);
+  assert.doesNotMatch(byeHtml, /等待 ESPN 胜率数据/);
+
+  const loserHtml = MatchCard.render(
+    {
+      id: 205,
+      winner: 'UNDECIDED',
+      status: 'progress',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: {
+        home: { teamId: 8, points: 10, projected: 180, projectionChange: { delta: null } },
+        away: { teamId: 9, points: 12, projected: 175, projectionChange: { delta: null } },
+      },
+    },
+    ctx
+  );
+  assert.match(loserHtml, /W15 · 保级赛/);
 });

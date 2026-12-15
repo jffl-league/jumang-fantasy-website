@@ -115,6 +115,38 @@ class TestOddsModel(unittest.TestCase):
         self.assertEqual(second_summary["status"], "NO_CHANGE")
         self.assertEqual(league["oddsModel"]["computedAt"], first_computed_at)
 
+    def test_recompute_at_playoffs_week_has_zero_remaining_games(self) -> None:
+        league, payload = _make_league_and_payload()
+        league["week"] = 15
+        payload["schedule"] = [
+            {
+                "id": 2001,
+                "matchupPeriodId": 15,
+                "winner": "UNDECIDED",
+                "playoffTierType": "WINNERS_BRACKET",
+                "away": {"teamId": 6},
+                "home": {"teamId": 2},
+            },
+            {
+                "id": 2002,
+                "matchupPeriodId": 15,
+                "winner": "UNDECIDED",
+                "playoffTierType": "LOSERS_CONSOLATION_LADDER",
+                "away": {"teamId": 15},
+                "home": {"teamId": 16},
+            },
+        ]
+        summary = om.recompute(league, payload)
+        self.assertEqual(summary["status"], "BUILT")
+        self.assertEqual(summary["remainingGames"], 0)
+        self.assertEqual(summary["outcomes"], 1)
+        clinched = {t["id"] for t in league["teams"] if t["qualification"]["playoffClinched"]}
+        eliminated = {t["id"] for t in league["teams"] if t["qualification"]["eliminated"]}
+        # 4 division leaders (1,5,9,13) + top 3 wildcards (2,6,10) clinch; remaining 9 eliminated
+        self.assertEqual(clinched, {1, 5, 9, 13, 2, 6, 10})
+        self.assertEqual(len(eliminated), 9)
+        self.assertEqual(clinched & eliminated, set())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -44,11 +44,22 @@ const JFFLMatchCard = (() => {
       ? p
       : null;
   }
+  function tierLabel(tier) {
+    return (
+      {
+        NONE: '常规赛',
+        WINNERS_BRACKET: '季后赛',
+        WINNERS_CONSOLATION_LADDER: '排位赛',
+        LOSERS_CONSOLATION_LADDER: '保级赛',
+      }[tier] || '季后赛'
+    );
+  }
   function render(match, { byId, avatar, manager, nickname, week, stamp }) {
-    const h = byId(match.sides.home?.teamId),
-      a = byId(match.sides.away?.teamId),
-      p = probability(match),
-      f = forecast(match),
+    const h = match.sides.home && byId(match.sides.home.teamId),
+      a = match.sides.away && byId(match.sides.away.teamId),
+      isBye = !h || !a,
+      p = isBye ? null : probability(match),
+      f = isBye ? null : forecast(match),
       final = match.status === 'final';
     const row = (name, t) => {
       if (!t) return '<div class="matrix-bye">轮空</div>';
@@ -58,19 +69,21 @@ const JFFLMatchCard = (() => {
       return `<div class="matrix-team">${avatar(t.logo, t.name)}<div class="matrix-name"><b>${esc(t.name)}</b><small><span class="matrix-side">${name === 'home' ? '主' : '客'}</span> ${esc(t.abbrev || manager(t) || nickname(t))}</small></div><div class="matrix-actual ${won ? 'winner' : ''}"><small>${final ? '最终' : '当前'}得分</small><strong>${fixed(s.points)}</strong></div><div class="matrix-projection"><span>${final ? '最近预计' : '预计终局'} <b class="projection-${delta.tone}">${fixed(s.projected)}</b></span><span class="projection-movement projection-${delta.tone}" title="${s.projectionChange?.baselineAt ? '对比 ' + esc(stamp(s.projectionChange.baselineAt)) + ' 北京时间；上次预计 ' + fixed(s.projectionChange.previous) : '同一对阵尚无上一份可比较的预计分'}">${esc(delta.label)}</span></div></div>`;
     };
     const decided = match.winner === 'HOME' ? h : match.winner === 'AWAY' ? a : null;
-    const forecastText = final
-      ? decided
-        ? `${esc(decided.name)} 获胜${finite(match.sides.home?.points) && finite(match.sides.away?.points) ? ` · 分差 ${fixed(Math.abs(match.sides.home.points - match.sides.away.points))}` : ''}`
-        : match.winner === 'TIE'
-          ? '双方战平'
-          : '赛果待确认'
-      : !f
-        ? '预计分暂不可用'
-        : f.teamId === null
-          ? '预计双方持平'
-          : `${esc(byId(f.teamId).name)} 预计领先 <strong>+${fixed(f.margin)} 分</strong>`;
-    return `<button class="match-card matrix-card" data-match="${match.id}" aria-label="查看${esc(h?.name || '球队')}的对阵详情"><div class="match-top"><span>W${week} · ${match.playoffTierType === 'NONE' ? '常规赛' : '季后赛'}</span><span class="status">${{ pending: '未计分', progress: '未结算', final: '已结束' }[match.status]}</span></div>${row('away', a)}<div class="matrix-probability"><div class="matrix-probability-label"><span>${final ? '已结算赛果' : 'ESPN 胜率'}</span>${!p && !final ? '<small>暂未提供</small>' : ''}</div>${final ? `<div class="matrix-result">${match.winner === 'TIE' ? '平局' : decided ? `${esc(decided.name)} 获胜` : '赛果待确认'}</div>` : `<div class="matrix-odds"><span class="matrix-away">客 <b>${pct(p?.away)}</b></span><span class="matrix-home">主 <b>${pct(p?.home)}</b></span></div>${p ? `<div class="matrix-odds-bar" aria-hidden="true"><span style="width:${p.away * 100}%"></span><span style="width:${p.home * 100}%"></span></div>` : '<div class="matrix-odds-unavailable">等待 ESPN 胜率数据</div>'}`}</div>${row('home', h)}<div class="matrix-forecast"><span>${final ? '最终结果' : '盘口预测 · 预计分差'}</span><div>${forecastText}</div></div></button>`;
+    const forecastText = isBye
+      ? '本周轮空，直接晋级下一轮'
+      : final
+        ? decided
+          ? `${esc(decided.name)} 获胜${finite(match.sides.home?.points) && finite(match.sides.away?.points) ? ` · 分差 ${fixed(Math.abs(match.sides.home.points - match.sides.away.points))}` : ''}`
+          : match.winner === 'TIE'
+            ? '双方战平'
+            : '赛果待确认'
+        : !f
+          ? '预计分暂不可用'
+          : f.teamId === null
+            ? '预计双方持平'
+            : `${esc(byId(f.teamId).name)} 预计领先 <strong>+${fixed(f.margin)} 分</strong>`;
+    return `<button class="match-card matrix-card" data-match="${match.id}" aria-label="查看${esc((h || a)?.name || '球队')}的对阵详情"><div class="match-top"><span>W${week} · ${tierLabel(match.playoffTierType)}</span><span class="status">${isBye ? '轮空' : { pending: '未计分', progress: '未结算', final: '已结束' }[match.status]}</span></div>${row('away', a)}<div class="matrix-probability"><div class="matrix-probability-label"><span>${isBye ? '赛程状态' : final ? '已结算赛果' : 'ESPN 胜率'}</span>${!p && !final && !isBye ? '<small>暂未提供</small>' : ''}</div>${isBye ? '<div class="matrix-result">轮空晋级</div>' : final ? `<div class="matrix-result">${match.winner === 'TIE' ? '平局' : decided ? `${esc(decided.name)} 获胜` : '赛果待确认'}</div>` : `<div class="matrix-odds"><span class="matrix-away">客 <b>${pct(p?.away)}</b></span><span class="matrix-home">主 <b>${pct(p?.home)}</b></span></div>${p ? `<div class="matrix-odds-bar" aria-hidden="true"><span style="width:${p.away * 100}%"></span><span style="width:${p.home * 100}%"></span></div>` : '<div class="matrix-odds-unavailable">等待 ESPN 胜率数据</div>'}`}</div>${row('home', h)}<div class="matrix-forecast"><span>${isBye ? '轮空说明' : final ? '最终结果' : '盘口预测 · 预计分差'}</span><div>${forecastText}</div></div></button>`;
   }
-  return { render, movement, forecast, probability };
+  return { render, movement, forecast, probability, tierLabel };
 })();
 if (typeof module !== 'undefined') module.exports = JFFLMatchCard;

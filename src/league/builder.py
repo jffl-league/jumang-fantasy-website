@@ -93,7 +93,10 @@ def rebuild_matchup(src, week, now):
     }
     sides = {}
     for side in ("home", "away"):
-        ss = src.get(side) or {}
+        ss = src.get(side)
+        if not isinstance(ss, dict) or ss.get("teamId") is None:
+            sides[side] = None
+            continue
         pts = (ss.get("pointsByScoringPeriod") or {}).get(str(week))
         proj = ss.get("totalProjectedPointsLive")
         if proj is None:
@@ -177,8 +180,12 @@ def build_matchups(payload, baseline, week, verdicts=None, cross_week=False):
             side: ((v.get("sides") or {}).get(side) or {}).get("state") for side in ("home", "away")
         }
         for side in ("home", "away"):
-            side_src = src.get(side) or {}
-            side_dst = match["sides"][side]
+            side_src = src.get(side)
+            side_dst = match["sides"].get(side)
+            if not isinstance(side_dst, dict) or not isinstance(side_src, dict):
+                continue
+            if side_src.get("teamId") is None:
+                continue
             state = vstates[side]
             if state is None or state == "ok":
                 points = (side_src.get("pointsByScoringPeriod") or {}).get(str(week))
@@ -202,6 +209,51 @@ def build_matchups(payload, baseline, week, verdicts=None, cross_week=False):
             sync_win_probability(match, src, now)
         out.append(match)
     return out
+
+
+def build_playoffs(payload, baseline):
+    """从 ESPN schedule 提取胜者组季后赛真实对阵与比分，供前端对阵图使用。"""
+    playoffs = copy.deepcopy(baseline.get("playoffs") or {})
+    schedule = payload.get("schedule")
+    if not isinstance(schedule, list):
+        return playoffs
+    reg_weeks = int(playoffs.get("regularSeasonWeeks") or 14)
+    official = []
+    for s in schedule:
+        if not isinstance(s, dict):
+            continue
+        period = s.get("matchupPeriodId")
+        if not isinstance(period, int) or period <= reg_weeks:
+            continue
+        if s.get("playoffTierType") != "WINNERS_BRACKET":
+            continue
+        sides = {}
+        for side in ("home", "away"):
+            ss = s.get(side)
+            if not isinstance(ss, dict) or ss.get("teamId") is None:
+                sides[side] = None
+                continue
+            pts = (ss.get("pointsByScoringPeriod") or {}).get(str(period))
+            if pts is None:
+                pts = ss.get("totalPointsLive")
+            if pts is None:
+                pts = ss.get("totalPoints")
+            sides[side] = {
+                "teamId": ss.get("teamId"),
+                "points": round2(pts) if isinstance(pts, (int, float)) else 0.0,
+            }
+        official.append(
+            {
+                "id": s.get("id"),
+                "matchupPeriod": period,
+                "winner": s.get("winner") or "UNDECIDED",
+                "playoffTierType": "WINNERS_BRACKET",
+                "sides": sides,
+            }
+        )
+    official.sort(key=lambda m: (m["matchupPeriod"], m["id"] if m["id"] is not None else 0))
+    playoffs["officialMatchups"] = official
+    return playoffs
 
 
 def build_league(payload, baseline, week, checkpoint, verdicts=None, cross_week=False):
@@ -249,6 +301,8 @@ def build_league(payload, baseline, week, checkpoint, verdicts=None, cross_week=
             out[key] = teams
         elif key == "matchups":
             out[key] = matchups
+        elif key == "playoffs":
+            out[key] = build_playoffs(payload, baseline)
         elif key == "league":
             out[key] = {"id": league_id, "name": league_name}
         else:
@@ -269,12 +323,22 @@ def validate(new, baseline, week, cross_week=False):
     if cross_week:
         if len(set(new_ids)) != len(new_ids):
             return "matchups id 有重复：%r" % new_ids
-        if len(new_ids) != len(old_ids):
+        is_playoffs = any(m.get("playoffTierType") not in (None, "NONE") for m in new["matchups"])
+        if is_playoffs:
+            if not (1 <= len(new_ids) <= len(new["teams"])):
+                return "季后赛 matchups 场次异常：%d" % len(new_ids)
+        elif len(new_ids) != len(old_ids):
             return "matchups 场次不一致：%d vs %d" % (len(new_ids), len(old_ids))
         seen = []
         for m in new["matchups"]:
+            sides = m.get("sides") or {}
             for side in ("home", "away"):
-                seen.append((m.get("sides") or {}).get(side, {}).get("teamId"))
+                side_obj = sides.get(side)
+                tid = side_obj.get("teamId") if isinstance(side_obj, dict) else None
+                if tid is not None:
+                    seen.append(tid)
+        if len(seen) < 2:
+            return "跨周后有效参赛球队过少：%r" % seen
         if len(set(seen)) != len(seen):
             return "跨周后仍有球队重复出场：%r" % seen
     elif old_ids != new_ids:

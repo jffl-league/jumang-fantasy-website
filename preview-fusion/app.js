@@ -322,8 +322,8 @@ function show(html, label) {
   fitWideDetailBlocks();
 }
 function side(s) {
-  if (!s) return '<div>轮空</div>';
-  const t = byId(s.teamId);
+  const t = s && byId(s.teamId);
+  if (!t) return '<div>轮空</div>';
   return `<div>${avatar(t.logo, t.name)}<h3>${esc(t.name)}</h3><p>${esc(manager(t))}</p><strong>${fixed(s.points)}</strong><p>预计 ${fixed(s.projected)}</p></div>`;
 }
 function slotDuel(h, a) {
@@ -431,7 +431,7 @@ function performanceClass(p) {
 }
 function openMatch(id) {
   const m = matches.find((m) => m.id === id),
-    h = byId(m.sides.home.teamId),
+    h = m.sides.home && byId(m.sides.home.teamId),
     a = m.sides.away && byId(m.sides.away.teamId),
     winner = m.winner === 'HOME' ? h : m.winner === 'AWAY' ? a : null;
   show(
@@ -498,7 +498,7 @@ async function loadLeague() {
         !Array.isArray(data.teams) ||
         data.teams.length !== 16 ||
         !Array.isArray(data.matchups) ||
-        data.matchups.length !== 8
+        !data.matchups.length
       )
         continue;
       leagueDataSource = ['static', 'kv', 'kv+pbp'].includes(response.headers.get('X-Data-Source'))

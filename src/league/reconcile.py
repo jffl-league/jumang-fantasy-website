@@ -112,22 +112,33 @@ def assess_matchups(payload, baseline, week, byes, cross_week=False):
             continue
         sides = {}
         for side in ("home", "away"):
-            side_src = src.get(side) or {}
-            tid = side_src.get("teamId")
-            sides[side] = assess_side(side_src, espn_teams.get(tid) or {}, week, byes)
-        states = {s["state"] for s in sides.values()}
-        if "inconsistent" in states:
+            side_src = src.get(side)
+            tid = side_src.get("teamId") if isinstance(side_src, dict) else None
+            if tid is None:
+                sides[side] = {
+                    "points": None,
+                    "sumStarters": 0.0,
+                    "starters": 0,
+                    "startersWithBlock": 0,
+                    "missingBlocks": [],
+                    "state": "bye",
+                    "reason": "轮空",
+                }
+            else:
+                sides[side] = assess_side(side_src, espn_teams.get(tid) or {}, week, byes)
+        active_states = {s["state"] for s in sides.values() if s["state"] != "bye"}
+        if "inconsistent" in active_states:
             state = "hold"
-        elif states == {"ok"}:
+        elif active_states and active_states == {"ok"}:
             state = "release"
-        elif "ok" in states:
+        elif "ok" in active_states:
             state = "partial"
         else:
             state = "keep"
         item = {"id": mid, "state": state, "sides": sides, "reasons": []}
         for side in ("home", "away"):
             info = item["sides"][side]
-            if info["state"] != "ok":
+            if info["state"] not in ("ok", "bye"):
                 item["reasons"].append("%s: %s" % (side, info["reason"]))
         out.append(item)
     return out
