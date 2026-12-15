@@ -222,6 +222,42 @@
     resolveLeague(data);
     return enabled ? { ...data, matchups: data.matchups.map((m) => displayMatch(m, data)) } : data;
   }
+  function resolveBands(match, curve) {
+    if (
+      Array.isArray(curve?.windows) &&
+      curve.windows.length &&
+      curve.windows.every((w) => w && finite(w.x0) && finite(w.x1) && w.x1 > w.x0)
+    ) {
+      return curve.windows.map((w, i) => ({
+        label: w.label || '窗口' + (i + 1),
+        x0: w.x0,
+        x1: w.x1,
+        completed: !w.pending && !w.live,
+        live: !!w.live,
+        awayStarters: Number.isInteger(w.awayStarters) ? w.awayStarters : null,
+        homeStarters: Number.isInteger(w.homeStarters) ? w.homeStarters : null,
+      }));
+    }
+    const wins = Array.isArray(match?.winTrend?.windows) ? match.winTrend.windows : [];
+    if (!wins.length) return [];
+    const wts = wins.map((w) => Math.sqrt(Math.max(0.6, (w.games || []).length + 0.6))),
+      wsum = wts.reduce((a, b) => a + b, 0) || 1;
+    let cur = 0.025;
+    return wins.map((w, i) => {
+      const x0 = cur,
+        x1 = i === wins.length - 1 ? 1 : cur + (wts[i] / wsum) * 0.975;
+      cur = x1;
+      return {
+        label: w.label || '窗口' + (i + 1),
+        x0,
+        x1,
+        completed: !!w.completed,
+        live: false,
+        awayStarters: null,
+        homeStarters: null,
+      };
+    });
+  }
   function render(match, stamp) {
     if (!enabled) return legacy.render(match, stamp);
     const c = match.pbpCurve;
@@ -233,7 +269,8 @@
       an = match._pbpAway?.name || '客队';
     const hs = match._pbpHome?.abbrev || hn,
       as = match._pbpAway?.abbrev || an;
-    const dataMax = Math.max(last.t, 0.0001),
+    const bands = resolveBands(match, c);
+    const dataMax = Math.max(last.t, ...(bands.length ? bands.map((b) => b.x1) : []), 0.0001),
       PL = 96,
       PR = 1080,
       SW = PR - PL,
@@ -244,16 +281,6 @@
       .map((v, i) => `${i ? 'L' : 'M'}${xOf(v.t).toFixed(3)},${yOf(v.awayProb).toFixed(3)}`)
       .join(' ');
     const area = line + ` L${xOf(last.t).toFixed(3)},120 L${xOf(p[0].t).toFixed(3)},120 Z`;
-    const wins = Array.isArray(match.winTrend?.windows) ? match.winTrend.windows : [];
-    const wts = wins.map((w) => Math.sqrt(Math.max(0.6, (w.games || []).length + 0.6))),
-      wsum = wts.reduce((a, b) => a + b, 0) || 1;
-    let cur = 0.025;
-    const bands = wins.map((w, i) => {
-      const x0 = cur,
-        x1 = i === wins.length - 1 ? 1 : cur + (wts[i] / wsum) * 0.975;
-      cur = x1;
-      return { label: w.label || '窗口' + (i + 1), x0, x1, completed: !!w.completed };
-    });
     // jumpEvents 是权威事件列表：空数组表示筛选后无合格事件，不回退到旧算法。
     // 仅当快照完全没有该字段时才使用旧的相邻节点挑选逻辑（向后兼容）。
     const hasJumpEvents = Object.prototype.hasOwnProperty.call(c, 'jumpEvents');
@@ -395,8 +422,14 @@
      .map((b) => {
        const bx = xOf(b.x0),
          bx1 = xOf(b.x1),
-         mid = (bx + bx1) / 2;
-       return `<line class="pbpx-win ${b.completed ? 'done' : 'pending'}" x1="${bx}" x2="${bx}" y1="30" y2="210"/><text class="pbpx-wlab ${b.completed ? '' : 'pending'}" x="${mid}" y="232" text-anchor="middle">${esc(b.label)}</text><text class="pbpx-wsub" x="${mid}" y="249" text-anchor="middle">${b.completed ? '已发布 PBP' : '待开赛'}</text>`;
+         mid = (bx + bx1) / 2,
+         bw = bx1 - bx;
+       const lab =
+         b.awayStarters !== null && b.homeStarters !== null && bw >= 95
+           ? `${b.label} (${b.awayStarters}v${b.homeStarters})`
+           : b.label;
+       const sub = b.live ? '进行中' : b.completed ? '已发布 PBP' : '待开赛';
+       return `<line class="pbpx-win ${b.completed ? 'done' : 'pending'}" x1="${bx}" x2="${bx}" y1="30" y2="210"/><text class="pbpx-wlab ${b.completed ? '' : 'pending'}" x="${mid}" y="232" text-anchor="middle">${esc(lab)}</text><text class="pbpx-wsub" x="${mid}" y="249" text-anchor="middle">${sub}</text>`;
      })
      .join('')}
    <path d="${area}" class="pbpx-fill-a" clip-path="url(#${uid}-a)"/><path d="${area}" class="pbpx-fill-h" clip-path="url(#${uid}-h)"/>
@@ -538,6 +571,7 @@
     render,
     decorate,
     bind,
+    resolveBands,
     loadSnapshot,
     displayMatch,
     displayData,

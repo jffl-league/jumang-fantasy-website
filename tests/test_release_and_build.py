@@ -219,6 +219,70 @@ class TestReleaseAndBuild(unittest.TestCase):
             )
             self.assertEqual(no_change_res["status"], "NO_CHANGE")
 
+    def test_same_week_win_probability_refresh_idempotency_and_guards(self) -> None:
+        week = self.baseline["week"]
+        byes = blr.load_byes(REPO_ROOT, week)
+        payload = rc._fake_payload(self.baseline, week)
+        verdicts = blr.assess_matchups(payload, self.baseline, week, byes)
+        verdict_by_id = {v["id"]: v for v in verdicts}
+        mids = [m["id"] for m in self.baseline["matchups"]]
+        target_id, hold_id = mids[0], mids[1]
+
+        # 1) Same-week ESPN winProbability update refreshes home/away and `at`, and shows in diff_report
+        for item in payload["schedule"]:
+            if item["id"] == target_id:
+                item["home"]["winProbability"] = 0.87654
+                item["away"]["winProbability"] = 0.12346
+            elif item["id"] == hold_id:
+                item["home"]["winProbability"] = 0.99
+                item["away"]["winProbability"] = 0.01
+
+        verdict_with_hold = copy.deepcopy(verdict_by_id)
+        verdict_with_hold[hold_id]["state"] = "hold"
+
+        built = blr.build_league(payload, self.baseline, week, "D", verdict_with_hold)
+        target_base = next(m for m in self.baseline["matchups"] if m["id"] == target_id)
+        target_built = next(m for m in built["matchups"] if m["id"] == target_id)
+        self.assertEqual(target_built["winProbability"]["home"], 0.8765)
+        self.assertEqual(target_built["winProbability"]["away"], 0.1235)
+        self.assertNotEqual(
+            target_built["winProbability"]["at"], target_base["winProbability"]["at"]
+        )
+        self.assertEqual(target_built["winProbability"]["source"], "ESPN winProbability")
+
+        # Hold matchup keeps baseline winProbability unchanged
+        hold_base = next(m for m in self.baseline["matchups"] if m["id"] == hold_id)
+        hold_built = next(m for m in built["matchups"] if m["id"] == hold_id)
+        self.assertEqual(hold_built["winProbability"], hold_base["winProbability"])
+
+        diff_lines = blr.diff_report(self.baseline, built)
+        self.assertTrue(
+            any(f"matchups[{target_id}].winProbability:" in line for line in diff_lines)
+        )
+        self.assertFalse(any(f"matchups[{hold_id}].winProbability:" in line for line in diff_lines))
+
+        # 2) Unchanged winProbability preserves `at` and remains NO_CHANGE (substantive_changed == False)
+        built_again = blr.build_league(payload, copy.deepcopy(built), week, "D", verdict_with_hold)
+        target_again = next(m for m in built_again["matchups"] if m["id"] == target_id)
+        self.assertEqual(target_again["winProbability"]["at"], target_built["winProbability"]["at"])
+        self.assertFalse(blr.substantive_changed(built, built_again))
+        self.assertFalse(
+            any("winProbability:" in line for line in blr.diff_report(built, built_again))
+        )
+
+        # 3) Missing or non-complementary ESPN winProbability keeps baseline winProbability
+        bad_payload = copy.deepcopy(payload)
+        for item in bad_payload["schedule"]:
+            if item["id"] == target_id:
+                item["home"]["winProbability"] = 0.8
+                item["away"]["winProbability"] = 0.8
+            elif item["id"] == hold_id:
+                item["home"].pop("winProbability", None)
+                item["away"].pop("winProbability", None)
+        built_bad = blr.build_league(bad_payload, copy.deepcopy(built), week, "D", verdict_by_id)
+        target_bad = next(m for m in built_bad["matchups"] if m["id"] == target_id)
+        self.assertEqual(target_bad["winProbability"], target_built["winProbability"])
+
 
 if __name__ == "__main__":
     unittest.main()

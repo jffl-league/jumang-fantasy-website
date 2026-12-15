@@ -226,5 +226,8 @@ npm run check:all
   - 新增共享模块 `src/common/logging.py`：本地与云端统一的结构化 JSONL 滚动日志（`logs/sync-history.jsonl`，保留最近 50 条）、全字段递归凭据脱敏、阶段耗时与调度漂移统计（`scheduleDriftMin`：实际启动时刻 vs 检查点目标时刻）
   - 新增 `python -m src.cli logs` 终端查询子命令（支持 `--source jsonl|status`、`--limit`、`--failed-only`、`--json`），并在 Step Summary 直观提示超时 30 分钟以上的调度漂移
   - 支持在 `prod` 同步变更或失败时更新脱敏只读健康快照 `preview-fusion/data/sync-status.json`（最近 20 条历史，通过 `pack.py` 凭据扫描门禁），并补齐 `tests/test_logging.py` 离线单测
+- [x] **数据同步与 PBP 图表缺陷修复（同周胜率刷新 + 赛段横轴窗口）**
+  - 修复 `src/league/builder.py` 同周同步遗漏刷新 ESPN `winProbability` 的缺陷（抽离 `sync_win_probability`，含数值不变不刷时间戳的 `NO_CHANGE` 幂等保护与 `hold` 冻结保护），并在 `src/league/diff.py` 输出胜率变更摘要
+  - 修复 `src/pbp/pbp_export.py` 与 `preview-fusion/pbp-chart.js` 未导出/未读取 `pbpCurve.windows` 导致横轴缺失比赛时间窗的问题，并在 `src/pbp/refresh.py` 缺窗口时自动触发重算补齐
 - [ ] **Task 7：停用本机定时任务并清理根目录 6 个兼容薄壳（待 PR #3 合入且云端首测上线后）**
   - 待 PR #3 合入 `prod`、GitHub Actions 云端实测跑通上线 1 次且确认停用本机 Windows WorkBuddy 定时任务后，彻底删除根目录 `fetch_espn_auto.py` 等 6 个兼容薄壳脚本，实现根目录零散 `.py` 归零

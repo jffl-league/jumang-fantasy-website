@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from src.common.config import REPO_ROOT
-from src.pbp import nflverse, pbp_export
+from src.pbp import nflverse, pbp_export, refresh
 from src.pbp.baseline import content_hash, inherit_events, rebuild_baseline
 
 
@@ -232,6 +232,79 @@ class TestPbpModules(unittest.TestCase):
             self.assertTrue(meta["_cacheFallback"])
             self.assertNotIn(secret_tok, meta["_cacheFallbackReason"])
             self.assertIn("[REDACTED]", meta["_cacheFallbackReason"])
+
+    def test_format_curve_windows_and_snapshot_has_windows(self) -> None:
+        raw_windows = [
+            {
+                "label": "周四夜赛",
+                "x0": 0.025,
+                "x1": 0.25,
+                "away_score": 23.94,
+                "home_score": 15.64,
+                "away_starters": 2,
+                "home_starters": 1,
+                "is_pending": False,
+                "is_live": False,
+            },
+            {
+                "label": "无效窗口",
+                "x0": 0.5,
+                "x1": 0.5,
+                "away_score": 0.0,
+                "home_score": 0.0,
+                "away_starters": 0,
+                "home_starters": 0,
+                "is_pending": True,
+                "is_live": False,
+            },
+            {
+                "label": "周一夜赛",
+                "x0": 0.85,
+                "x1": 1.0,
+                "away_score": 23.94,
+                "home_score": 15.64,
+                "away_starters": 1,
+                "home_starters": 2,
+                "is_pending": True,
+                "is_live": True,
+            },
+        ]
+        formatted = pbp_export.format_curve_windows(raw_windows)
+        self.assertEqual(len(formatted), 2)
+        self.assertEqual(
+            formatted[0],
+            {
+                "label": "周四夜赛",
+                "x0": 0.025,
+                "x1": 0.25,
+                "awayScore": 23.94,
+                "homeScore": 15.64,
+                "awayStarters": 2,
+                "homeStarters": 1,
+                "pending": False,
+                "live": False,
+            },
+        )
+        self.assertEqual(formatted[1]["pending"], True)
+        self.assertEqual(formatted[1]["live"], True)
+
+        self.assertFalse(refresh.snapshot_has_windows({"matchups": []}))
+        self.assertFalse(refresh.snapshot_has_windows({"matchups": [{"id": 105, "pbpCurve": {}}]}))
+        self.assertFalse(
+            refresh.snapshot_has_windows(
+                {
+                    "matchups": [
+                        {"id": 105, "pbpCurve": {"windows": formatted}},
+                        {"id": 106, "pbpCurve": {"windows": []}},
+                    ]
+                }
+            )
+        )
+        self.assertTrue(
+            refresh.snapshot_has_windows(
+                {"matchups": [{"id": 105, "pbpCurve": {"windows": formatted}}]}
+            )
+        )
 
 
 if __name__ == "__main__":

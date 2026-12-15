@@ -284,3 +284,84 @@ test('repository data snapshot and manifest integrity regression check', () => {
   assert.equal(manifest.snapshotSha256, snapSha);
   assert.ok(Weekly.valid(report, report.season, report.week));
 });
+
+test('pbp-chart resolveBands prefers pbpCurve.windows and falls back to winTrend.windows', () => {
+  const curveWindows = [
+    {
+      label: '周四夜赛',
+      x0: 0.025,
+      x1: 0.25,
+      awayScore: 23.94,
+      homeScore: 15.64,
+      awayStarters: 2,
+      homeStarters: 1,
+      pending: false,
+      live: false,
+    },
+    {
+      label: '周一夜赛',
+      x0: 0.75,
+      x1: 1.0,
+      awayScore: 23.94,
+      homeScore: 15.64,
+      awayStarters: 1,
+      homeStarters: 2,
+      pending: true,
+      live: false,
+    },
+  ];
+  const curveChecked = Fusion.safeCurve({
+    computedAt: '2026-12-11T07:00:00Z',
+    source: 'nflverse-ffl-fit-v1',
+    points: [
+      { t: 0, homeScore: 0, awayScore: 0, homeProb: 0.5, awayProb: 0.5, isKeyPlay: false },
+      {
+        t: 0.25,
+        homeScore: 15.64,
+        awayScore: 23.94,
+        homeProb: 0.4,
+        awayProb: 0.6,
+        isKeyPlay: false,
+      },
+    ],
+    windows: curveWindows,
+  });
+  assert.ok(curveChecked);
+  assert.equal(curveChecked.windows.length, 2);
+
+  const preferred = PbpChart.resolveBands(
+    {
+      winTrend: { windows: [{ label: '旧窗口', games: ['g1'], completed: true }] },
+    },
+    { windows: curveWindows }
+  );
+  assert.equal(preferred.length, 2);
+  assert.deepEqual(preferred[0], {
+    label: '周四夜赛',
+    x0: 0.025,
+    x1: 0.25,
+    completed: true,
+    live: false,
+    awayStarters: 2,
+    homeStarters: 1,
+  });
+  assert.equal(preferred[1].completed, false);
+
+  const fallback = PbpChart.resolveBands(
+    {
+      winTrend: {
+        windows: [
+          { label: '周四夜赛', games: ['g1'], completed: true },
+          { label: '周日早场', games: ['g2', 'g3'], completed: false },
+        ],
+      },
+    },
+    {}
+  );
+  assert.equal(fallback.length, 2);
+  assert.equal(fallback[0].label, '周四夜赛');
+  assert.equal(fallback[0].completed, true);
+  assert.equal(fallback[1].x1, 1);
+
+  assert.deepEqual(PbpChart.resolveBands({}, {}), []);
+});
