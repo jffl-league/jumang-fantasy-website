@@ -105,6 +105,10 @@ def render_step_summary_markdown(
         meta_parts.append(f"结束=`{result['finishedAt']}`")
     if result.get("durationSec") is not None:
         meta_parts.append(f"总耗时=`{result['durationSec']}s`")
+    drift = result.get("scheduleDriftMin")
+    if isinstance(drift, (int, float)):
+        drift_flag = "⚠️ " if abs(drift) > 30 else ""
+        meta_parts.append(f"{drift_flag}调度漂移=`{drift:+.1f}m`")
     if "changed" in result:
         meta_parts.append(f"数据变更=`{result['changed']}`")
     lines.append(" · ".join(meta_parts))

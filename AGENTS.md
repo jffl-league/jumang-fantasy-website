@@ -7,7 +7,7 @@
 
 - `config/league.json`：集中业务配置（默认联盟 ID、赛季/周次、赛制参数、归档保留数、6 检查点时间表、EdgeOne 部署配置）。
 - `src/cli.py` 与 `src/sync.py`：统一 CLI 入口（`python -m src.cli <command>`）及全流程串联编排器。
-- `src/common/`：共享基础设施（`constants.py` 映射常量、`config.py` 配置与 `.env` 加载、`io.py` 二进制原子写盘与备份、`protocol.py` `SYNC_RESULT` / `RELEASE_RESULT` 输出与脱敏）。
+- `src/common/`：共享基础设施（`constants.py` 映射常量、`config.py` 配置与 `.env` 加载、`io.py` 二进制原子写盘与备份、`protocol.py` `SYNC_RESULT` / `RELEASE_RESULT` 输出与脱敏、`summary.py` Step Summary 诊断渲染、`logging.py` 结构化 JSONL 日志/漂移统计/状态快照）。
 - `src/espn/`：ESPN 抓取、检查点窗口状态机、Cookie 凭据体检与 `espn_raw/` 归档。
 - `src/league/`：`league.json` 构建、阵容解析、比分/分块实证对账、diff 报告、红黑榜重算与放行体检 CLI。
 - `src/models/`：季后赛概率、分区锁定与种子枚举模型（`odds.py`）。

@@ -44,6 +44,7 @@ COMMANDS: dict[str, tuple[str, SubcommandHandler]] = {
     "pack": ("生成腾讯云静态部署 zip 并执行凭据防泄露校验", _pack_handler),
     "deploy": ("一键部署静态站到腾讯云 EdgeOne Makers", _lazy_handler("src.deploy.edgeone")),
     "sync": ("串联全流程：fetch → build → pbp → long → pack/deploy", _lazy_handler("src.sync")),
+    "logs": ("查看本地或线上同步日志与调度漂移历史", _lazy_handler("src.common.logging")),
 }
 
 
