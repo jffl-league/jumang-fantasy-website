@@ -356,3 +356,18 @@ footer .sync-health-table td{color:#cbd5e1}
 footer .sync-health-table td.is-ok{color:#4ade80;font-weight:600}
 footer .sync-health-table td.is-err{color:#f87171;font-weight:600}
 footer .sync-health-note{margin:8px 0 0;font-size:11px;color:#7f8f9c}
+body.skin-friend #consolation .playoff-badge{border-color:#926a26;background:#f59e0b1a;color:#fbbf24}
+body.skin-friend #consolation .bracket-head span{color:#fbbf24}
+body.skin-friend #consolation .bracket-game{background:#111b2b;border-color:#2c3b52}
+body.skin-friend #consolation .bracket-game-label{background:#162338;border-color:#263449;color:#cbd5e1}
+body.skin-friend #consolation .bracket-bye{border-color:#10b98180;background:#10b9810f}
+body.skin-friend #consolation .bracket-bye .bracket-game-label{background:#10b9811c;color:#6ee7b7;border-color:#10b98144}
+body.skin-friend #consolation .bracket-climax{border-color:#f59e0b;background:#f59e0b12;box-shadow:0 0 24px #f59e0b18}
+body.skin-friend #consolation .bracket-climax .bracket-game-label{background:#f59e0b24;color:#fbbf24;border-color:#f59e0b55}
+body.skin-friend #consolation .bracket-relegation{border-color:#f43f5e88;background:#f43f5e0f}
+body.skin-friend #consolation .bracket-relegation .bracket-game-label{background:#f43f5e1f;color:#fda4af;border-color:#f43f5e44}
+body.skin-friend #consolation .consolation-note{border-color:#263449;color:#94a3b8}
+body.skin-friend #consolation .consolation-join path.join-win{stroke:#34d399cc}
+body.skin-friend #consolation .consolation-join path.join-drop{stroke:#fb718599}
+body.skin-friend #consolation .consolation-legend .legend-line{border-top-color:#34d399}
+body.skin-friend #consolation .playoff-rule{color:#fbbf24}

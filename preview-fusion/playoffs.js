@@ -129,4 +129,81 @@ function renderPlayoffs() {
     .querySelectorAll('[data-playoff-team]')
     .forEach((b) => (b.onclick = () => openTeam(+b.dataset.playoffTeam)));
   images();
+  renderConsolation();
+}
+
+function renderConsolation() {
+  const root = document.querySelector('#consolation-bracket'),
+    badge = document.querySelector('#consolation-badge'),
+    intro = document.querySelector('#consolation-intro'),
+    footnote = document.querySelector('#consolation-footnote');
+  if (!root || !badge || !intro || !footnote) return;
+  const settings = league.playoffs;
+  const plan =
+    typeof JFFLConsolationLadder !== 'undefined'
+      ? JFFLConsolationLadder.buildPlan(teams, settings, league.matchupPeriod)
+      : null;
+  if (!plan) {
+    badge.textContent = '等待完整排名';
+    intro.textContent = '当前数据尚不足以生成 #8–#16 排位与保级赛程树。';
+    root.innerHTML = '';
+    footnote.innerHTML = '';
+    return;
+  }
+
+  const weekLabel = (p) => {
+    const a = settings.matchupPeriods?.[p];
+    return a?.length ? `WEEK ${a.join(' / ')}` : `第 ${p} 轮`;
+  };
+  const slotRow = (slot) => {
+    if (!slot) return '';
+    if (!slot.team) {
+      return `<div class="bracket-team bracket-placeholder"><span class="bracket-seed">—</span><span class="bracket-name"><b>${esc(slot.placeholder)}</b><small>${esc(slot.sub)}</small></span></div>`;
+    }
+    const t = slot.team;
+    const score = typeof slot.points === 'number' ? fixed(slot.points) : '';
+    return `<button class="bracket-team${slot.isWinner ? ' is-winner' : ''}" data-playoff-team="${t.id}" aria-label="查看${esc(t.name)}的球队详情"><span class="bracket-seed">${t.rank}</span>${avatar(t.logo, t.name)}<span class="bracket-name"><b>${esc(t.name)}</b><small>${esc(manager(t))}</small></span>${score ? `<span class="bracket-score">${score}</span>` : ''}</button>`;
+  };
+  const card = (slot) => {
+    const toneClass =
+      slot.tone === 'bye'
+        ? 'bracket-bye'
+        : slot.tone === 'climax'
+          ? 'bracket-climax'
+          : slot.tone === 'relegation'
+            ? 'bracket-relegation'
+            : '';
+    const body =
+      slot.kind === 'bye'
+        ? `${slotRow(slot.top)}<div class="bye-note consolation-note">${esc(slot.note)}</div>`
+        : `${slotRow(slot.top)}${slotRow(slot.bottom)}<div class="consolation-note">${esc(slot.note)}</div>`;
+    return `<div class="bracket-game consolation-game ${toneClass}"><div class="bracket-game-label">${esc(slot.label)}</div>${body}</div>`;
+  };
+
+  const join1 =
+    '<svg viewBox="0 0 84 716" preserveAspectRatio="none" aria-hidden="true">' +
+    '<path class="join-win" d="M0 66H34V52H84 M0 198H48V80H84 M0 344H48V226H84 M0 490H48V372H84 M0 636H48V518H84"/>' +
+    '<path class="join-drop" d="M0 226H28V198H84 M0 372H28V344H84 M0 518H28V490H84 M0 664H28V650H84"/>' +
+    '</svg>';
+  const join2 =
+    '<svg viewBox="0 0 84 716" preserveAspectRatio="none" aria-hidden="true">' +
+    '<path class="join-win" d="M0 54H34V66H84 M0 198H52V226H84 M0 344H52V372H84 M0 490H52V518H84"/>' +
+    '<path class="join-drop" d="M0 80H28V198H84 M0 226H28V344H84 M0 372H28V490H84 M0 518H28V636H84 M0 650H52V664H84"/>' +
+    '</svg>';
+
+  const r1Html = plan.rounds[0].map(card).join('');
+  const r2Html = plan.rounds[1].map(card).join('');
+  const r3Html = plan.rounds[2].map(card).join('');
+
+  badge.textContent = plan.badge;
+  intro.innerHTML = plan.intro;
+  root.innerHTML =
+    '<div class="consolation-legend"><span><i class="legend-line is-win"></i>实线：胜者保位 / 上行（含 #8 首轮轮空）</span><span><i class="legend-line is-drop"></i>虚线：败者下沉一档</span><span><i class="legend-dot is-climax"></i>第 13 / 14 名终极保级战</span><span><i class="legend-dot is-rel"></i>第 14–16 名降级区</span></div>' +
+    '<p class="bracket-scroll-hint">左右滑动，查看完整排位与保级路线</p>' +
+    `<div class="bracket-scroll" tabindex="0" role="region" aria-label="排位与保级赛程树，可左右滚动"><div class="bracket-board consolation-board"><div class="bracket-head bracket-head-first"><span>${weekLabel(plan.weeks[0])}</span><h3>首轮排位赛</h3></div><div class="bracket-head bracket-head-semi"><span>${weekLabel(plan.weeks[1])}</span><h3>晋级与保级次轮</h3></div><div class="bracket-head bracket-head-final"><span>${weekLabel(plan.weeks[2])}</span><h3>最终定级与生死战</h3></div><div class="bracket-round consolation-round consolation-round-1">${r1Html}</div><div class="bracket-join consolation-join consolation-join-1">${join1}</div><div class="bracket-round consolation-round consolation-round-2">${r2Html}</div><div class="bracket-join consolation-join consolation-join-2">${join2}</div><div class="bracket-round consolation-round consolation-round-3">${r3Html}</div></div></div>`;
+  footnote.innerHTML = `<span class="playoff-rule">排位与降级规则</span>第 8 名首轮轮空提前上岸；第 9–16 名按相邻种子两两对阵，每轮胜者上行或保位、败者下沉，最终第 14–16 名降级至新手盟。<span class="playoff-source">由盟主同步维护 ESPN 排位赛程 · 数据时间 ${stamp(league.syncedAt)}（北京时间）${plan.projected ? ' · 当前为常规赛排名推演，未锁定最终对阵。' : ''}</span>`;
+  root
+    .querySelectorAll('[data-playoff-team]')
+    .forEach((b) => (b.onclick = () => openTeam(+b.dataset.playoffTeam)));
+  images();
 }

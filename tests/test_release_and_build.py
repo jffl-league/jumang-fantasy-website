@@ -382,6 +382,12 @@ class TestReleaseAndBuild(unittest.TestCase):
         self.assertIsNone(official[0]["sides"]["away"])
         self.assertEqual(official[1]["sides"]["home"]["points"], 15.0)
 
+        consolation = built["playoffs"]["consolationMatchups"]
+        self.assertEqual([m["id"] for m in consolation], [205, 206, 207, 208, 209])
+        self.assertIsNone(consolation[4]["sides"]["away"])
+        self.assertEqual(consolation[4]["sides"]["home"]["teamId"], team_ids[15])
+        self.assertEqual(consolation[0]["sides"]["home"]["points"], 15.0)
+
         # Subsequent same-week sync & diff_report must handle None away side cleanly
         payload["schedule"][1]["home"]["pointsByScoringPeriod"][str(w15)] = 25.0
         built_b = blr.build_league(payload, copy.deepcopy(built), w15, "B", verdict_by_id)

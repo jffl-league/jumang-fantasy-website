@@ -126,3 +126,18 @@ body.skin-friend.skin-classic .long-report-capture .long-report-inner td{padding
 body.skin-friend.skin-classic .long-report-capture .long-report-inner td img{width:20px;height:20px;vertical-align:middle;margin-right:4px}
 body.skin-friend.skin-classic .long-report-capture .long-report-inner blockquote{border-left:3px solid #8ed2ef;padding:6px 12px;color:#94a3b8;margin:8px 0;background:#29394b}
 @media(max-width:700px){body.skin-friend.skin-classic .red-black-section{padding:12px}body.skin-friend.skin-classic .red-black-section .report-subhead{flex-direction:column;align-items:flex-start;gap:8px}body.skin-friend.skin-classic .download-weekly{margin-left:0;width:100%;text-align:center}}
+body.skin-friend.skin-classic #consolation .playoff-badge{border-color:#46647e;background:#26394d;color:#9ed8f1}
+body.skin-friend.skin-classic #consolation .bracket-head span{color:#8ed2ef}
+body.skin-friend.skin-classic #consolation .bracket-game{background:#222e3b;border-color:#415267}
+body.skin-friend.skin-classic #consolation .bracket-game-label{background:#2b3a4b;border-color:#3c4c60;color:#b9cbdc}
+body.skin-friend.skin-classic #consolation .bracket-bye{border-color:#527b98;background:#24364a}
+body.skin-friend.skin-classic #consolation .bracket-bye .bracket-game-label{background:#293f56;color:#92d4ef;border-color:#496b88}
+body.skin-friend.skin-classic #consolation .bracket-climax{border-color:#f59e0b;background:#f59e0b12;box-shadow:0 0 22px #f59e0b14}
+body.skin-friend.skin-classic #consolation .bracket-climax .bracket-game-label{background:#f59e0b24;color:#fcd34d;border-color:#f59e0b55}
+body.skin-friend.skin-classic #consolation .bracket-relegation{border-color:#e11d4888;background:#f43f5e10}
+body.skin-friend.skin-classic #consolation .bracket-relegation .bracket-game-label{background:#f43f5e20;color:#fda4af;border-color:#f43f5e44}
+body.skin-friend.skin-classic #consolation .consolation-note{border-color:#364252;color:#a9b7ca}
+body.skin-friend.skin-classic #consolation .consolation-join path.join-win{stroke:#62bde6cc}
+body.skin-friend.skin-classic #consolation .consolation-join path.join-drop{stroke:#fb718599}
+body.skin-friend.skin-classic #consolation .consolation-legend .legend-line{border-top-color:#62bde6}
+body.skin-friend.skin-classic #consolation .playoff-rule{color:#8ed2ef}
