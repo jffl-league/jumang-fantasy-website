@@ -28,7 +28,15 @@ def resolve_locked_seed_map(season, config=None):
     return {tid: idx + 1 for idx, tid in enumerate(seq)}
 
 
-def build_teams(payload, baseline, week, cross_week=False, *, locked_seeds=None):
+def build_teams(
+    payload,
+    baseline,
+    week,
+    cross_week=False,
+    *,
+    locked_seeds=None,
+    lock_postseason_seeds=True,
+):
     espn_by_id = {t.get("id"): t for t in (payload.get("teams") or [])}
     reg_weeks = int((baseline.get("playoffs") or {}).get("regularSeasonWeeks") or 14)
     current_period = (
@@ -66,7 +74,7 @@ def build_teams(payload, baseline, week, cross_week=False, *, locked_seeds=None)
                     "losses": division["losses"],
                     "ties": division["ties"],
                 }
-            if is_postseason:
+            if is_postseason and lock_postseason_seeds:
                 if locked_seeds and team.get("id") in locked_seeds:
                     team["rank"] = locked_seeds[team["id"]]
                 elif isinstance(base_team.get("rank"), int) and base_team["rank"] > 0:
@@ -75,6 +83,8 @@ def build_teams(payload, baseline, week, cross_week=False, *, locked_seeds=None)
                     team["rank"] = src["playoffSeed"]
             elif src.get("playoffSeed") is not None:
                 team["rank"] = src["playoffSeed"]
+            elif is_postseason and isinstance(base_team.get("rank"), int) and base_team["rank"] > 0:
+                team["rank"] = base_team["rank"]
             roster = build_roster(src, base_team, week, cross_week)
             # ESPN 尚未为本周放出阵容时（A 检查点常见）沿用上一版，避免红黑榜被清空
             if roster:
@@ -278,7 +288,12 @@ def build_playoffs(payload, baseline):
     if not isinstance(schedule, list):
         return playoffs
     reg_weeks = int(playoffs.get("regularSeasonWeeks") or 14)
-    consolation_tiers = ("WINNERS_CONSOLATION_LADDER", "LOSERS_CONSOLATION_LADDER")
+    consolation_tiers = (
+        "WINNERS_CONSOLATION_LADDER",
+        "LOSERS_CONSOLATION_LADDER",
+        "LOSERS_BRACKET",
+        "CONSOLATION_LADDER",
+    )
     official = []
     consolation = []
     for s in schedule:
@@ -310,6 +325,7 @@ def extract_public_rules(cfg):
         "regularSeasonWeeks",
         "hasSeparatePlayoffPeriods",
         "reseed",
+        "lockPostseasonSeeds",
         "relegation",
         "rosterSlots",
         "seatThresholds",
@@ -388,8 +404,16 @@ def build_league(
 ):
     now = datetime.now(UTC)
     season = payload.get("seasonId") or baseline.get("season")
+    cfg = config if isinstance(config, dict) else {}
     locked_seeds = resolve_locked_seed_map(season, config)
-    teams = build_teams(payload, baseline, week, cross_week, locked_seeds=locked_seeds)
+    teams = build_teams(
+        payload,
+        baseline,
+        week,
+        cross_week,
+        locked_seeds=locked_seeds,
+        lock_postseason_seeds=bool(cfg.get("lockPostseasonSeeds", True)),
+    )
     matchups = build_matchups(payload, baseline, week, verdicts, cross_week)
     settings = payload.get("settings") or {}
     status = payload.get("status") or {}
@@ -434,6 +458,8 @@ def build_league(
             out[key] = matchups
         elif key == "playoffs":
             out[key] = build_playoffs(payload, baseline)
+        elif key == "rules" and isinstance(config, dict):
+            out[key] = extract_public_rules(config)
         elif key == "league":
             out[key] = {"id": league_id, "name": league_name}
         else:

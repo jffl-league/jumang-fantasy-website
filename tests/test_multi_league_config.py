@@ -499,6 +499,58 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
             self.assertEqual(list_configured_leagues(root), ["elite", "draft"])
             self.assertEqual(list_configured_leagues(root, enabled_only=True), ["elite"])
 
+    def test_unlocked_postseason_seeds_and_native_consolation_tiers(self) -> None:
+        from src.league.builder import build_playoffs, build_teams
+
+        rookie_cfg = load_league_config(REPO_ROOT, league="rookie")
+        self.assertFalse(rookie_cfg["lockPostseasonSeeds"])
+
+        baseline = {
+            "playoffs": {"regularSeasonWeeks": 15, "teamCount": 7},
+            "teams": [
+                {"id": 1, "rank": 1, "roster": []},
+                {"id": 2, "rank": 2, "roster": []},
+            ],
+        }
+        payload = {
+            "status": {"currentMatchupPeriod": 16},
+            "teams": [
+                {"id": 1, "playoffSeed": 4},
+                {"id": 2, "playoffSeed": 1},
+            ],
+            "schedule": [
+                {
+                    "id": 901,
+                    "matchupPeriodId": 16,
+                    "winner": "UNDECIDED",
+                    "playoffTierType": "WINNERS_CONSOLATION_LADDER",
+                    "away": {"teamId": 1, "totalPoints": 0.0},
+                    "home": {"teamId": 2, "totalPoints": 0.0},
+                },
+                {
+                    "id": 902,
+                    "matchupPeriodId": 16,
+                    "winner": "HOME",
+                    "playoffTierType": "LOSERS_BRACKET",
+                    "away": {"teamId": 3, "totalPoints": 90.0},
+                    "home": {"teamId": 4, "totalPoints": 110.0},
+                },
+            ],
+        }
+
+        locked = build_teams(payload, baseline, 16, cross_week=True, lock_postseason_seeds=True)
+        self.assertEqual([t["rank"] for t in locked], [1, 2])
+
+        unlocked = build_teams(payload, baseline, 16, cross_week=True, lock_postseason_seeds=False)
+        self.assertEqual([t["rank"] for t in unlocked], [4, 1])
+
+        po = build_playoffs(payload, baseline)
+        self.assertEqual(len(po["consolationMatchups"]), 2)
+        self.assertEqual(
+            [m["playoffTierType"] for m in po["consolationMatchups"]],
+            ["WINNERS_CONSOLATION_LADDER", "LOSERS_BRACKET"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
