@@ -87,7 +87,7 @@ function renderPlayoffs() {
     document.querySelector('#playoff-badge').textContent = '常规赛决出名次';
     document.querySelector('#playoff-intro').innerHTML =
       `<strong>${format.teamCount} 个晋级/优胜席位 · 常规赛 ${format.regularSeasonWeeks} 周</strong><span>本联盟不设独立季后赛赛周，直接以第 ${format.regularSeasonWeeks} 周结束时的最终常规赛排位决出名次。</span>`;
-    root.innerHTML = `<div class="bracket-scroll" tabindex="0" role="region" aria-label="常规赛前列席位"><div class="bracket-board">${seeds
+    root.innerHTML = `<div class="bracket-scroll" tabindex="0" role="region" aria-label="常规赛前列席位"><div class="bracket-seeds-grid">${seeds
       .map((t) =>
         card(
           `第 ${t.rank} 种子`,
@@ -106,7 +106,8 @@ function renderPlayoffs() {
   }
 
   const official = settings.officialMatchups || [],
-    projected = league.matchupPeriod <= format.regularSeasonWeeks;
+    currentPeriod = Number(league.matchupPeriod || league.week || 0),
+    projected = currentPeriod <= format.regularSeasonWeeks;
   const scheduled = (period) =>
     official.filter((m) => m.matchupPeriod === period && m.sides.home && m.sides.away);
   const actualCard = (m, label, cls = '') =>

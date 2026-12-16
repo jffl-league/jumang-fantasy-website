@@ -147,6 +147,99 @@ class TestOddsModel(unittest.TestCase):
         self.assertEqual(len(eliminated), 9)
         self.assertEqual(clinched & eliminated, set())
 
+    def test_strict_clinching_does_not_freeze_pf_and_espn_sim_odds_adopted(self) -> None:
+        # Team 1 is 11-3 (higher current PF), Team 2 is 10-4; 1 week left -> Team 1 has clinched playoff but NOT #1 division/title
+        teams = [
+            {
+                "id": 1,
+                "abbrev": "T1",
+                "divisionId": 0,
+                "rank": 1,
+                "wins": 11,
+                "losses": 3,
+                "ties": 0,
+                "pointsFor": 3654.2,
+                "divisionRecord": {"wins": 11, "losses": 3, "ties": 0},
+            },
+            {
+                "id": 2,
+                "abbrev": "T2",
+                "divisionId": 0,
+                "rank": 2,
+                "wins": 10,
+                "losses": 4,
+                "ties": 0,
+                "pointsFor": 3533.4,
+                "divisionRecord": {"wins": 10, "losses": 4, "ties": 0},
+            },
+        ]
+        for idx in range(2, 16):
+            tid = idx + 1
+            wins = 9 if idx < 6 else 5
+            teams.append(
+                {
+                    "id": tid,
+                    "abbrev": f"T{tid}",
+                    "divisionId": 0,
+                    "rank": tid,
+                    "wins": wins,
+                    "losses": 14 - wins,
+                    "ties": 0,
+                    "pointsFor": 3200.0 - idx * 20,
+                    "divisionRecord": {"wins": wins, "losses": 14 - wins, "ties": 0},
+                }
+            )
+        schedule = [
+            {
+                "id": 113 + i,
+                "matchupPeriodId": 15,
+                "winner": "UNDECIDED",
+                "playoffTierType": "NONE",
+                "away": {"teamId": i * 2 + 1},
+                "home": {"teamId": i * 2 + 2},
+            }
+            for i in range(8)
+        ]
+        league = {"week": 15, "syncedAt": "2026-12-16T00:00:00+00:00", "teams": teams}
+        om.recompute(league, {"schedule": schedule}, divisions=1, playoff_teams=7)
+        by_id = {t["id"]: t for t in league["teams"]}
+        self.assertFalse(by_id[1]["qualification"]["divisionClinched"])
+        self.assertTrue(by_id[1]["qualification"]["playoffClinched"])
+
+        # Adopt ESPN mStandings currentSimulationResults (supports both 0..1 and 0..100 percentages)
+        sim_teams = []
+        for idx, t in enumerate(teams):
+            sim_teams.append(
+                {
+                    "id": t["id"],
+                    "currentSimulationResults": {
+                        "playoffPct": 100.0 if t["id"] == 1 else (0.7654 if t["id"] == 2 else 0.25),
+                        "divisionWinPct": 82.5 if t["id"] == 1 else 17.5,
+                        "rank": 1.2 + idx,
+                        "modeRecord": {
+                            "wins": t["wins"] + (1 if idx == 0 else 0),
+                            "losses": t["losses"],
+                            "ties": 0,
+                        },
+                    },
+                }
+            )
+        summary_espn = om.recompute(
+            league,
+            {"schedule": schedule, "teams": sim_teams},
+            divisions=1,
+            playoff_teams=7,
+        )
+        self.assertEqual(summary_espn["method"], "espn-standings-sim")
+        self.assertEqual(league["oddsModel"]["source"], "ESPN mStandings currentSimulationResults")
+        by_id_espn = {t["id"]: t for t in league["teams"]}
+        self.assertEqual(by_id_espn[1]["playoffOdds"], 1.0)
+        self.assertEqual(by_id_espn[1]["divisionTitleOdds"], 0.825)
+        self.assertEqual(by_id_espn[2]["playoffOdds"], 0.7654)
+        self.assertEqual(by_id_espn[1]["projectedRecord"], {"wins": 12, "losses": 3, "ties": 0})
+        self.assertEqual(by_id_espn[1]["modelExpectedSeed"], 1.2)
+        self.assertFalse(by_id_espn[1]["qualification"]["divisionClinched"])
+
 
 if __name__ == "__main__":
     unittest.main()

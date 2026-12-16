@@ -270,6 +270,13 @@ class TestEdgeOneDeploy(unittest.TestCase):
                         stdout="check and set region failed: AxiosError: Request failed with status code 522\n",
                         stderr="",
                     )
+                if calls_transient == 2:
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        1,
+                        stdout="[callApi] DescribePagesCosTempToken failed: API request failed (522):\n",
+                        stderr="",
+                    )
                 return subprocess.CompletedProcess(
                     cmd,
                     0,
@@ -288,10 +295,10 @@ class TestEdgeOneDeploy(unittest.TestCase):
                     retry_delay=0.0,
                 )
             self.assertEqual(rc, 0)
-            self.assertEqual(calls_transient, 2)
+            self.assertEqual(calls_transient, 3)
             res = _last_sync_result(buf.getvalue())
             self.assertEqual(res["status"], "DEPLOYED")
-            self.assertEqual(res["attempts"], 2)
+            self.assertEqual(res["attempts"], 3)
 
             calls_fatal = 0
 

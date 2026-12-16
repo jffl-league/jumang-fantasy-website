@@ -55,6 +55,7 @@ def fetch_league_payload(season: int, week: int, league_id: int, swid: str, espn
         ("view", "mRoster"),
         ("view", "mMatchupScore"),
         ("view", "mTeam"),
+        ("view", "mStandings"),
         ("scoringPeriodId", str(week)),
     ]
     headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}

@@ -345,6 +345,26 @@ def apply_league_format(league, cfg):
         playoffs["matchupPeriods"] = {str(p): [p] for p in range(1, reg_w + 1)}
         playoffs.setdefault("roundLength", 1)
         playoffs.setdefault("officialMatchups", [])
+    elif separate_cfg is True:
+        reg_w = int(playoffs.get("regularSeasonWeeks") or reg_weeks_cfg or 14)
+        team_count = int(playoffs.get("teamCount") or playoff_teams_cfg or 7)
+        playoffs["hasSeparatePlayoffPeriods"] = True
+        if reseed_cfg is not None:
+            playoffs["reseed"] = bool(reseed_cfg)
+        rounds = 2 if team_count == 4 else 3
+        round_len = int(playoffs.get("roundLength") or 1)
+        periods = playoffs.get("matchupPeriods")
+        if not isinstance(periods, dict):
+            periods = {}
+            playoffs["matchupPeriods"] = periods
+        for idx in range(1, reg_w + rounds + 1):
+            key = str(idx)
+            if key not in periods:
+                if idx <= reg_w:
+                    periods[key] = [idx]
+                else:
+                    start = reg_w + 1 + (idx - reg_w - 1) * round_len
+                    periods[key] = list(range(start, start + round_len))
     elif reseed_cfg is not None and "reseed" not in playoffs:
         playoffs["reseed"] = bool(reseed_cfg)
 
