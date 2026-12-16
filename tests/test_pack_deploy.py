@@ -6,7 +6,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-import _pack_deploy as pd_mod
+from src.deploy import pack as pd_mod
 
 
 def _seed_minimal_site(root: Path, week: int = 14) -> Path:

@@ -1,6 +1,6 @@
 import unittest
 
-import odds_model as om
+from src.models import odds as om
 
 
 def _make_league_and_payload():

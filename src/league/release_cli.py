@@ -211,7 +211,7 @@ def main(argv=None) -> int:
 
     payload_path = Path(args.payload) if args.payload else latest_payload(root, raw_dir=ctx.raw_dir)
     if not payload_path or not Path(payload_path).exists():
-        say("[RELEASE] 找不到 payload；请先运行 fetch_espn_auto.py 或指定 --payload")
+        say("[RELEASE] 找不到 payload；请先运行 python -m src.cli fetch 或指定 --payload")
         return 1
     try:
         payload = json.loads(Path(payload_path).read_text(encoding="utf-8"))

@@ -76,7 +76,7 @@ def main(argv=None) -> int:
         if archives:
             payload_path = archives[-1]
     if not payload_path or not payload_path.exists():
-        say("[BUILD] 找不到 payload，请用 --payload 指定或先运行 fetch_espn_auto.py")
+        say("[BUILD] 找不到 payload，请用 --payload 指定或先运行 python -m src.cli fetch")
         return 1
 
     try:

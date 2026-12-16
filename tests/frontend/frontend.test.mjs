@@ -826,6 +826,117 @@ test('pwa install state hides when installed or standalone and handles native/iO
     }),
     { visible: false, mode: 'unsupported', label: '' }
   );
+
+  // Multi-browser guide target detection: desktop/iOS/Android Chrome and macOS Safari.
+  const macChromeUa =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const winChromeUa =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const winEdgeUa =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
+  const androidChromeUa =
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36';
+  const androidEdgeUa =
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36 EdgA/131.0.2903.77';
+  const androidWebViewUa =
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36';
+  const desktopFirefoxUa =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0';
+
+  assert.equal(
+    Pwa.detectGuideTarget({ userAgent: iphoneSafariUa, platform: 'iPhone' }),
+    'ios-safari'
+  );
+  assert.equal(
+    Pwa.detectGuideTarget({ userAgent: macSafariUa, platform: 'MacIntel', maxTouchPoints: 5 }),
+    'ios-safari'
+  );
+  assert.equal(
+    Pwa.detectGuideTarget({ userAgent: iphoneChromeUa, platform: 'iPhone' }),
+    'ios-chrome'
+  );
+  assert.equal(
+    Pwa.detectGuideTarget({ userAgent: macSafariUa, platform: 'MacIntel', maxTouchPoints: 0 }),
+    'macos-safari'
+  );
+  assert.equal(
+    Pwa.detectGuideTarget({ userAgent: macChromeUa, platform: 'MacIntel', maxTouchPoints: 0 }),
+    'desktop-chrome'
+  );
+  assert.equal(
+    Pwa.detectGuideTarget({ userAgent: winChromeUa, platform: 'Win32' }),
+    'desktop-chrome'
+  );
+  assert.equal(
+    Pwa.detectGuideTarget({ userAgent: winEdgeUa, platform: 'Win32' }),
+    'desktop-chrome'
+  );
+  assert.equal(
+    Pwa.detectGuideTarget({ userAgent: androidChromeUa, platform: 'Linux armv8l' }),
+    'android-chrome'
+  );
+  assert.equal(
+    Pwa.detectGuideTarget({ userAgent: androidEdgeUa, platform: 'Linux armv8l' }),
+    'android-chrome'
+  );
+  assert.equal(Pwa.detectGuideTarget({ userAgent: iphoneWechatUa, platform: 'iPhone' }), null);
+  assert.equal(
+    Pwa.detectGuideTarget({ userAgent: androidWebViewUa, platform: 'Linux armv8l' }),
+    null
+  );
+  assert.equal(Pwa.detectGuideTarget({ userAgent: desktopFirefoxUa, platform: 'MacIntel' }), null);
+
+  // Standalone/installed always hides even with guideTarget; deferredPrompt always prefers native mode.
+  assert.deepEqual(
+    Pwa.computeInstallState({
+      standalone: true,
+      installed: false,
+      hasDeferredPrompt: true,
+      guideTarget: 'desktop-chrome',
+    }),
+    { visible: false, mode: 'installed', label: '' }
+  );
+  assert.deepEqual(
+    Pwa.computeInstallState({
+      standalone: false,
+      installed: false,
+      hasDeferredPrompt: true,
+      guideTarget: 'desktop-chrome',
+    }),
+    { visible: true, mode: 'native', label: '安装应用' }
+  );
+  assert.deepEqual(Pwa.computeInstallState({ guideTarget: 'ios-chrome' }), {
+    visible: true,
+    mode: 'ios-chrome',
+    label: '添加到主屏幕',
+  });
+  assert.deepEqual(Pwa.computeInstallState({ guideTarget: 'macos-safari' }), {
+    visible: true,
+    mode: 'macos-safari',
+    label: '添加到程序坞',
+  });
+  assert.deepEqual(Pwa.computeInstallState({ guideTarget: 'android-chrome' }), {
+    visible: true,
+    mode: 'android-chrome',
+    label: '安装应用',
+  });
+  assert.deepEqual(Pwa.computeInstallState({ guideTarget: 'desktop-chrome' }), {
+    visible: true,
+    mode: 'desktop-chrome',
+    label: '安装应用',
+  });
+
+  // Install guide copy completeness across all supported guide modes.
+  for (const mode of ['ios', 'ios-chrome', 'macos-safari', 'android-chrome', 'desktop-chrome']) {
+    const guide = Pwa.getInstallGuide(mode);
+    assert.ok(
+      guide && guide.title && guide.intro && guide.note,
+      `missing guide fields for ${mode}`
+    );
+    assert.ok(Array.isArray(guide.steps) && guide.steps.length >= 2, `missing steps for ${mode}`);
+  }
+  assert.equal(Pwa.getInstallGuide('native'), null);
+  assert.equal(Pwa.getInstallGuide('unsupported'), null);
 });
 
 test('site icons, manifest, sw.js, and index.html PWA entry are wired and intact', () => {
@@ -853,6 +964,9 @@ test('site icons, manifest, sw.js, and index.html PWA entry are wired and intact
   );
   assert.match(html, /<script src="pwa\.js\?v=[^"]+"><\/script>/);
   assert.match(html, /id="pwa-ios-dialog"/);
+  const headHtml = html.split('</head>')[0];
+  assert.match(headHtml, /beforeinstallprompt/);
+  assert.match(headHtml, /__jfflDeferredPrompt/);
 
   const actionsMatch = html.match(/<div class="fusion-version-actions">([\s\S]*?)<\/div>/);
   assert.ok(actionsMatch, 'missing .fusion-version-actions container');
