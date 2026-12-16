@@ -45,7 +45,9 @@ def fetch_scoreboard(season: int, week: int) -> tuple[int, list[str]]:
     return len(events), pending
 
 
-def fetch_league_payload(season: int, week: int, league_id: int, swid: str, espn_s2: str) -> bytes:
+def fetch_league_payload(
+    season: int, week: int | None, league_id: int, swid: str, espn_s2: str
+) -> bytes:
     url = (
         "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/"
         f"seasons/{season}/segments/0/leagues/{league_id}"
@@ -56,8 +58,9 @@ def fetch_league_payload(season: int, week: int, league_id: int, swid: str, espn
         ("view", "mMatchupScore"),
         ("view", "mTeam"),
         ("view", "mStandings"),
-        ("scoringPeriodId", str(week)),
     ]
+    if week is not None:
+        params.append(("scoringPeriodId", str(week)))
     headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 
     if requests is not None:

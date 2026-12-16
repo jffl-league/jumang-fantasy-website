@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from src.common.config import REPO_ROOT, resolve_league_context
+from src.common.config import REPO_ROOT, get_default_league_slug, resolve_league_context
 from src.common.constants import BJT
 from src.common.io import configure_utf8_stdout
 from src.common.protocol import emit_sync, say
@@ -57,10 +57,11 @@ def run_bootstrap(
         )
         return rc
 
-    if not league_slug or (league_slug == "elite" and not allow_default):
+    default_slug = get_default_league_slug(root)
+    if not league_slug or (league_slug == default_slug and not allow_default):
         detail = (
-            "拒绝冷启动：默认主盟 elite 不应通过 bootstrap 覆盖（如确需覆盖请加 --allow-default）"
-            if league_slug == "elite"
+            f"拒绝冷启动：默认主盟 {default_slug} 不应通过 bootstrap 覆盖（如确需覆盖请加 --allow-default）"
+            if league_slug == default_slug
             else "必须通过 --league 指定目标联盟 slug"
         )
         if not json_only:

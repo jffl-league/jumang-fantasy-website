@@ -33,6 +33,14 @@ def _lazy_handler(module_path: str, func_name: str = "main") -> SubcommandHandle
 
 
 COMMANDS: dict[str, tuple[str, SubcommandHandler]] = {
+    "discover": (
+        "自动探测当前 ESPN 凭据下可见的联盟及赛制兼容性",
+        _lazy_handler("src.espn.discover"),
+    ),
+    "add-league": (
+        "自动从 ESPN 拉取规则并生成 config/leagues/<slug>.json（可选 --bootstrap）",
+        _lazy_handler("src.league.add_league"),
+    ),
     "bootstrap": (
         "冷启动新联盟全流程：fetch → init → pbp → long → 凭据扫描（不部署线上）",
         _lazy_handler("src.league.bootstrap_flow"),

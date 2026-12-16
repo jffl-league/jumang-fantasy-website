@@ -709,12 +709,14 @@ function renderLeagueSwitch(manifest, activeSlug) {
   const activeEntry = list.find((item) => item.slug === activeSlug) || list[0];
   host.innerHTML =
     '<span class="ls-label">切换联盟</span>' +
+    '<div class="ls-tabs" role="tablist" aria-label="联盟列表">' +
     list
       .map((item) => {
         const isActive = item.slug === activeSlug;
         return `<button type="button" class="ls-tab${isActive ? ' active' : ''}" role="tab" aria-selected="${isActive}" data-league-switch="${esc(item.slug)}">${esc(item.shortName || item.name)}</button>`;
       })
       .join('') +
+    '</div>' +
     `<span class="ls-note">当前：${esc(activeEntry.name || activeEntry.slug)}</span>`;
   host.querySelectorAll('[data-league-switch]').forEach((btn) => {
     btn.addEventListener('click', () => {

@@ -1,6 +1,5 @@
 {
   "defaultLeague": "elite",
-  "leagues": ["elite", "rookie", "salarycap"],
   "defaultLeagueId": 1669256142,
   "defaultSeason": 2026,
   "defaultWeek": 13,

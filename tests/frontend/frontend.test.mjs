@@ -1262,3 +1262,12 @@ test('build-long --dry-run allows cross-week pre-game W15 playoff league with W1
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('build-long.cjs and fusion.js resolve defaultLeague dynamically without hardcoded elite check', () => {
+  const buildLongSrc = fs.readFileSync(path.join(SITE_DIR, 'build-long.cjs'), 'utf8');
+  const fusionSrc = fs.readFileSync(path.join(SITE_DIR, 'fusion.js'), 'utf8');
+  assert.match(buildLongSrc, /resolveDefaultLeague/);
+  assert.doesNotMatch(buildLongSrc, /LEAGUE_SLUG === 'elite'/);
+  assert.match(fusionSrc, /defaultLeague/);
+  assert.doesNotMatch(fusionSrc, /active\.slug !== 'elite'/);
+});

@@ -12,6 +12,7 @@ from src import sync
 from src.common.config import (
     REPO_ROOT,
     deep_merge,
+    get_default_league_slug,
     list_configured_leagues,
     load_league_config,
     resolve_league_context,
@@ -436,8 +437,41 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
 
         all_slugs = list_configured_leagues(REPO_ROOT)
         enabled_slugs = list_configured_leagues(REPO_ROOT, enabled_only=True)
-        self.assertEqual(all_slugs, ["elite", "rookie", "salarycap"])
-        self.assertEqual(enabled_slugs, ["elite", "rookie", "salarycap"])
+        default_slug = get_default_league_slug(REPO_ROOT)
+        self.assertEqual(all_slugs[0], default_slug)
+        self.assertTrue({"elite", "rookie", "salarycap"}.issubset(set(all_slugs)))
+        self.assertTrue(set(enabled_slugs).issubset(set(all_slugs)))
+
+        seen_data_dirs: set[Path] = set()
+        seen_raw_dirs: set[Path] = set()
+        seen_league_ids: set[int] = set()
+        elite_ctx = resolve_league_context(REPO_ROOT, default_slug)
+
+        manifest = build_leagues_manifest(REPO_ROOT)
+        manifest_by_slug = {item["slug"]: item for item in manifest["leagues"]}
+        self.assertEqual(manifest["defaultLeague"], default_slug)
+
+        for slug in all_slugs:
+            cfg = load_league_config(REPO_ROOT, league=slug)
+            self.assertEqual(cfg["slug"], slug)
+            lid = cfg.get("defaultLeagueId")
+            self.assertIsInstance(lid, int)
+            assert isinstance(lid, int)
+            self.assertNotIn(lid, seen_league_ids)
+            seen_league_ids.add(lid)
+            self.assertGreater(int(cfg.get("expectedTeams", 0)), 0)
+            self.assertGreaterEqual(int(cfg.get("divisions", 0)), 1)
+            self.assertTrue(cfg.get("rosterSlots"))
+
+            ctx = resolve_league_context(REPO_ROOT, slug)
+            self.assertNotIn(ctx.data_dir, seen_data_dirs)
+            self.assertNotIn(ctx.raw_dir, seen_raw_dirs)
+            seen_data_dirs.add(ctx.data_dir)
+            seen_raw_dirs.add(ctx.raw_dir)
+            self.assertEqual(ctx.pbp_cache_dir, elite_ctx.pbp_cache_dir)
+            if (ctx.data_dir / "league.json").is_file():
+                self.assertIn(slug, manifest_by_slug)
+                self.assertEqual(manifest_by_slug[slug]["leagueId"], lid)
 
         rookie_cfg = load_league_config(REPO_ROOT, league="rookie")
         self.assertEqual(rookie_cfg["defaultLeagueId"], 474092901)
@@ -480,53 +514,84 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
         self.assertTrue(sample_lg["playoffs"]["reseed"])
         self.assertEqual(sample_lg["playoffs"]["matchupPeriods"]["18"], [18])
 
-        elite_ctx = resolve_league_context(REPO_ROOT, "elite")
         rookie_ctx = resolve_league_context(REPO_ROOT, "rookie")
         salarycap_ctx = resolve_league_context(REPO_ROOT, "salarycap")
         self.assertEqual(rookie_ctx.data_dir, REPO_ROOT / "preview-fusion" / "data" / "rookie")
         self.assertEqual(rookie_ctx.raw_dir, REPO_ROOT / "espn_raw" / "rookie")
-        self.assertEqual(rookie_ctx.pbp_cache_dir, elite_ctx.pbp_cache_dir)
         self.assertEqual(rookie_ctx.bye_weeks_file, elite_ctx.data_dir / "bye-weeks.json")
         self.assertEqual(
             salarycap_ctx.data_dir, REPO_ROOT / "preview-fusion" / "data" / "salarycap"
         )
         self.assertEqual(salarycap_ctx.raw_dir, REPO_ROOT / "espn_raw" / "salarycap")
-        self.assertEqual(salarycap_ctx.pbp_cache_dir, elite_ctx.pbp_cache_dir)
 
-        manifest = build_leagues_manifest(REPO_ROOT)
-        self.assertEqual(
-            [item["slug"] for item in manifest["leagues"]], ["elite", "rookie", "salarycap"]
-        )
-        rookie_entry = manifest["leagues"][1]
-        self.assertEqual(rookie_entry["leagueId"], 474092901)
-        self.assertEqual(rookie_entry["dataDir"], "data/rookie")
-        self.assertEqual(rookie_entry["rules"]["divisions"], 1)
-        self.assertEqual(rookie_entry["rules"]["regularSeasonWeeks"], 15)
-        salarycap_entry = manifest["leagues"][2]
-        self.assertEqual(salarycap_entry["leagueId"], 1677762573)
-        self.assertEqual(salarycap_entry["dataDir"], "data/salarycap")
-        self.assertEqual(salarycap_entry["rules"]["divisions"], 1)
-        self.assertEqual(salarycap_entry["rules"]["regularSeasonWeeks"], 14)
-        self.assertFalse(salarycap_entry["rules"]["reseed"])
-
-        # Verify enabled_only=True still filters out leagues marked syncEnabled: false
+        # Verify single-source discovery & enabled_only=True filtering
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg_dir = root / "config"
             (cfg_dir / "rules").mkdir(parents=True)
             (cfg_dir / "leagues").mkdir(parents=True)
             (cfg_dir / "rules" / "common.json").write_text('{"provider": "espn"}', encoding="utf-8")
-            (cfg_dir / "league.json").write_text(
-                '{"defaultLeague": "elite", "leagues": ["elite", "draft"]}', encoding="utf-8"
+            (cfg_dir / "league.json").write_text('{"defaultLeague": "main"}', encoding="utf-8")
+            (cfg_dir / "leagues" / "main.json").write_text(
+                '{"slug": "main", "order": 0, "syncEnabled": true}', encoding="utf-8"
             )
-            (cfg_dir / "leagues" / "elite.json").write_text(
-                '{"slug": "elite", "syncEnabled": true}', encoding="utf-8"
+            (cfg_dir / "leagues" / "beta.json").write_text(
+                '{"slug": "beta", "order": 20, "syncEnabled": true}', encoding="utf-8"
+            )
+            (cfg_dir / "leagues" / "alpha.json").write_text(
+                '{"slug": "alpha", "order": 10, "syncEnabled": true}', encoding="utf-8"
             )
             (cfg_dir / "leagues" / "draft.json").write_text(
-                '{"slug": "draft", "syncEnabled": false}', encoding="utf-8"
+                '{"slug": "draft", "order": 30, "syncEnabled": false}', encoding="utf-8"
             )
-            self.assertEqual(list_configured_leagues(root), ["elite", "draft"])
-            self.assertEqual(list_configured_leagues(root, enabled_only=True), ["elite"])
+            self.assertEqual(list_configured_leagues(root), ["main", "alpha", "beta", "draft"])
+            self.assertEqual(
+                list_configured_leagues(root, enabled_only=True), ["main", "alpha", "beta"]
+            )
+
+    def test_custom_default_league_respected_in_avatars_and_manifest(self) -> None:
+        from src.league.avatars import localize_team_avatars
+        from src.league.manifest import build_leagues_manifest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "config"
+            (cfg_dir / "rules").mkdir(parents=True)
+            (cfg_dir / "leagues").mkdir(parents=True)
+            (cfg_dir / "rules" / "common.json").write_text('{"provider": "espn"}', encoding="utf-8")
+            (cfg_dir / "league.json").write_text('{"defaultLeague": "dynasty"}', encoding="utf-8")
+            (cfg_dir / "leagues" / "dynasty.json").write_text(
+                '{"slug": "dynasty", "defaultLeagueId": 1001, "name": "Dynasty"}',
+                encoding="utf-8",
+            )
+            (cfg_dir / "leagues" / "side.json").write_text(
+                '{"slug": "side", "defaultLeagueId": 1002, "name": "Side"}',
+                encoding="utf-8",
+            )
+            for _slug, rel_data, lid in (
+                ("dynasty", "preview-fusion/data", 1001),
+                ("side", "preview-fusion/data/side", 1002),
+            ):
+                d = root / rel_data
+                d.mkdir(parents=True, exist_ok=True)
+                (d / "league.json").write_text(
+                    json.dumps({"leagueId": lid, "season": 2026, "week": 1, "teams": []}),
+                    encoding="utf-8",
+                )
+
+            manifest = build_leagues_manifest(root)
+            self.assertEqual(manifest["defaultLeague"], "dynasty")
+
+            ctx = resolve_league_context(root, "dynasty")
+            lg = {"teams": [{"id": 7, "logo": "https://example.com/7.png"}]}
+            summary = localize_team_avatars(
+                lg,
+                ctx,
+                fetcher=lambda _u, **_kw: (200, "image/png", b"\x89PNG\r\n\x1a\nfake"),
+            )
+            self.assertEqual(summary["downloaded"], 1)
+            self.assertEqual(lg["teams"][0]["logo"], "assets/teams/7.png")
+            self.assertTrue((root / "preview-fusion" / "assets" / "teams" / "7.png").is_file())
 
     def test_unlocked_postseason_seeds_and_native_consolation_tiers(self) -> None:
         from src.league.builder import build_playoffs, build_teams
