@@ -11,6 +11,7 @@ from typing import Any
 from src.common.config import REPO_ROOT, LeagueContext, resolve_league_context
 from src.common.io import atomic_write, configure_utf8_stdout
 from src.common.protocol import emit_sync, say
+from src.league.avatars import localize_team_avatars
 from src.league.builder import (
     apply_league_format,
     build_playoffs,
@@ -227,6 +228,7 @@ def init_league_from_payload(
             "target": str(league_file),
         }
 
+    avatar_summary = localize_team_avatars(league, ctx, dry_run=False)
     ctx.data_dir.mkdir(parents=True, exist_ok=True)
     atomic_write(
         league_file,
@@ -275,6 +277,7 @@ def init_league_from_payload(
         "matchups": len(league["matchups"]),
         "reportRebuild": report_rebuild,
         "reportSync": report_sync,
+        "avatars": avatar_summary,
         "manifest": manifest_res,
     }
 
