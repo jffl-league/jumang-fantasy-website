@@ -160,7 +160,7 @@ npm run check:all
 3. **测试、手动触发与准点外部触发（可选）**：
    - 仅部署前端修改：可在 **Actions → Deploy Static Site → Run workflow** 手动选择 `production` / `preview`；或直接将前端 PR 合入 `prod`，即可自动触发部署。
    - GitHub `schedule` 仅在默认分支（`prod`）生效，且免费队列高峰期可能严重延迟或丢点（云端 `schedule` 触发已自动附带 `--allow-delayed`，即使迟到超过 3 小时也会回溯至最近检查点完成同步，不再静默空跑）；在 **Actions → Sync ESPN Data**（或一站式 **Sync ESPN & Deploy EdgeOne**）可随时选 `dev` 或 `prod` 分支手动触发（在 `dev` 测试推荐勾选 `dry_run=true` 或将 `deploy_env` 设为 `preview`，且仅 `prod` + `production` 会回写仓库）。
-   - **准点触发方案**：推荐使用 **腾讯云 SCF 云函数定时触发**（选中国香港或新加坡地域，按 6 检查点北京时间调用 GitHub `sync-data.yml` 的 `workflow_dispatch` API），与仓库内置 `schedule` 形成双保险（亦可选 cron-job.org 等外部定时服务）。
+   - **准点触发方案**：推荐使用 **腾讯云 SCF 云函数定时触发**（选中国香港或新加坡地域，按 6 检查点北京时间调用 `POST https://api.github.com/repos/jffl-league/jumang-fantasy-website/actions/workflows/sync-data.yml/dispatches`，请求体推荐 `{"ref": "prod"}`），与仓库内置 `schedule` 形成双保险（亦可选 cron-job.org 等外部定时服务）。注意 `sync-data.yml` 仅接收 `mode` / `league` / `dry_run` / `force` / `checkpoint` / `week` 6 个可选参数，若旧 SCF 请求体显式传入了 `deploy_env` 或 `deploy_always` 需一并删除以免触发 HTTP `422`；迁移过渡期间原 `sync-and-deploy.yml` 仍保持兼容。
    - 数据同步 Runner 会自动安装 `fonts-noto-cjk` 中文字体保证长图中文清晰，缓存 `_pbp_cache/` 加速；数据或长图有变化时会自动附带 `[skip ci]` 回写 `prod`，并由 `deploy-site.yml` 自动接力发布上线。
 
 ---
