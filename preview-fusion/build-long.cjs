@@ -144,26 +144,43 @@ function validateData() {
 
   if (!manifest || !Array.isArray(manifest.allowedIds) || !manifest.allowedIds.length)
     fail('pbp-manifest.allowedIds 为空');
+  if (!snapshot || (Array.isArray(snapshot) && !snapshot.length)) fail('pbp-snapshot 为空');
+
   const ids = manifest.allowedIds.slice().sort((a, b) => a - b);
+  const sameWeek = manifest.week == null || league.week == null || manifest.week === league.week;
   const twoSidedIds = new Set(
     league.matchups
       .filter((m) => m?.sides?.home?.teamId != null && m?.sides?.away?.teamId != null)
       .map((m) => m.id)
   );
+  const snapshotMatchupIds = new Set(
+    Array.isArray(snapshot?.matchups)
+      ? snapshot.matchups.map((m) => m?.id).filter((id) => Number.isInteger(id) && id > 0)
+      : []
+  );
+
   for (let i = 0; i < ids.length; i++) {
     if (i > 0 && ids[i] === ids[i - 1])
       fail('pbp-manifest.allowedIds 有重复：' + JSON.stringify(ids));
-    if (!twoSidedIds.has(ids[i]))
-      fail('pbp-manifest.allowedIds 含无效或轮空对局：' + JSON.stringify(ids));
+    if (sameWeek) {
+      if (!twoSidedIds.has(ids[i]))
+        fail('pbp-manifest.allowedIds 含无效或轮空对局：' + JSON.stringify(ids));
+    } else if (
+      !Number.isInteger(ids[i]) ||
+      ids[i] <= 0 ||
+      (snapshotMatchupIds.size > 0 && !snapshotMatchupIds.has(ids[i]))
+    ) {
+      fail('pbp-manifest.allowedIds 与跨周 pbp-snapshot 不一致：' + JSON.stringify(ids));
+    }
   }
   const regularAllTwoSided =
+    sameWeek &&
     twoSidedIds.size === league.matchups.length &&
     league.matchups.every((m) => !m?.playoffTierType || m.playoffTierType === 'NONE');
   if (regularAllTwoSided) {
     for (let i = 1; i < ids.length; i++)
       if (ids[i] !== ids[i - 1] + 1) fail('pbp-manifest.allowedIds 不连续：' + JSON.stringify(ids));
   }
-  if (!snapshot || (Array.isArray(snapshot) && !snapshot.length)) fail('pbp-snapshot 为空');
 
   const snapSha = sha(fs.readFileSync(path.join(DATA, 'pbp-snapshot.json')));
   if (!manifest.snapshotSha256 || manifest.snapshotSha256 !== snapSha)
