@@ -72,15 +72,21 @@ def _fake_stat(total, week):
 
 
 def _fake_payload(baseline, week, overrides=None, break_recon=()):
-    """按 league.json 的阵容造一份 ESPN 形状的 payload。"""
+    """按 league.json 的阵容造一份 ESPN 形状的 payload（兼容单侧 BYE 轮空对局）。"""
     overrides = overrides or {}
     schedule, teams = [], []
     for m in baseline.get("matchups") or []:
         mid = m.get("id")
         entry = {"id": mid, "matchupPeriodId": week, "winner": "UNDECIDED"}
+        if m.get("playoffTierType"):
+            entry["playoffTierType"] = m["playoffTierType"]
+        sides = m.get("sides") or {}
         for side in ("home", "away"):
+            side_obj = sides.get(side)
+            if not isinstance(side_obj, dict) or side_obj.get("teamId") is None:
+                continue
             entry[side] = {
-                "teamId": m["sides"][side]["teamId"],
+                "teamId": side_obj["teamId"],
                 "pointsByScoringPeriod": {},
                 "adjustment": 0,
             }
@@ -124,13 +130,18 @@ def _fake_payload(baseline, week, overrides=None, break_recon=()):
 
     for entry in schedule:
         mid = entry["id"]
-        home_n = starters_by_team.get(entry["home"]["teamId"], 0)
-        away_n = starters_by_team.get(entry["away"]["teamId"], 0)
-        home_pts, away_pts = overrides.get(mid, (float(home_n), float(away_n)))
-        entry["home"]["pointsByScoringPeriod"][str(week)] = home_pts
-        entry["away"]["pointsByScoringPeriod"][str(week)] = away_pts
+        home_side = entry.get("home")
+        away_side = entry.get("away")
+        home_n = starters_by_team.get(home_side["teamId"], 0) if home_side else 0
+        away_n = starters_by_team.get(away_side["teamId"], 0) if away_side else 0
+        default_pts = (float(home_n), float(away_n))
+        home_pts, away_pts = overrides.get(mid, default_pts)
+        if home_side is not None:
+            home_side["pointsByScoringPeriod"][str(week)] = home_pts
+        if away_side is not None:
+            away_side["pointsByScoringPeriod"][str(week)] = away_pts
         for side, pts in (("home", home_pts), ("away", away_pts)):
-            if (mid, side) in break_recon:
+            if side in entry and (mid, side) in break_recon:
                 entry[side]["pointsByScoringPeriod"][str(week)] = pts + 3.0
     return {
         "schedule": schedule,
@@ -142,8 +153,24 @@ def _fake_payload(baseline, week, overrides=None, break_recon=()):
 
 
 def self_test(baseline, week, byes):
-    matchup_ids = [m.get("id") for m in baseline.get("matchups") or [] if m.get("id") is not None]
-    target_id = 104 if 104 in matchup_ids else (matchup_ids[-1] if matchup_ids else 104)
+    matchups = [m for m in baseline.get("matchups") or [] if m.get("id") is not None]
+    matchup_ids = [m["id"] for m in matchups]
+    two_sided_ids = [
+        m["id"]
+        for m in matchups
+        if isinstance((m.get("sides") or {}).get("home"), dict)
+        and isinstance((m.get("sides") or {}).get("away"), dict)
+    ]
+    if 104 in two_sided_ids:
+        target_id = 104
+    elif two_sided_ids:
+        target_id = two_sided_ids[-1]
+    elif 104 in matchup_ids:
+        target_id = 104
+    elif matchup_ids:
+        target_id = matchup_ids[-1]
+    else:
+        target_id = 104
 
     say("自检 1/3：所有场次数据齐全且对账 → 期望全部 release（含 %s）" % target_id)
     good = _fake_payload(baseline, week)

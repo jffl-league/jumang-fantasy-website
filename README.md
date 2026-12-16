@@ -10,7 +10,9 @@ JFFL（巨蟒橄榄球范特西联盟）周报静态站及 ESPN / NFLverse 数�
 JFFL-Fantasy-Web/
 ├── .github/workflows/           GitHub Actions 自动化工作流
 │   ├── ci.yml                   PR / 分支门禁 CI（运行 npm run check:all）
-│   └── sync-and-deploy.yml      6 检查点云端定时同步、长图渲染与 EdgeOne 自动部署
+│   ├── deploy-site.yml          静态站轻量部署（合入 prod 自动发布、同步后接力上线、手动发布）
+│   ├── sync-data.yml            6 检查点云端定时数据同步、长图渲染与 prod 数据回写
+│   └── sync-and-deploy.yml      一站式手动入口（复用 sync-data → deploy-site，兼容原 SCF 调用）
 ├── preview-fusion/              静态站（部署根目录）
 │   ├── index.html               页面入口（双皮肤：荣耀版 / 经典版）
 │   ├── favicon.ico / manifest.json / sw.js / pwa.js  多端网站图标与 PWA 安装/缓存入口
@@ -134,7 +136,12 @@ npm run check:all
 
 ### 2.4 GitHub Actions 云端自动化与配置清单
 
-仓库已内置 [ci.yml](.github/workflows/ci.yml) 与 [sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml)，合入 `prod` 后即可摆脱本地 Windows 开机限制、在 GitHub Linux Runner 自动完成 6 检查点同步与 EdgeOne 上线：
+仓库已内置职责分离的自动化工作流，兼顾前端秒级发布与数据定时同步：
+
+- [ci.yml](.github/workflows/ci.yml)：PR / 分支质量门禁（运行 `npm run check:all`）。
+- [deploy-site.yml](.github/workflows/deploy-site.yml)（**Deploy Static Site**）：纯静态站轻量部署（约 20 秒，无需安装 Python 第三方库或 Chromium）。每次 PR 合入 `prod`（涉及 `preview-fusion/**`、`config/league.json`、`src/deploy/**`）即**自动部署上线**；也可手动 `Run workflow` 指定 `production` / `preview`，并会在 `Sync ESPN Data` 推送新数据后通过 `workflow_run` 自动接力发布。
+- [sync-data.yml](.github/workflows/sync-data.yml)（**Sync ESPN Data**）：负责 6 检查点 `schedule` 定时同步与 `bootstrap` 冷启动，完成 ESPN / PBP 抓取、周报长图渲染并将变更回写 `prod`。
+- [sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml)（**Sync ESPN & Deploy EdgeOne**）：保留为低频一站式手动入口（串联 `sync-data` → `deploy-site`，不含重复 `schedule`），并保持原文件名与参数向后兼容。
 
 1. **配置 GitHub Secrets**（仓库页面 → `Settings` → `Secrets and variables` → `Actions` → `New repository secret`）：
    - `ESPN_SWID`：精英盟 ESPN Cookie `SWID`
@@ -151,9 +158,10 @@ npm run check:all
    - `F` 全周收官：周二 20:07 / 21:07 BJT（`12:07 / 13:07 UTC`）
    - **可观测与 PBP 防限流**：工作流自动注入原生 `GITHUB_TOKEN`（PBP 拉取遇到 403/429 还会自动切换 GitHub Releases 直链下载）；每次运行都会计算调度漂移（`scheduleDriftMin`）、生成 Step Summary 诊断表格、上传 `logs/` 目录（含 `sync-summary.json` 与滚动 `sync-history.jsonl`，保留 30 天），并在 `prod` 正式变更或异常时同步更新只读状态快照 `preview-fusion/data/sync-status.json`。
 3. **测试、手动触发与准点外部触发（可选）**：
-   - GitHub `schedule` 仅在默认分支（`prod`）生效，且免费队列高峰期可能严重延迟或丢点（云端 `schedule` 触发已自动附带 `--allow-delayed`，即使迟到超过 3 小时也会回溯至最近检查点完成同步，不再静默空跑）；在 **Actions → Sync ESPN & Deploy EdgeOne → Run workflow** 可随时选 `dev` 或 `prod` 分支手动触发（在 `dev` 测试推荐勾选 `dry_run=true`，或将 `deploy_env` 设为 `preview` 验证 EdgeOne 预览环境，且仅 `prod` + `production` 会回写仓库）。
-   - **准点触发方案**：推荐使用 **腾讯云 SCF 云函数定时触发**（选中国香港或新加坡地域，按 6 检查点北京时间调用 GitHub `workflow_dispatch` API），与仓库内置 `schedule` 形成双保险（亦可选 cron-job.org 等外部定时服务）。
-   - 云端 Runner 会自动安装 `fonts-noto-cjk` 中文字体保证长图中文清晰，缓存 `_pbp_cache/` 加速；数据或长图有变化时会自动附带 `[skip ci]` 回写 `prod` 并部署上线。
+   - 仅部署前端修改：可在 **Actions → Deploy Static Site → Run workflow** 手动选择 `production` / `preview`；或直接将前端 PR 合入 `prod`，即可自动触发部署。
+   - GitHub `schedule` 仅在默认分支（`prod`）生效，且免费队列高峰期可能严重延迟或丢点（云端 `schedule` 触发已自动附带 `--allow-delayed`，即使迟到超过 3 小时也会回溯至最近检查点完成同步，不再静默空跑）；在 **Actions → Sync ESPN Data**（或一站式 **Sync ESPN & Deploy EdgeOne**）可随时选 `dev` 或 `prod` 分支手动触发（在 `dev` 测试推荐勾选 `dry_run=true` 或将 `deploy_env` 设为 `preview`，且仅 `prod` + `production` 会回写仓库）。
+   - **准点触发方案**：推荐使用 **腾讯云 SCF 云函数定时触发**（选中国香港或新加坡地域，按 6 检查点北京时间调用 `POST https://api.github.com/repos/jffl-league/jumang-fantasy-website/actions/workflows/sync-data.yml/dispatches`，请求体推荐 `{"ref": "prod"}`），与仓库内置 `schedule` 形成双保险（亦可选 cron-job.org 等外部定时服务）。注意 `sync-data.yml` 仅接收 `mode` / `league` / `dry_run` / `force` / `checkpoint` / `week` 6 个可选参数，若旧 SCF 请求体显式传入了 `deploy_env` 或 `deploy_always` 需一并删除以免触发 HTTP `422`；迁移过渡期间原 `sync-and-deploy.yml` 仍保持兼容。
+   - 数据同步 Runner 会自动安装 `fonts-noto-cjk` 中文字体保证长图中文清晰，缓存 `_pbp_cache/` 加速；数据或长图有变化时会自动附带 `[skip ci]` 回写 `prod`，并由 `deploy-site.yml` 自动接力发布上线。
 
 ---
 
