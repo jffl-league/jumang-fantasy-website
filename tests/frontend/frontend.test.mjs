@@ -1079,6 +1079,32 @@ test('playoffs resolveFormat handles elite, rookie single-division, and 4/6/8 te
   );
   assert.equal(sixFmt.teamCount, 6);
   assert.equal(sixFmt.relegationEnabled, false);
+
+  const salaryCapFmt = Playoffs.resolveFormat(
+    {
+      divisions: [{ id: 0, name: 'League Standings' }],
+      playoffs: {
+        teamCount: 7,
+        regularSeasonWeeks: 14,
+        hasSeparatePlayoffPeriods: true,
+        reseed: false,
+      },
+      rules: {
+        divisions: 1,
+        playoffTeams: 7,
+        regularSeasonWeeks: 14,
+        hasSeparatePlayoffPeriods: true,
+        reseed: false,
+        relegation: null,
+      },
+    },
+    Array.from({ length: 14 }, (_, i) => ({ id: i + 1 }))
+  );
+  assert.equal(salaryCapFmt.multiDivision, false);
+  assert.equal(salaryCapFmt.relegationEnabled, false);
+  assert.equal(salaryCapFmt.hasSeparatePlayoffPeriods, true);
+  assert.equal(salaryCapFmt.teamCount, 7);
+  assert.equal(salaryCapFmt.regularSeasonWeeks, 14);
 });
 
 test('app.js lifts hardcoded 16-team check and wires slotDuel/standings to resolveLeagueRules', () => {

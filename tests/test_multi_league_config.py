@@ -436,8 +436,8 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
 
         all_slugs = list_configured_leagues(REPO_ROOT)
         enabled_slugs = list_configured_leagues(REPO_ROOT, enabled_only=True)
-        self.assertEqual(all_slugs, ["elite", "rookie"])
-        self.assertEqual(enabled_slugs, ["elite", "rookie"])
+        self.assertEqual(all_slugs, ["elite", "rookie", "salarycap"])
+        self.assertEqual(enabled_slugs, ["elite", "rookie", "salarycap"])
 
         rookie_cfg = load_league_config(REPO_ROOT, league="rookie")
         self.assertEqual(rookie_cfg["defaultLeagueId"], 474092901)
@@ -448,6 +448,21 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
         self.assertTrue(rookie_cfg["reseed"])
         self.assertIsNone(rookie_cfg["relegation"])
         self.assertTrue(rookie_cfg["syncEnabled"])
+
+        salarycap_cfg = load_league_config(REPO_ROOT, league="salarycap")
+        self.assertEqual(salarycap_cfg["defaultLeagueId"], 1677762573)
+        self.assertEqual(salarycap_cfg["expectedTeams"], 14)
+        self.assertEqual(salarycap_cfg["divisions"], 1)
+        self.assertEqual(salarycap_cfg["regularSeasonWeeks"], 14)
+        self.assertEqual(salarycap_cfg["playoffTeams"], 7)
+        self.assertTrue(salarycap_cfg["hasSeparatePlayoffPeriods"])
+        self.assertFalse(salarycap_cfg["reseed"])
+        self.assertFalse(salarycap_cfg["lockPostseasonSeeds"])
+        self.assertIsNone(salarycap_cfg["relegation"])
+        self.assertTrue(salarycap_cfg["syncEnabled"])
+        self.assertEqual(len(salarycap_cfg["rosterSlots"]), 14)
+        for slot in ("DT", "DE", "LB", "CB", "S"):
+            self.assertIn(slot, salarycap_cfg["rosterSlots"])
 
         # apply_league_format expands matchupPeriods to W16-W18 when hasSeparatePlayoffPeriods=True
         sample_lg = {
@@ -467,18 +482,32 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
 
         elite_ctx = resolve_league_context(REPO_ROOT, "elite")
         rookie_ctx = resolve_league_context(REPO_ROOT, "rookie")
+        salarycap_ctx = resolve_league_context(REPO_ROOT, "salarycap")
         self.assertEqual(rookie_ctx.data_dir, REPO_ROOT / "preview-fusion" / "data" / "rookie")
         self.assertEqual(rookie_ctx.raw_dir, REPO_ROOT / "espn_raw" / "rookie")
         self.assertEqual(rookie_ctx.pbp_cache_dir, elite_ctx.pbp_cache_dir)
         self.assertEqual(rookie_ctx.bye_weeks_file, elite_ctx.data_dir / "bye-weeks.json")
+        self.assertEqual(
+            salarycap_ctx.data_dir, REPO_ROOT / "preview-fusion" / "data" / "salarycap"
+        )
+        self.assertEqual(salarycap_ctx.raw_dir, REPO_ROOT / "espn_raw" / "salarycap")
+        self.assertEqual(salarycap_ctx.pbp_cache_dir, elite_ctx.pbp_cache_dir)
 
         manifest = build_leagues_manifest(REPO_ROOT)
-        self.assertEqual([item["slug"] for item in manifest["leagues"]], ["elite", "rookie"])
+        self.assertEqual(
+            [item["slug"] for item in manifest["leagues"]], ["elite", "rookie", "salarycap"]
+        )
         rookie_entry = manifest["leagues"][1]
         self.assertEqual(rookie_entry["leagueId"], 474092901)
         self.assertEqual(rookie_entry["dataDir"], "data/rookie")
         self.assertEqual(rookie_entry["rules"]["divisions"], 1)
         self.assertEqual(rookie_entry["rules"]["regularSeasonWeeks"], 15)
+        salarycap_entry = manifest["leagues"][2]
+        self.assertEqual(salarycap_entry["leagueId"], 1677762573)
+        self.assertEqual(salarycap_entry["dataDir"], "data/salarycap")
+        self.assertEqual(salarycap_entry["rules"]["divisions"], 1)
+        self.assertEqual(salarycap_entry["rules"]["regularSeasonWeeks"], 14)
+        self.assertFalse(salarycap_entry["rules"]["reseed"])
 
         # Verify enabled_only=True still filters out leagues marked syncEnabled: false
         with tempfile.TemporaryDirectory() as tmp:

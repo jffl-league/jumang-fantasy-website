@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "defaultLeague": "elite",
-  "generatedAt": "2026-12-16T04:19:20+00:00",
+  "generatedAt": "2026-12-16T22:15:44+00:00",
   "leagues": [
     {
       "slug": "elite",
@@ -110,6 +110,69 @@
           "DB",
           "DB",
           "DP",
+          "D/ST",
+          "K"
+        ],
+        "seatThresholds": {
+          "secure": 0.95,
+          "favorite": 0.8,
+          "battle": 0.4,
+          "chase": 0.1,
+          "divisionLeader": 0.8,
+          "divisionChallenger": 0.4
+        },
+        "tiebreakers": [
+          "winRate",
+          "divisionWinRate",
+          "pointsFor",
+          "teamId"
+        ]
+      },
+      "capabilities": {
+        "pbp": false,
+        "report": true,
+        "longReport": false
+      }
+    },
+    {
+      "slug": "salarycap",
+      "name": "巨蟒橄榄球范特西工资帽盟",
+      "shortName": "工资帽盟",
+      "leagueId": 1677762573,
+      "season": 2026,
+      "week": 15,
+      "dataDir": "data/salarycap",
+      "longReport": "data/salarycap/周报长图.png",
+      "buildInfo": "data/salarycap/build-info.json",
+      "syncStatus": "data/salarycap/sync-status.json",
+      "brand": {
+        "title": "巨蟒橄榄球范特西工资帽盟",
+        "code": "JFFL-CAP",
+        "established": 2026,
+        "logo": "assets/jffl-logo.webp",
+        "qrcode": "assets/jffl-qrcode.png"
+      },
+      "rules": {
+        "divisions": 1,
+        "playoffTeams": 7,
+        "regularSeasonWeeks": 14,
+        "hasSeparatePlayoffPeriods": true,
+        "reseed": false,
+        "lockPostseasonSeeds": false,
+        "relegation": null,
+        "rosterSlots": [
+          "QB",
+          "RB",
+          "RB",
+          "WR",
+          "WR",
+          "TE",
+          "FLEX",
+          "DT",
+          "DE",
+          "LB",
+          "CB",
+          "S",
           "D/ST",
           "K"
         ],

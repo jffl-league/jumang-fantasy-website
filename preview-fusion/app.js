@@ -682,6 +682,17 @@ function applyLeagueBrand(entry, leagueData) {
   if (espnLink && lid) {
     espnLink.setAttribute('href', `https://fantasy.espn.com/football/league?leagueId=${lid}`);
   }
+  const teamCount = Array.isArray(leagueData?.teams) ? leagueData.teams.length : 0;
+  if (teamCount > 0) {
+    const heroTeamCount = $('#hero-team-count');
+    if (heroTeamCount) heroTeamCount.textContent = String(teamCount);
+    const heroTeamBadge = $('#hero-team-badge');
+    if (heroTeamBadge) heroTeamBadge.textContent = `${teamCount} 支球队`;
+  }
+  if (leagueData?.season) {
+    const heroSeason = $('#hero-season');
+    if (heroSeason) heroSeason.textContent = `${leagueData.season} 赛季`;
+  }
   $('#data-banner').innerHTML =
     `<span class="pill">ESPN 数据</span><span>${esc(leagueName)} · ${leagueData.season} 赛季 · 真实数据快照，非实时比分</span>`;
 }
