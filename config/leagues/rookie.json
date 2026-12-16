@@ -10,6 +10,7 @@
   "regularSeasonWeeks": 15,
   "hasSeparatePlayoffPeriods": true,
   "reseed": true,
+  "lockPostseasonSeeds": false,
   "relegation": null,
   "lockedPlayoffSeeds": {},
   "paths": {

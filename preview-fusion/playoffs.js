@@ -258,7 +258,11 @@ function renderPlayoffs() {
   if (!projected && scheduled(first).length === 3) {
     const round = scheduled(first),
       ids = new Set(round.flatMap((m) => [m.sides.home.teamId, m.sides.away.teamId]));
-    const bye = seeds.find((t) => !ids.has(t.id));
+    const byeMatch = official.find(
+      (m) => m.matchupPeriod === first && Boolean(m.sides?.home) !== Boolean(m.sides?.away)
+    );
+    const byeSide = byeMatch ? byeMatch.sides.home || byeMatch.sides.away : null;
+    const bye = (byeSide ? byId(byeSide.teamId) : null) || seeds.find((t) => !ids.has(t.id));
     firstCards =
       (bye
         ? card(
@@ -335,13 +339,87 @@ function renderPlayoffs() {
 
 function renderConsolation() {
   const section = document.querySelector('#consolation'),
+    titleEl = document.querySelector('#consolation-title'),
     root = document.querySelector('#consolation-bracket'),
     badge = document.querySelector('#consolation-badge'),
     intro = document.querySelector('#consolation-intro'),
     footnote = document.querySelector('#consolation-footnote');
   if (!root || !badge || !intro || !footnote) return;
   const format = resolveFormat(league, teams);
-  if (!format.relegationEnabled || format.ladder !== 'jffl-16-9') {
+  if (format.relegationEnabled && format.ladder === 'jffl-16-9') {
+    if (titleEl) {
+      titleEl.innerHTML =
+        '排位与保级赛程树<span class="section-sub">第 8 名轮空，相邻捉对决出保级名额。</span>';
+    }
+  } else if (format.hasSeparatePlayoffPeriods && !format.relegationEnabled) {
+    if (section) /** @type {HTMLElement} */ (section).hidden = false;
+    if (titleEl) {
+      titleEl.innerHTML =
+        '排位赛与安慰赛程<span class="section-sub">直接同步 ESPN 官方季后赛排位赛程。</span>';
+    }
+    const settings = league.playoffs || {};
+    const cons = Array.isArray(settings.consolationMatchups) ? settings.consolationMatchups : [];
+    const weekLabel = (p) => {
+      const a = settings.matchupPeriods?.[p];
+      return a?.length ? `WEEK ${a.join(' / ')}` : `第 ${p} 周`;
+    };
+    if (!cons.length) {
+      badge.textContent = '等待 ESPN 生成排位赛程';
+      intro.innerHTML = `<strong>按 ESPN 官方赛制自动推进 · 不锁种子、不自定义赛程</strong><span>常规赛第 ${format.regularSeasonWeeks} 周结束后，本站将直接同步展示 ESPN 官方生成的排位赛与安慰赛对阵及比分。</span>`;
+      root.innerHTML = '';
+      footnote.innerHTML = `<span class="playoff-rule">排位规则</span>本联盟季后赛与排位赛完全遵循 ESPN 官方赛程与排名。<span class="playoff-source">数据时间 ${stamp(league.syncedAt)}（北京时间）</span>`;
+      return;
+    }
+    const tierLabel = (tier) => {
+      if (tier === 'WINNERS_CONSOLATION_LADDER') return '胜者安慰赛';
+      return '排位赛';
+    };
+    const rowHtml = (t, pts, isWinner) =>
+      `<button class="bracket-team${isWinner ? ' is-winner' : ''}" data-playoff-team="${t.id}" aria-label="查看${esc(t.name)}的球队详情"><span class="bracket-seed">${t.rank || '—'}</span>${avatar(t.logo, t.name)}<span class="bracket-name"><b>${esc(t.name)}</b><small>${esc(manager(t))}</small></span>${pts ? `<span class="bracket-score">${pts}</span>` : ''}</button>`;
+    const cardHtml = (m, idx) => {
+      const homeSide = m.sides?.home;
+      const awaySide = m.sides?.away;
+      const showScore =
+        m.winner !== 'UNDECIDED' ||
+        (typeof homeSide?.points === 'number' && homeSide.points > 0) ||
+        (typeof awaySide?.points === 'number' && awaySide.points > 0);
+      const sideRow = (side, sideKey) => {
+        if (!side || side.teamId == null) return '';
+        const t = byId(side.teamId);
+        if (!t) {
+          return '<div class="bracket-team bracket-placeholder"><span class="bracket-seed">—</span><span class="bracket-name"><b>球队待定</b><small>等待 ESPN 更新</small></span></div>';
+        }
+        const pts = showScore && typeof side.points === 'number' ? fixed(side.points) : '';
+        return rowHtml(t, pts, m.winner === sideKey);
+      };
+      const isBye = Boolean(homeSide?.teamId != null) !== Boolean(awaySide?.teamId != null);
+      const label = `${tierLabel(m.playoffTierType)} ${idx + 1}`;
+      const rows = isBye
+        ? (homeSide?.teamId != null ? sideRow(homeSide, 'HOME') : sideRow(awaySide, 'AWAY')) +
+          '<div class="bye-note">BYE · 轮空</div>'
+        : sideRow(awaySide, 'AWAY') + sideRow(homeSide, 'HOME');
+      return `<div class="bracket-game${isBye ? ' bracket-bye' : ''}"><div class="bracket-game-label">${esc(label)}</div>${rows}</div>`;
+    };
+    const periods = [
+      ...new Set(cons.map((m) => Number(m.matchupPeriod)).filter(Number.isFinite)),
+    ].sort((a, b) => a - b);
+    const colsHtml = periods
+      .map((p, rIdx) => {
+        const roundMatches = cons.filter((m) => Number(m.matchupPeriod) === p);
+        return `<div class="espn-consolation-col"><div class="bracket-head"><span>${weekLabel(p)}</span><h3>第 ${rIdx + 1} 轮</h3></div><div class="espn-consolation-games">${roundMatches.map(cardHtml).join('')}</div></div>`;
+      })
+      .join('');
+    badge.textContent = 'ESPN 官方排位赛程';
+    intro.innerHTML =
+      '<strong>已同步 ESPN 官方排位与安慰赛对阵</strong><span>以下对阵、轮空与比分均直接源自 ESPN 官方赛程（不锁种子、不自定义改写）。</span>';
+    root.innerHTML = `<div class="espn-consolation-grid">${colsHtml}</div>`;
+    footnote.innerHTML = `<span class="playoff-rule">排位规则</span>完全同步 ESPN 官方季后赛与排位赛结果。<span class="playoff-source">数据时间 ${stamp(league.syncedAt)}（北京时间）</span>`;
+    root
+      .querySelectorAll('[data-playoff-team]')
+      .forEach((b) => (b.onclick = () => openTeam(+b.dataset.playoffTeam)));
+    images();
+    return;
+  } else {
     if (section) /** @type {HTMLElement} */ (section).hidden = true;
     root.innerHTML = '';
     footnote.innerHTML = '';

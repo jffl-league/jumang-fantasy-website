@@ -106,6 +106,7 @@ def build_initial_league(
     playoffs = _build_playoffs_skeleton(payload, cfg)
     reg_weeks = int(playoffs.get("regularSeasonWeeks") or 14)
     is_postseason = resolved_week > reg_weeks
+    lock_postseason = bool(cfg.get("lockPostseasonSeeds", True))
 
     teams: list[dict[str, Any]] = []
     for src in payload.get("teams") or []:
@@ -120,7 +121,7 @@ def build_initial_league(
         division = record.get("division") or {}
         rank = (
             locked_seeds[tid]
-            if (is_postseason and locked_seeds and tid in locked_seeds)
+            if (is_postseason and lock_postseason and locked_seeds and tid in locked_seeds)
             else (src.get("playoffSeed") or 0)
         )
         team_obj: dict[str, Any] = {

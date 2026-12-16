@@ -1039,5 +1039,8 @@ test('frontend modules route fetches via JFFLLeagueRegistry and longreport uses 
   const styleSrc = fs.readFileSync(path.join(SITE_DIR, 'style.css'), 'utf8');
   assert.match(playoffsSrc, /league\.matchupPeriod\s*\|\|\s*league\.week/);
   assert.match(playoffsSrc, /bracket-seeds-grid/);
+  assert.match(playoffsSrc, /espn-consolation-grid/);
+  assert.match(playoffsSrc, /直接同步 ESPN 官方季后赛排位赛程/);
   assert.match(styleSrc, /\.bracket-seeds-grid/);
+  assert.match(styleSrc, /\.espn-consolation-grid/);
 });
