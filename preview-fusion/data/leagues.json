@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "defaultLeague": "elite",
-  "generatedAt": "2026-12-16T00:38:41+00:00",
+  "generatedAt": "2026-12-16T04:19:20+00:00",
   "leagues": [
     {
       "slug": "elite",
@@ -93,8 +93,8 @@
         "divisions": 1,
         "playoffTeams": 7,
         "regularSeasonWeeks": 15,
-        "hasSeparatePlayoffPeriods": false,
-        "reseed": false,
+        "hasSeparatePlayoffPeriods": true,
+        "reseed": true,
         "relegation": null,
         "rosterSlots": [
           "QB",

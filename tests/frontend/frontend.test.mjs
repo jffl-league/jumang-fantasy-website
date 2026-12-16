@@ -1034,4 +1034,10 @@ test('frontend modules route fetches via JFFLLeagueRegistry and longreport uses 
   assert.match(longReportSrc, /os\.tmpdir\(\)/);
   assert.match(fusionSrc, /capabilities\.longReport !== false/);
   assert.match(fusionSrc, /周报长图待生成/);
+
+  const playoffsSrc = fs.readFileSync(path.join(SITE_DIR, 'playoffs.js'), 'utf8');
+  const styleSrc = fs.readFileSync(path.join(SITE_DIR, 'style.css'), 'utf8');
+  assert.match(playoffsSrc, /league\.matchupPeriod\s*\|\|\s*league\.week/);
+  assert.match(playoffsSrc, /bracket-seeds-grid/);
+  assert.match(styleSrc, /\.bracket-seeds-grid/);
 });

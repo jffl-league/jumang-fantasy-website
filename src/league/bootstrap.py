@@ -49,10 +49,24 @@ def _build_playoffs_skeleton(payload: dict[str, Any], cfg: dict[str, Any]) -> di
     team_count = int(cfg.get("playoffTeams") or sched_cfg.get("playoffTeamCount") or 7)
     round_len = int(sched_cfg.get("playoffMatchupPeriodLength") or 1)
     raw_periods = sched_cfg.get("matchupPeriods")
+    has_sep = bool(cfg.get("hasSeparatePlayoffPeriods", True))
+    rounds = (2 if team_count == 4 else 3) if has_sep else 0
     periods = (
         {str(k): list(v) for k, v in raw_periods.items()}
         if isinstance(raw_periods, dict) and raw_periods
-        else {str(p): [p] for p in range(1, reg_weeks + 1)}
+        else {
+            str(p): (
+                [p]
+                if p <= reg_weeks
+                else list(
+                    range(
+                        reg_weeks + 1 + (p - reg_weeks - 1) * round_len,
+                        reg_weeks + 1 + (p - reg_weeks) * round_len,
+                    )
+                )
+            )
+            for p in range(1, reg_weeks + rounds + 1)
+        }
     )
     playoffs: dict[str, Any] = {
         "teamCount": team_count,

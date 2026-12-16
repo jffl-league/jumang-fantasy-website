@@ -8,8 +8,8 @@
   "divisions": 1,
   "playoffTeams": 7,
   "regularSeasonWeeks": 15,
-  "hasSeparatePlayoffPeriods": false,
-  "reseed": false,
+  "hasSeparatePlayoffPeriods": true,
+  "reseed": true,
   "relegation": null,
   "lockedPlayoffSeeds": {},
   "paths": {

@@ -444,10 +444,26 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
         self.assertEqual(rookie_cfg["divisions"], 1)
         self.assertEqual(rookie_cfg["regularSeasonWeeks"], 15)
         self.assertEqual(rookie_cfg["playoffTeams"], 7)
-        self.assertFalse(rookie_cfg["hasSeparatePlayoffPeriods"])
-        self.assertFalse(rookie_cfg["reseed"])
+        self.assertTrue(rookie_cfg["hasSeparatePlayoffPeriods"])
+        self.assertTrue(rookie_cfg["reseed"])
         self.assertIsNone(rookie_cfg["relegation"])
         self.assertTrue(rookie_cfg["syncEnabled"])
+
+        # apply_league_format expands matchupPeriods to W16-W18 when hasSeparatePlayoffPeriods=True
+        sample_lg = {
+            "teams": [{"id": 1, "divisionId": 0, "wins": 8, "losses": 6, "ties": 0}],
+            "playoffs": {
+                "teamCount": 7,
+                "regularSeasonWeeks": 15,
+                "hasSeparatePlayoffPeriods": False,
+                "reseed": False,
+                "matchupPeriods": {str(i): [i] for i in range(1, 16)},
+            },
+        }
+        apply_league_format(sample_lg, rookie_cfg)
+        self.assertTrue(sample_lg["playoffs"]["hasSeparatePlayoffPeriods"])
+        self.assertTrue(sample_lg["playoffs"]["reseed"])
+        self.assertEqual(sample_lg["playoffs"]["matchupPeriods"]["18"], [18])
 
         elite_ctx = resolve_league_context(REPO_ROOT, "elite")
         rookie_ctx = resolve_league_context(REPO_ROOT, "rookie")
