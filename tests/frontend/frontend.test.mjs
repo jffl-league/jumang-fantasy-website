@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -285,7 +287,14 @@ test('repository data snapshot and manifest integrity regression check', () => {
   const report = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'friend-report.json'), 'utf8'));
 
   assert.equal(league.teams.length, 16);
-  assert.equal(league.matchups.length, 8);
+  const isPlayoffs = league.matchups.some(
+    (m) => m?.playoffTierType && m.playoffTierType !== 'NONE'
+  );
+  if (isPlayoffs) {
+    assert.ok(league.matchups.length >= 1 && league.matchups.length <= league.teams.length);
+  } else {
+    assert.equal(league.matchups.length, league.teams.length / 2);
+  }
   assert.equal(manifest.snapshotSha256, snapSha);
   assert.ok(Weekly.valid(report, report.season, report.week));
 });
@@ -1157,4 +1166,73 @@ test('frontend modules route fetches via JFFLLeagueRegistry and longreport uses 
   assert.match(playoffsSrc, /直接同步 ESPN 官方季后赛排位赛程/);
   assert.match(styleSrc, /\.bracket-seeds-grid/);
   assert.match(styleSrc, /\.espn-consolation-grid/);
+});
+
+test('build-long --dry-run allows cross-week pre-game W15 playoff league with W14 PBP snapshot', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'jffl-crossweek-dryrun-'));
+  try {
+    const tmpDataDir = path.join(tmpRoot, 'preview-fusion', 'data');
+    fs.mkdirSync(tmpDataDir, { recursive: true });
+    for (const file of [
+      'bye-weeks.json',
+      'friend-report.json',
+      'matchup-history.json',
+      'pbp-manifest.json',
+      'pbp-seed.json',
+      'pbp-snapshot.json',
+    ]) {
+      fs.copyFileSync(path.join(DATA_DIR, file), path.join(tmpDataDir, file));
+    }
+
+    const baseLeague = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'league.json'), 'utf8'));
+    const teamIds = baseLeague.teams.map((t) => t.id);
+    const w15Matchups = [
+      {
+        id: 113,
+        winner: 'UNDECIDED',
+        status: 'progress',
+        playoffTierType: 'WINNERS_BRACKET',
+        sides: { home: { teamId: teamIds[0], points: 0, projection: 200 }, away: null },
+      },
+      ...[
+        [114, 1, 2],
+        [115, 3, 4],
+        [116, 5, 6],
+        [117, 7, 8],
+        [118, 9, 10],
+        [119, 11, 12],
+        [120, 13, 14],
+      ].map(([id, h, a]) => ({
+        id,
+        winner: 'UNDECIDED',
+        status: 'progress',
+        playoffTierType: id <= 116 ? 'WINNERS_BRACKET' : 'LOSERS_CONSOLATION_LADDER',
+        sides: {
+          home: { teamId: teamIds[h], points: 0, projection: 190 },
+          away: { teamId: teamIds[a], points: 0, projection: 185 },
+        },
+      })),
+      {
+        id: 121,
+        winner: 'UNDECIDED',
+        status: 'progress',
+        playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+        sides: { home: { teamId: teamIds[15], points: 0, projection: 170 }, away: null },
+      },
+    ];
+    fs.writeFileSync(
+      path.join(tmpDataDir, 'league.json'),
+      JSON.stringify({ ...baseLeague, week: 15, matchups: w15Matchups }),
+      'utf8'
+    );
+
+    const out = execFileSync(
+      process.execPath,
+      [path.join(SITE_DIR, 'build-long.cjs'), `--root=${tmpRoot}`, '--dry-run'],
+      { encoding: 'utf8' }
+    );
+    assert.match(out, /数据校验通过：/);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });
