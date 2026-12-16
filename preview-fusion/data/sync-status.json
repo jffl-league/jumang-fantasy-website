@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-16T13:52:35+08:00",
-  "lastSuccessAt": "2026-12-16T13:52:35+08:00",
+  "updatedAt": "2026-12-16T15:30:10+08:00",
+  "lastSuccessAt": "2026-12-16T15:30:10+08:00",
   "latest": {
-    "runId": "49729839788",
-    "trigger": "schedule",
-    "startedAt": "2026-12-16T13:51:59+08:00",
-    "finishedAt": "2026-12-16T13:52:35+08:00",
-    "durationSec": 36.12,
+    "runId": "49744169856",
+    "trigger": "workflow_dispatch",
+    "startedAt": "2026-12-16T15:30:06+08:00",
+    "finishedAt": "2026-12-16T15:30:10+08:00",
+    "durationSec": 3.98,
     "status": "SYNCED",
     "exitCode": 0,
     "changed": true,
     "deployed": false,
     "checkpoint": "F",
     "targetAt": "2026-12-15T20:00+08:00",
-    "scheduleDriftMin": 1072.0,
+    "scheduleDriftMin": 1170.1,
     "inWindow": false,
     "failedStage": null,
     "deployUrl": null,
@@ -22,29 +22,69 @@
       "fetch": {
         "status": "FETCHED",
         "exitCode": 0,
-        "durationSec": 0.79,
-        "week": 14
+        "durationSec": 1.19,
+        "week": 15
       },
       "build": {
         "status": "BUILT",
         "exitCode": 0,
-        "durationSec": 0.23,
-        "week": 14
+        "durationSec": 0.33,
+        "week": 15
       },
       "pbp": {
-        "status": "NO_CHANGE",
+        "status": "SKIP_NO_GAMES",
         "exitCode": 0,
-        "durationSec": 4.56,
-        "week": 14
+        "durationSec": 2.44,
+        "week": 15
       },
       "long": {
-        "status": "OK",
-        "exitCode": 0,
-        "durationSec": 30.54
+        "status": "SKIPPED_STALE_PBP",
+        "exitCode": 0
       }
     }
   },
   "history": [
+    {
+      "runId": "49744169856",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-16T15:30:06+08:00",
+      "finishedAt": "2026-12-16T15:30:10+08:00",
+      "durationSec": 3.98,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "F",
+      "targetAt": "2026-12-15T20:00+08:00",
+      "scheduleDriftMin": 1170.1,
+      "inWindow": false,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 1.19,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.33,
+          "week": 15
+        },
+        "pbp": {
+          "status": "SKIP_NO_GAMES",
+          "exitCode": 0,
+          "durationSec": 2.44,
+          "week": 15
+        },
+        "long": {
+          "status": "SKIPPED_STALE_PBP",
+          "exitCode": 0
+        }
+      }
+    },
     {
       "runId": "49729839788",
       "trigger": "schedule",

@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-16T13:52:38+08:00",
-  "lastSuccessAt": "2026-12-16T13:52:38+08:00",
+  "updatedAt": "2026-12-16T15:30:14+08:00",
+  "lastSuccessAt": "2026-12-16T15:30:14+08:00",
   "latest": {
-    "runId": "49729839788",
-    "trigger": "schedule",
-    "startedAt": "2026-12-16T13:52:35+08:00",
-    "finishedAt": "2026-12-16T13:52:38+08:00",
-    "durationSec": 2.93,
+    "runId": "49744169856",
+    "trigger": "workflow_dispatch",
+    "startedAt": "2026-12-16T15:30:10+08:00",
+    "finishedAt": "2026-12-16T15:30:14+08:00",
+    "durationSec": 3.81,
     "status": "SYNCED",
     "exitCode": 0,
     "changed": true,
     "deployed": false,
     "checkpoint": "F",
     "targetAt": "2026-12-15T20:00+08:00",
-    "scheduleDriftMin": 1072.6,
+    "scheduleDriftMin": 1170.2,
     "inWindow": false,
     "failedStage": null,
     "deployUrl": null,
@@ -22,19 +22,19 @@
       "fetch": {
         "status": "FETCHED",
         "exitCode": 0,
-        "durationSec": 0.84,
+        "durationSec": 0.85,
         "week": 15
       },
       "build": {
         "status": "BUILT",
         "exitCode": 0,
-        "durationSec": 0.26,
+        "durationSec": 1.4,
         "week": 15
       },
       "pbp": {
         "status": "SKIP_NO_GAMES",
         "exitCode": 0,
-        "durationSec": 1.84,
+        "durationSec": 1.56,
         "week": 15
       },
       "long": {
@@ -44,6 +44,47 @@
     }
   },
   "history": [
+    {
+      "runId": "49744169856",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-16T15:30:10+08:00",
+      "finishedAt": "2026-12-16T15:30:14+08:00",
+      "durationSec": 3.81,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "F",
+      "targetAt": "2026-12-15T20:00+08:00",
+      "scheduleDriftMin": 1170.2,
+      "inWindow": false,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 0.85,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 1.4,
+          "week": 15
+        },
+        "pbp": {
+          "status": "SKIP_NO_GAMES",
+          "exitCode": 0,
+          "durationSec": 1.56,
+          "week": 15
+        },
+        "long": {
+          "status": "SKIPPED_NO_PBP",
+          "exitCode": 0
+        }
+      }
+    },
     {
       "runId": "49729839788",
       "trigger": "schedule",

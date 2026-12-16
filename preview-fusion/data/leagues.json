@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "defaultLeague": "elite",
-  "generatedAt": "2026-12-16T04:19:20+00:00",
+  "generatedAt": "2026-12-16T07:30:12+00:00",
   "leagues": [
     {
       "slug": "elite",
@@ -9,7 +9,7 @@
       "shortName": "精英盟",
       "leagueId": 1669256142,
       "season": 2026,
-      "week": 14,
+      "week": 15,
       "dataDir": "data",
       "longReport": "周报长图.png",
       "buildInfo": "build-info.json",
@@ -95,6 +95,7 @@
         "regularSeasonWeeks": 15,
         "hasSeparatePlayoffPeriods": true,
         "reseed": true,
+        "lockPostseasonSeeds": false,
         "relegation": null,
         "rosterSlots": [
           "QB",

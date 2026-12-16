@@ -5,7 +5,7 @@
   "season": 2026,
   "week": 15,
   "matchupPeriod": 15,
-  "syncedAt": "2026-12-16T05:52:36.534454+00:00",
+  "syncedAt": "2026-12-16T07:30:11.859727+00:00",
   "standingsUpdatedAt": 1797324196910,
   "syncMode": "snapshot",
   "teams": [
@@ -20,7 +20,7 @@
           "nickname": "ESPNFAN9053755449"
         }
       ],
-      "logo": "https://mystique-api.fantasy.espn.com/apis/v1/domains/lm/images/2ba88100-b6e7-11f1-a469-5f3d2e2e57e6",
+      "logo": "assets/teams/rookie/16.jpg",
       "rank": 1,
       "wins": 11,
       "losses": 3,
@@ -389,7 +389,7 @@
           "nickname": "ESPNFAN0697947995"
         }
       ],
-      "logo": "https://mystique-api.fantasy.espn.com/apis/v1/domains/lm/images/dc8ff5b0-9d07-11f1-bf02-4fad1e4a2328",
+      "logo": "assets/teams/rookie/11.jpg",
       "rank": 2,
       "wins": 10,
       "losses": 4,
@@ -748,7 +748,7 @@
           "nickname": "ESPNfan9446757548"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/logo-packs/ffl/CrazyHelmets-ToddDetwiler/Helmets_12.svg",
+      "logo": "assets/teams/rookie/13.svg",
       "rank": 3,
       "wins": 9,
       "losses": 5,
@@ -1103,7 +1103,7 @@
           "nickname": "ESPNFAN4485008873"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/logo-packs/ffl/Xmas-AndrewJanik/XMas_06.svg",
+      "logo": "assets/teams/rookie/12.svg",
       "rank": 4,
       "wins": 9,
       "losses": 5,
@@ -1472,7 +1472,7 @@
           "nickname": "espnfan1057841400"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/logo-packs/core/AnimalHeads/animal_heads-1.svg",
+      "logo": "assets/teams/rookie/7.svg",
       "rank": 5,
       "wins": 9,
       "losses": 5,
@@ -1827,7 +1827,7 @@
           "nickname": "ESPNFAN3810645077"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/logo-packs/ffl/BoneHeads-ToddDetwiler/BoneHeads-15.svg",
+      "logo": "assets/teams/rookie/4.svg",
       "rank": 6,
       "wins": 9,
       "losses": 5,
@@ -2182,7 +2182,7 @@
           "nickname": "ESPNFAN4032403240"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/logo-packs/ffl/1stStringAllStars-SportsManias/jefferson-01.svg",
+      "logo": "assets/teams/rookie/1.svg",
       "rank": 7,
       "wins": 7,
       "losses": 7,
@@ -2537,7 +2537,7 @@
           "nickname": "ESPNFAN0988228343"
         }
       ],
-      "logo": "https://mystique-api.fantasy.espn.com/apis/v1/domains/lm/images/2ede7100-917f-11f1-85b5-d9be88edd1aa",
+      "logo": "assets/teams/rookie/3.jpg",
       "rank": 8,
       "wins": 7,
       "losses": 7,
@@ -2910,7 +2910,7 @@
           "nickname": "ESPNFAN4485008873"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/logo-packs/core/AnimalHeads/animal_heads-14.svg",
+      "logo": "assets/teams/rookie/10.svg",
       "rank": 9,
       "wins": 7,
       "losses": 7,
@@ -3279,7 +3279,7 @@
           "nickname": "ESPNFAN5167307059"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/logo-packs/core/TeamMascots-RobbHarskamp/Team_Mascots-08.svg",
+      "logo": "assets/teams/rookie/6.svg",
       "rank": 10,
       "wins": 7,
       "losses": 7,
@@ -3648,7 +3648,7 @@
           "nickname": "ESPNfan1192187174"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/logo-packs/ffl/1stStringAllStars-SportsManias/jackson-01.svg",
+      "logo": "assets/teams/rookie/15.svg",
       "rank": 11,
       "wins": 7,
       "losses": 7,
@@ -3989,7 +3989,7 @@
           "nickname": "espnfan9834433419"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/ffl/images/default_logos/16.svg",
+      "logo": "assets/teams/rookie/8.svg",
       "rank": 12,
       "wins": 5,
       "losses": 9,
@@ -4372,7 +4372,7 @@
           "nickname": "ESPNFAN7880384499"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/logo-packs/core/TeamMascots-RobbHarskamp/Team_Mascots-11.svg",
+      "logo": "assets/teams/rookie/5.svg",
       "rank": 13,
       "wins": 5,
       "losses": 9,
@@ -4741,7 +4741,7 @@
           "nickname": "ESPNfan2346788118"
         }
       ],
-      "logo": "https://g.espncdn.com/lm-static/ffl/images/default_logos/19.svg",
+      "logo": "assets/teams/rookie/2.svg",
       "rank": 14,
       "wins": 4,
       "losses": 10,
@@ -5114,7 +5114,7 @@
           "nickname": "ESPNFAN1869682968"
         }
       ],
-      "logo": "https://mystique-api.fantasy.espn.com/apis/v1/domains/lm/images/40ff6090-9177-11f1-9098-9b42557a78d2",
+      "logo": "assets/teams/rookie/9.jpg",
       "rank": 15,
       "wins": 4,
       "losses": 10,
@@ -5501,7 +5501,7 @@
           "nickname": "ESPNFAN7469151339"
         }
       ],
-      "logo": "https://mystique-api.fantasy.espn.com/apis/v1/domains/lm/images/887fea10-cb07-11f1-bcc1-f7d73be225cd",
+      "logo": "assets/teams/rookie/14.jpg",
       "rank": 16,
       "wins": 2,
       "losses": 12,
@@ -6214,6 +6214,7 @@
     "regularSeasonWeeks": 15,
     "hasSeparatePlayoffPeriods": true,
     "reseed": true,
+    "lockPostseasonSeeds": false,
     "relegation": null,
     "rosterSlots": [
       "QB",
@@ -6270,7 +6271,7 @@
     "name": "巨蟒Fantasy新人盟"
   },
   "lastSync": {
-    "syncedAt": "2026-12-16T05:52:36.534454+00:00",
-    "checkpoint": "F"
+    "syncedAt": "2026-12-16T07:30:11.859727+00:00",
+    "checkpoint": null
   }
 }
