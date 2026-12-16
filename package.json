@@ -5,8 +5,8 @@
   "description": "JFFL (巨蟒橄榄球范特西联盟) 周报静态站与数据同步链路",
   "scripts": {
     "preview": "python3 -m http.server 8765 --bind 127.0.0.1 --directory preview-fusion",
-    "check:creds": ".venv/bin/python fetch_espn_auto.py --check-credentials",
-    "check:release": ".venv/bin/python release_check.py --self-test",
+    "check:creds": ".venv/bin/python -m src.cli fetch --check-credentials",
+    "check:release": ".venv/bin/python -m src.cli check --self-test",
     "build:long": "node preview-fusion/build-long.cjs --root=.",
     "build:long:dry": "node preview-fusion/build-long.cjs --root=. --dry-run",
     "deploy:dry": ".venv/bin/python -m src.cli deploy --dry-run",

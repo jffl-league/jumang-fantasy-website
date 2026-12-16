@@ -4,8 +4,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import build_league_from_raw as blr
-import release_check as rc
+from src.espn.checkpoints import resolve_week
+from src.league import release_cli as rc
+from src.league.builder import build_league, validate
+from src.league.diff import diff_report, substantive_changed
+from src.league.friend_report import sync_friend_report
+from src.league.reconcile import assess_matchups, load_byes
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "preview-fusion" / "data"
@@ -19,26 +23,26 @@ class TestReleaseAndBuild(unittest.TestCase):
         cls.baseline = json.loads((DATA_DIR / "league.json").read_text(encoding="utf-8"))
 
     def test_resolve_week_transitions(self) -> None:
-        self.assertEqual(blr.resolve_week({"week": 14, "matchupPeriod": 15}, "F", 13), 13)
+        self.assertEqual(resolve_week({"week": 14, "matchupPeriod": 15}, "F", 13), 13)
         # Checkpoint F freezes at current week even when ESPN advanced matchupPeriod
         self.assertEqual(
-            blr.resolve_week({"week": 14, "matchupPeriod": 15, "phase": "current"}, "F"), 14
+            resolve_week({"week": 14, "matchupPeriod": 15, "phase": "current"}, "F"), 14
         )
         # Checkpoint A or closed phase advances to matchupPeriod
         self.assertEqual(
-            blr.resolve_week({"week": 14, "matchupPeriod": 15, "phase": "current"}, "A"), 15
+            resolve_week({"week": 14, "matchupPeriod": 15, "phase": "current"}, "A"), 15
         )
         self.assertEqual(
-            blr.resolve_week({"week": 14, "matchupPeriod": 15, "phase": "closed"}, "B"), 15
+            resolve_week({"week": 14, "matchupPeriod": 15, "phase": "closed"}, "B"), 15
         )
         # Current phase non-A stays on current week
         self.assertEqual(
-            blr.resolve_week({"week": 14, "matchupPeriod": 15, "phase": "current"}, "C"), 14
+            resolve_week({"week": 14, "matchupPeriod": 15, "phase": "current"}, "C"), 14
         )
 
     def test_release_check_verdicts_release_hold_and_partial(self) -> None:
         week = self.baseline["week"]
-        byes = blr.load_byes(REPO_ROOT, week)
+        byes = load_byes(REPO_ROOT, week)
         mids = [m["id"] for m in self.baseline["matchups"]]
         target_id = mids[-1]
 
@@ -85,17 +89,17 @@ class TestReleaseAndBuild(unittest.TestCase):
 
     def test_build_league_validate_and_idempotency(self) -> None:
         week = self.baseline["week"]
-        byes = blr.load_byes(REPO_ROOT, week)
+        byes = load_byes(REPO_ROOT, week)
         payload = rc._fake_payload(self.baseline, week)
-        verdicts = blr.assess_matchups(payload, self.baseline, week, byes)
+        verdicts = assess_matchups(payload, self.baseline, week, byes)
         verdict_by_id = {v["id"]: v for v in verdicts}
 
-        built = blr.build_league(payload, self.baseline, week, "B", verdict_by_id)
-        self.assertIsNone(blr.validate(built, self.baseline, week))
-        self.assertTrue(blr.substantive_changed(self.baseline, built))
+        built = build_league(payload, self.baseline, week, "B", verdict_by_id)
+        self.assertIsNone(validate(built, self.baseline, week))
+        self.assertTrue(substantive_changed(self.baseline, built))
 
-        built_again = blr.build_league(payload, copy.deepcopy(built), week, "B", verdict_by_id)
-        self.assertFalse(blr.substantive_changed(built, built_again))
+        built_again = build_league(payload, copy.deepcopy(built), week, "B", verdict_by_id)
+        self.assertFalse(substantive_changed(built, built_again))
 
     def test_sync_friend_report_pregame_build_and_no_change(self) -> None:
         week = self.baseline["week"]
@@ -141,7 +145,7 @@ class TestReleaseAndBuild(unittest.TestCase):
                     }
                 ]
             }
-            skip_res = blr.sync_friend_report(
+            skip_res = sync_friend_report(
                 zero_payload, self.baseline, payload_path, root, dry_run=False
             )
             self.assertEqual(skip_res["status"], "SKIP")
@@ -201,29 +205,29 @@ class TestReleaseAndBuild(unittest.TestCase):
                     }
                 ]
             }
-            dry_res = blr.sync_friend_report(
+            dry_res = sync_friend_report(
                 active_payload, self.baseline, payload_path, root, dry_run=True
             )
             self.assertEqual(dry_res["status"], "DRY_RUN")
             self.assertEqual(dry_res["boom"], ["Boom Player"])
             self.assertEqual(dry_res["bust"], ["Bust Player"])
 
-            built_res = blr.sync_friend_report(
+            built_res = sync_friend_report(
                 active_payload, self.baseline, payload_path, root, dry_run=False
             )
             self.assertEqual(built_res["status"], "BUILT")
             self.assertEqual(built_res["sourceAsOf"], "2026-12-11T08:00:00Z")
 
-            no_change_res = blr.sync_friend_report(
+            no_change_res = sync_friend_report(
                 active_payload, self.baseline, payload_path, root, dry_run=False
             )
             self.assertEqual(no_change_res["status"], "NO_CHANGE")
 
     def test_same_week_win_probability_refresh_idempotency_and_guards(self) -> None:
         week = self.baseline["week"]
-        byes = blr.load_byes(REPO_ROOT, week)
+        byes = load_byes(REPO_ROOT, week)
         payload = rc._fake_payload(self.baseline, week)
-        verdicts = blr.assess_matchups(payload, self.baseline, week, byes)
+        verdicts = assess_matchups(payload, self.baseline, week, byes)
         verdict_by_id = {v["id"]: v for v in verdicts}
         mids = [m["id"] for m in self.baseline["matchups"]]
         target_id, hold_id = mids[0], mids[1]
@@ -240,7 +244,7 @@ class TestReleaseAndBuild(unittest.TestCase):
         verdict_with_hold = copy.deepcopy(verdict_by_id)
         verdict_with_hold[hold_id]["state"] = "hold"
 
-        built = blr.build_league(payload, self.baseline, week, "D", verdict_with_hold)
+        built = build_league(payload, self.baseline, week, "D", verdict_with_hold)
         target_base = next(m for m in self.baseline["matchups"] if m["id"] == target_id)
         target_built = next(m for m in built["matchups"] if m["id"] == target_id)
         self.assertEqual(target_built["winProbability"]["home"], 0.8765)
@@ -255,20 +259,18 @@ class TestReleaseAndBuild(unittest.TestCase):
         hold_built = next(m for m in built["matchups"] if m["id"] == hold_id)
         self.assertEqual(hold_built["winProbability"], hold_base["winProbability"])
 
-        diff_lines = blr.diff_report(self.baseline, built)
+        diff_lines = diff_report(self.baseline, built)
         self.assertTrue(
             any(f"matchups[{target_id}].winProbability:" in line for line in diff_lines)
         )
         self.assertFalse(any(f"matchups[{hold_id}].winProbability:" in line for line in diff_lines))
 
         # 2) Unchanged winProbability preserves `at` and remains NO_CHANGE (substantive_changed == False)
-        built_again = blr.build_league(payload, copy.deepcopy(built), week, "D", verdict_with_hold)
+        built_again = build_league(payload, copy.deepcopy(built), week, "D", verdict_with_hold)
         target_again = next(m for m in built_again["matchups"] if m["id"] == target_id)
         self.assertEqual(target_again["winProbability"]["at"], target_built["winProbability"]["at"])
-        self.assertFalse(blr.substantive_changed(built, built_again))
-        self.assertFalse(
-            any("winProbability:" in line for line in blr.diff_report(built, built_again))
-        )
+        self.assertFalse(substantive_changed(built, built_again))
+        self.assertFalse(any("winProbability:" in line for line in diff_report(built, built_again)))
 
         # 3) Missing or non-complementary ESPN winProbability keeps baseline winProbability
         bad_payload = copy.deepcopy(payload)
@@ -279,13 +281,13 @@ class TestReleaseAndBuild(unittest.TestCase):
             elif item["id"] == hold_id:
                 item["home"].pop("winProbability", None)
                 item["away"].pop("winProbability", None)
-        built_bad = blr.build_league(bad_payload, copy.deepcopy(built), week, "D", verdict_by_id)
+        built_bad = build_league(bad_payload, copy.deepcopy(built), week, "D", verdict_by_id)
         target_bad = next(m for m in built_bad["matchups"] if m["id"] == target_id)
         self.assertEqual(target_bad["winProbability"], target_built["winProbability"])
 
     def test_w15_playoffs_cross_week_bye_and_official_matchups(self) -> None:
         w15 = 15
-        byes = blr.load_byes(REPO_ROOT, w15)
+        byes = load_byes(REPO_ROOT, w15)
         team_ids = [t["id"] for t in self.baseline["teams"]]
         # Build W15 schedule: 3 Wild Card + 1 #1-seed BYE (WINNERS_BRACKET) + 4 Consolation + 1 Consolation BYE = 9 matchups
         pairs = [
@@ -363,15 +365,15 @@ class TestReleaseAndBuild(unittest.TestCase):
             "schedule": schedule,
         }
 
-        verdicts = blr.assess_matchups(payload, self.baseline, w15, byes, cross_week=True)
+        verdicts = assess_matchups(payload, self.baseline, w15, byes, cross_week=True)
         self.assertEqual(len(verdicts), 9)
         bye_verdict = next(v for v in verdicts if v["id"] == 201)
         self.assertEqual(bye_verdict["sides"]["away"]["state"], "bye")
         self.assertEqual(bye_verdict["state"], "release")
 
         verdict_by_id = {v["id"]: v for v in verdicts}
-        built = blr.build_league(payload, self.baseline, w15, "A", verdict_by_id, cross_week=True)
-        self.assertIsNone(blr.validate(built, self.baseline, w15, cross_week=True))
+        built = build_league(payload, self.baseline, w15, "A", verdict_by_id, cross_week=True)
+        self.assertIsNone(validate(built, self.baseline, w15, cross_week=True))
         self.assertEqual(len(built["matchups"]), 9)
         m201 = next(m for m in built["matchups"] if m["id"] == 201)
         self.assertIsNone(m201["sides"]["away"])
@@ -390,9 +392,9 @@ class TestReleaseAndBuild(unittest.TestCase):
 
         # Subsequent same-week sync & diff_report must handle None away side cleanly
         payload["schedule"][1]["home"]["pointsByScoringPeriod"][str(w15)] = 25.0
-        built_b = blr.build_league(payload, copy.deepcopy(built), w15, "B", verdict_by_id)
-        self.assertIsNone(blr.validate(built_b, built, w15, cross_week=False))
-        diff_lines = blr.diff_report(built, built_b)
+        built_b = build_league(payload, copy.deepcopy(built), w15, "B", verdict_by_id)
+        self.assertIsNone(validate(built_b, built, w15, cross_week=False))
+        diff_lines = diff_report(built, built_b)
         self.assertTrue(any("matchups[202].sides.home.points" in line for line in diff_lines))
 
     def test_postseason_locks_regular_season_seeds_against_espn_playoff_seed_changes(self) -> None:
@@ -418,7 +420,7 @@ class TestReleaseAndBuild(unittest.TestCase):
             "teams": scrambled_teams,
             "schedule": [],
         }
-        reg_built = blr.build_league(
+        reg_built = build_league(
             reg_payload, copy.deepcopy(base), 13, "A", verdicts={}, cross_week=False, config=cfg
         )
         reg_ranks = {t["id"]: t["rank"] for t in reg_built["teams"]}
@@ -434,7 +436,7 @@ class TestReleaseAndBuild(unittest.TestCase):
             "teams": scrambled_teams,
             "schedule": [],
         }
-        post_built = blr.build_league(
+        post_built = build_league(
             post_payload, copy.deepcopy(base), 15, "A", verdicts={}, cross_week=False, config=cfg
         )
         post_ranks = {t["id"]: t["rank"] for t in post_built["teams"]}
@@ -442,7 +444,7 @@ class TestReleaseAndBuild(unittest.TestCase):
         self.assertEqual(post_ranks[team_ids[15]], 16)
 
         # 3) Postseason without explicit lockedPlayoffSeeds preserves baseline rank instead of ESPN seed
-        fallback_built = blr.build_league(
+        fallback_built = build_league(
             post_payload,
             copy.deepcopy(base),
             15,

@@ -4,65 +4,68 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-import fetch_espn_auto as fea
-from src.common.config import REPO_ROOT
+from src.common.config import REPO_ROOT, load_dotenv_if_present
+from src.common.constants import BJT
+from src.common.protocol import redact
+from src.espn import archive as espn_archive
 from src.espn import cli as espn_cli
-from src.espn.checkpoints import latest_past_checkpoint
+from src.espn.checkpoints import find_checkpoint, latest_past_checkpoint, next_checkpoint
+from src.espn.credentials import cookie_problem, read_cookies
 
 
 class TestCheckpointWindow(unittest.TestCase):
     def test_inside_checkpoint_windows_and_boundaries(self) -> None:
         # 2026-12-10 is Thursday -> Checkpoint A at 18:00 BJT
-        thu_exact = datetime(2026, 12, 10, 18, 0, tzinfo=fea.BJT)
-        cp = fea.find_checkpoint(thu_exact)
+        thu_exact = datetime(2026, 12, 10, 18, 0, tzinfo=BJT)
+        cp = find_checkpoint(thu_exact)
         self.assertIsNotNone(cp)
         assert cp is not None
         self.assertEqual(cp[0], "A")
 
         # 15 minutes before A is still inside window
         thu_before = thu_exact - timedelta(minutes=15)
-        self.assertEqual(fea.find_checkpoint(thu_before)[0], "A")  # type: ignore[index]
+        self.assertEqual(find_checkpoint(thu_before)[0], "A")  # type: ignore[index]
 
         # 16 minutes before A is outside window
-        self.assertIsNone(fea.find_checkpoint(thu_exact - timedelta(minutes=16)))
+        self.assertIsNone(find_checkpoint(thu_exact - timedelta(minutes=16)))
 
         # 2026-12-11 is Friday -> Checkpoint B at 12:55 BJT (+180m inclusive)
-        fri_end = datetime(2026, 12, 11, 12, 55, tzinfo=fea.BJT) + timedelta(minutes=180)
-        cp_b = fea.find_checkpoint(fri_end)
+        fri_end = datetime(2026, 12, 11, 12, 55, tzinfo=BJT) + timedelta(minutes=180)
+        cp_b = find_checkpoint(fri_end)
         self.assertIsNotNone(cp_b)
         assert cp_b is not None
         self.assertEqual(cp_b[0], "B")
 
     def test_outside_window_and_next_checkpoint(self) -> None:
         # Wednesday 09:00 BJT is outside all checkpoints; next is A (Thursday 18:00)
-        wed_morning = datetime(2026, 12, 9, 9, 0, tzinfo=fea.BJT)
-        self.assertIsNone(fea.find_checkpoint(wed_morning))
-        nxt = fea.next_checkpoint(wed_morning)
+        wed_morning = datetime(2026, 12, 9, 9, 0, tzinfo=BJT)
+        self.assertIsNone(find_checkpoint(wed_morning))
+        nxt = next_checkpoint(wed_morning)
         self.assertIsNotNone(nxt)
         assert nxt is not None
         self.assertEqual(nxt[0], "A")
 
     def test_latest_past_checkpoint_and_allow_delayed_cli(self) -> None:
         # Monday 22:56 BJT (late after D 13:30) -> D
-        mon_late = datetime(2026, 12, 14, 22, 56, tzinfo=fea.BJT)
+        mon_late = datetime(2026, 12, 14, 22, 56, tzinfo=BJT)
         cp_mon = latest_past_checkpoint(mon_late)
         self.assertIsNotNone(cp_mon)
         assert cp_mon is not None
         self.assertEqual(cp_mon[0], "D")
 
         # Tuesday 05:21 BJT (before E 12:30) -> D
-        tue_early = datetime(2026, 12, 15, 5, 21, tzinfo=fea.BJT)
+        tue_early = datetime(2026, 12, 15, 5, 21, tzinfo=BJT)
         cp_tue = latest_past_checkpoint(tue_early)
         self.assertIsNotNone(cp_tue)
         assert cp_tue is not None
         self.assertEqual(cp_tue[0], "D")
 
         # Wednesday 09:00 BJT -> F (Tuesday 20:00)
-        wed_morning = datetime(2026, 12, 9, 9, 0, tzinfo=fea.BJT)
+        wed_morning = datetime(2026, 12, 9, 9, 0, tzinfo=BJT)
         cp_wed = latest_past_checkpoint(wed_morning)
         self.assertIsNotNone(cp_wed)
         assert cp_wed is not None
@@ -111,7 +114,7 @@ class TestCheckpointWindow(unittest.TestCase):
 class TestCredentialsAndDotenv(unittest.TestCase):
     def test_load_dotenv_missing_returns_false(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertFalse(fea.load_dotenv_if_present(Path(tmp)))
+            self.assertFalse(load_dotenv_if_present(Path(tmp)))
 
     def test_load_dotenv_parses_and_preserves_env_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -129,24 +132,24 @@ class TestCredentialsAndDotenv(unittest.TestCase):
                 encoding="utf-8",
             )
             with mock.patch.dict(os.environ, {"ESPN_SWID": "%7BFROM-OS%7D"}, clear=True):
-                loaded = fea.load_dotenv_if_present(root)
+                loaded = load_dotenv_if_present(root)
                 self.assertTrue(loaded)
                 # Pre-existing OS env must win over .env
                 self.assertEqual(os.environ["ESPN_SWID"], "%7BFROM-OS%7D")
                 # Missing key falls back to .env
                 self.assertEqual(os.environ["ESPN_S2"], "from-dotenv-s2")
-                swid, s2 = fea.read_cookies()
+                swid, s2 = read_cookies()
                 self.assertEqual(swid, "{FROM-OS}")
                 self.assertEqual(s2, "from-dotenv-s2")
 
     def test_cookie_problem_and_redact(self) -> None:
-        self.assertIsNone(fea.cookie_problem("{ABC-123}", "valid_s2_token"))
-        err = fea.cookie_problem("请填入Cookie", "abc")
+        self.assertIsNone(cookie_problem("{ABC-123}", "valid_s2_token"))
+        err = cookie_problem("请填入Cookie", "abc")
         self.assertIsNotNone(err)
         assert err is not None
         self.assertIn("非 ASCII", err)
 
-        redacted = fea.redact("SWID=secret1; espn_s2=secret2", "secret1", "secret2")
+        redacted = redact("SWID=secret1; espn_s2=secret2", "secret1", "secret2")
         self.assertEqual(redacted, "SWID=[REDACTED]; espn_s2=[REDACTED]")
 
 
@@ -163,9 +166,11 @@ class TestArchivePayload(unittest.TestCase):
                 os.utime(p, (1000 + idx, 1000 + idx))
 
             payload = b'{"teams":[],"schedule":[]}'
-            now_utc = datetime(2026, 12, 11, 7, 0, 0, tzinfo=fea.timezone.utc)
-            with mock.patch.object(fea, "KEEP_ARCHIVES", 2):
-                archived_path, digest = fea.archive_payload(root, 2026, 14, payload, now_utc)
+            now_utc = datetime(2026, 12, 11, 7, 0, 0, tzinfo=UTC)
+            with mock.patch.object(espn_archive, "KEEP_ARCHIVES", 2):
+                archived_path, digest = espn_archive.archive_payload(
+                    root, 2026, 14, payload, now_utc
+                )
 
             self.assertTrue(archived_path.exists())
             self.assertEqual(digest, hashlib.sha256(payload).hexdigest())

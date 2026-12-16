@@ -15,7 +15,7 @@
 - `src/deploy/`：腾讯云 EdgeOne Makers 一键部署（`edgeone.py`）、静态站白名单 zip 打包（`pack.py`）与凭据防泄露校验。
 - `preview-fusion/`：静态站前端代码（`*.js` / `*.css` / `index.html`）、长图渲染（`build-long.cjs` / `longreport.cjs`）及生成的站点数据 `preview-fusion/data/`。
 - `tests/`：离线单元测试与前端回归测试（Python `unittest` + Node `tests/frontend/*.test.mjs`）。
-- **根目录兼容薄壳**：`fetch_espn_auto.py`、`build_league_from_raw.py`、`odds_model.py`、`pbp_refresh.py`、`release_check.py`、`_pack_deploy.py` 仅作兼容现有 Windows / WorkBuddy 定时命令的转发入口。**严禁**在这些薄壳或根目录新增业务逻辑或业务常量；所有实现改动必须落在 `src/` 与 `config/`。
+- **统一 CLI 与零散脚本归零**：所有 Python 执行入口已统一收口至 `python -m src.cli <command>`，**严禁**在仓库根目录新增零散 `.py` 业务或转发脚本；所有实现改动必须落在 `src/` 与 `config/`。
 
 ## 2. 模块化设计与最小可测试单元
 - **单一职责与文件规模**：按最小可测试功能单元拆分模块与函数，避免写出巨型单体文件（单个业务模块尽量控制在 ~300 行以内）。
@@ -38,12 +38,12 @@
 
 ## 6. 回归测试与提交前强制门禁
 - **同步补测**：新增或修改 `src/`、`config/`、`preview-fusion/*.js` / `*.cjs` 逻辑时，必须同步补充或更新 `tests/` 下对应的离线单元测试（零联网、零真实 Cookie、使用临时目录隔离）。
-- **契约与守卫不可破坏**：保持上述 6 个入口脚本的 CLI 参数、退出码、`SYNC_RESULT` / `RELEASE_RESULT` JSON 输出结构，以及所有数据质量守卫（`reconcile.py` 对账校验、`build-long.cjs` `jumpEvents` 守卫、`pack.py` 凭据扫描）完整。
+- **契约与守卫不可破坏**：保持 `python -m src.cli <command>` 各子命令的 CLI 参数、退出码、`SYNC_RESULT` / `RELEASE_RESULT` JSON 输出结构，以及所有数据质量守卫（`reconcile.py` 对账校验、`build-long.cjs` `jumpEvents` 守卫、`pack.py` 凭据扫描）完整。
 - **提交前必须全项跑通**（可直接执行 `npm run check:all`）：
   - Python：`.venv/bin/ruff check .`、`.venv/bin/ruff format --check .`、`.venv/bin/pyright`
   - JS：`npm run lint:js`（ESLint）、`npm run format:js:check`（Prettier）、`npm run typecheck:js`（`tsc -p jsconfig.json --noEmit`）
   - 离线单测：`npm run test:py`（`unittest`）、`npm run test:js`（`node --test`）
-  - 链路门禁：`release_check.py --self-test`、`node preview-fusion/build-long.cjs --root=. --dry-run`
+  - 链路门禁：`.venv/bin/python -m src.cli check --self-test`、`node preview-fusion/build-long.cjs --root=. --dry-run`
 
 ## 7. 分支协作规范（`dev` / `prod`）
 - **日常开发一律在 `dev` 分支进行**：重构、新功能开发与本地校验均提交到 `dev`，严禁直接向 `prod` 提交未验证改动。

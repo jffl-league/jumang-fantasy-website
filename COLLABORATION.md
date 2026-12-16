@@ -30,7 +30,7 @@ GitHub 上「尽可能高」的仓库级权限是 **Admin（管理员）**。除
 - **分支开发**：每位协作者在独立分支上修改，通过 Pull Request 合并，避免直接覆盖主分支。
 - **主分支保护**：Settings → Branches → Branch protection rules，对 `main` 启用「要求 PR 审查」「要求状态检查通过」，防止误推。
 - **凭据隔离**：任何 ESPN Cookie（`ESPN_SWID` / `ESPN_S2`）只放在各自的运行环境，使用 `.env.example` 作为清单，**绝不提交真实值**。
-- **同步前自检**：改动同步链路后，先运行 `python fetch_espn_auto.py --check-credentials` 与 `python release_check.py`，再生成部署包。
+- **同步前自检**：改动同步链路后，先运行 `python -m src.cli fetch --check-credentials` 与 `python -m src.cli check`，再生成部署包。
 
 ## 3. 首次推送到新仓库
 
