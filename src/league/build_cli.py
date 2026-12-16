@@ -11,6 +11,7 @@ from src.common.io import atomic_write, configure_utf8_stdout
 from src.common.io import make_backup as _make_backup
 from src.common.protocol import emit_sync, say
 from src.espn.checkpoints import resolve_week
+from src.league.avatars import localize_team_avatars
 from src.league.builder import apply_league_format, build_league, validate
 from src.league.diff import diff_report, substantive_changed
 from src.league.friend_report import sync_friend_report
@@ -135,11 +136,19 @@ def main(argv=None) -> int:
     )
     apply_league_format(new, ctx.config)
     apply_team_identity(new, payload, ctx.config)
+    avatar_summary = localize_team_avatars(new, ctx, dry_run=args.dry_run)
     rebuild_rosters_authoritative(new, payload, week, ctx.config)
     matchup_override = rebuild_matchups_authoritative(new["matchups"], payload, week, ctx.config)
     new["matchups"] = matchup_override["matchups"]
     odds_summary = recompute_odds(new, payload, config=ctx.config)
-    rebuild_report_file(root, new, ctx.config, args.dry_run, data_dir=ctx.data_dir)
+    rebuild_report_file(
+        root,
+        new,
+        ctx.config,
+        args.dry_run,
+        data_dir=ctx.data_dir,
+        force=bool(avatar_summary.get("downloaded") or avatar_summary.get("reused")),
+    )
     report_summary = sync_friend_report(
         payload,
         new,
@@ -220,6 +229,7 @@ def main(argv=None) -> int:
                 "release": summary,
                 "odds": odds_summary,
                 "report": report_summary,
+                **({"avatars": avatar_summary} if avatar_summary.get("downloaded") else {}),
             }
         )
         return 0
@@ -244,6 +254,7 @@ def main(argv=None) -> int:
                 "release": summary,
                 "odds": odds_summary,
                 "report": report_summary,
+                **({"avatars": avatar_summary} if avatar_summary.get("downloaded") else {}),
             }
         )
         return 0
@@ -277,6 +288,7 @@ def main(argv=None) -> int:
             "odds": odds_summary,
             "report": report_summary,
             "backupDir": backup_dir.relative_to(root).as_posix(),
+            **({"avatars": avatar_summary} if avatar_summary.get("downloaded") else {}),
         }
     )
     return 0

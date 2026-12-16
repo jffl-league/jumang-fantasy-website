@@ -1,9 +1,11 @@
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from src import cli
 from src.league.bootstrap import build_initial_league
@@ -507,6 +509,151 @@ class TestBootstrapAndAuthoritativeBuilders(unittest.TestCase):
                 )
             self.assertEqual(rc_leak, 2)
             self.assertIn('"status": "CREDENTIAL_RISK"', buf_leak.getvalue())
+
+    def test_localize_team_avatars_cookies_reuse_validation_and_identity_preservation(self) -> None:
+        from src.common.config import resolve_league_context
+        from src.league.avatars import localize_team_avatars
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_bootstrap_workspace(root)
+            ctx = resolve_league_context(root, "rookie")
+
+            league = {
+                "teams": [
+                    {
+                        "id": 1,
+                        "name": "CDN Team",
+                        "logo": "https://g.espncdn.com/lm-static/logo-packs/core/a.svg",
+                    },
+                    {
+                        "id": 3,
+                        "name": "Custom Auth Team",
+                        "logo": "https://mystique-api.fantasy.espn.com/apis/v1/domains/lm/images/abc",
+                    },
+                    {
+                        "id": 4,
+                        "name": "Broken Auth Team",
+                        "logo": "https://mystique-api.fantasy.espn.com/apis/v1/domains/lm/images/bad",
+                    },
+                    {
+                        "id": 5,
+                        "name": "Json Error Team",
+                        "logo": "https://mystique-api.fantasy.espn.com/apis/v1/domains/lm/images/json",
+                    },
+                    {
+                        "id": 6,
+                        "name": "Already On Disk",
+                        "logo": "https://g.espncdn.com/lm-static/logo-packs/core/c.svg",
+                    },
+                ]
+            }
+            disk_dir = root / "preview-fusion" / "assets" / "teams" / "rookie"
+            disk_dir.mkdir(parents=True)
+            (disk_dir / "6.png").write_bytes(b"\x89PNG\r\n\x1a\nOK")
+
+            seen_calls: list[tuple[str, str, str]] = []
+
+            def _mock_fetch(url: str, *, swid: str = "", espn_s2: str = ""):
+                seen_calls.append((url, swid, espn_s2))
+                if url.endswith("/a.svg"):
+                    return 200, "image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg'/>"
+                if url.endswith("/abc"):
+                    return 200, "image/jpeg", b"\xff\xd8\xff\xe0JPEG"
+                if url.endswith("/bad"):
+                    return 401, "application/json", b'{"error":"unauthorized"}'
+                return 200, "application/json", b'{"error":"bad"}'
+
+            with mock.patch.dict(
+                os.environ, {"ESPN_SWID": "{TEST-SWID}", "ESPN_S2": "TEST_S2_VAL"}, clear=False
+            ):
+                # Also verify _default_fetch cookie host gate logic by testing our wrapper + mock
+                summary = localize_team_avatars(league, ctx, fetcher=_mock_fetch)
+
+            self.assertEqual(summary["downloaded"], 2)
+            self.assertEqual(summary["reused"], 1)
+            self.assertEqual(summary["failed"], 2)
+
+            by_id = {t["id"]: t for t in league["teams"]}
+            self.assertEqual(by_id[1]["logo"], "assets/teams/rookie/1.svg")
+            self.assertTrue((disk_dir / "1.svg").is_file())
+            self.assertEqual(by_id[3]["logo"], "assets/teams/rookie/3.jpg")
+            self.assertTrue((disk_dir / "3.jpg").is_file())
+            self.assertEqual(by_id[6]["logo"], "assets/teams/rookie/6.png")
+            # Failed 401 / JSON keep original fallback URLs without writing corrupt files
+            self.assertTrue(by_id[4]["logo"].startswith("https://"))
+            self.assertTrue(by_id[5]["logo"].startswith("https://"))
+            self.assertFalse((disk_dir / "4.json").exists())
+            self.assertFalse((disk_dir / "5.json").exists())
+
+            # Re-running uses local / reused assets without touching network
+            summary2 = localize_team_avatars(
+                league,
+                ctx,
+                fetcher=lambda *_a, **_kw: (_ for _ in ()).throw(
+                    AssertionError("should not fetch")
+                ),
+            )
+            self.assertEqual(summary2["local"], 3)
+
+            # apply_team_identity sets payload https:// logo, and localize_team_avatars immediately reuses disk asset
+            apply_res = apply_team_identity(
+                league,
+                {
+                    "teams": [
+                        {
+                            "id": 1,
+                            "name": "CDN Team Renamed",
+                            "abbrev": "CDN",
+                            "logo": "https://g.espncdn.com/lm-static/logo-packs/core/a.svg",
+                        }
+                    ]
+                },
+                {"syncTeamIdentity": True},
+            )
+            self.assertEqual(apply_res["status"], "APPLIED")
+            self.assertEqual(by_id[1]["name"], "CDN Team Renamed")
+            summary3 = localize_team_avatars(
+                league,
+                ctx,
+                fetcher=lambda *_a, **_kw: (_ for _ in ()).throw(
+                    AssertionError("should not fetch")
+                ),
+            )
+            self.assertEqual(summary3["reused"], 1)
+            self.assertEqual(by_id[1]["logo"], "assets/teams/rookie/1.svg")
+
+            # _default_fetch sends cookies ONLY to COOKIE_ALLOWED_HOSTS
+            from urllib.error import URLError
+
+            from src.league import avatars as av
+
+            captured_hosts: list[tuple[str, bool]] = []
+
+            def _fake_get(url, headers=None, cookies=None, timeout=None):
+                captured_hosts.append((url, bool(cookies)))
+                raise URLError("offline")
+
+            with mock.patch.object(av, "requests") as mock_req:
+                mock_req.RequestException = Exception
+                mock_req.get.side_effect = _fake_get
+                try:
+                    av._default_fetch("https://g.espncdn.com/foo.svg", swid="S", espn_s2="E")
+                except URLError:
+                    pass
+                try:
+                    av._default_fetch(
+                        "https://mystique-api.fantasy.espn.com/img", swid="S", espn_s2="E"
+                    )
+                except URLError:
+                    pass
+            self.assertEqual(
+                captured_hosts,
+                [
+                    ("https://g.espncdn.com/foo.svg", False),
+                    ("https://mystique-api.fantasy.espn.com/img", True),
+                ],
+            )
 
 
 if __name__ == "__main__":
