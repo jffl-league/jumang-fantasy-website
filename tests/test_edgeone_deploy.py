@@ -254,6 +254,65 @@ class TestEdgeOneDeploy(unittest.TestCase):
             _, _, bad_after = pack.validate_site(site)
             self.assertTrue(any("data/rookie/league.json:ESPN_S2" in item for item in bad_after))
 
+    def test_deploy_retries_transient_522_and_does_not_retry_non_transient(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_site(root)
+            calls_transient = 0
+
+            def _flaky_runner(cmd, **_kw):
+                nonlocal calls_transient
+                calls_transient += 1
+                if calls_transient == 1:
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        1,
+                        stdout="check and set region failed: AxiosError: Request failed with status code 522\n",
+                        stderr="",
+                    )
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout='{"status":"success","url":"https://preview-ok.edgeone.dev"}\n',
+                    stderr="",
+                )
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = edgeone.deploy_site(
+                    root,
+                    token="tok",
+                    cli_bin="edgeone",
+                    runner=_flaky_runner,
+                    max_retries=2,
+                    retry_delay=0.0,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls_transient, 2)
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "DEPLOYED")
+            self.assertEqual(res["attempts"], 2)
+
+            calls_fatal = 0
+
+            def _fatal_runner(cmd, **_kw):
+                nonlocal calls_fatal
+                calls_fatal += 1
+                return subprocess.CompletedProcess(cmd, 1, stdout="Invalid token", stderr="")
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = edgeone.deploy_site(
+                    root,
+                    token="tok",
+                    cli_bin="edgeone",
+                    runner=_fatal_runner,
+                    max_retries=2,
+                    retry_delay=0.0,
+                )
+            self.assertEqual(rc2, 4)
+            self.assertEqual(calls_fatal, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,22 @@ DEFAULT_ENVIRONMENT = "production"
 DEFAULT_AREA = "chinese-mainland"
 VALID_AREAS = ("global", "overseas", "chinese-mainland")
 AREA_ALIASES = {"china": "chinese-mainland"}
+_TRANSIENT_ERROR_MARKERS = (
+    "status code 522",
+    "status code 502",
+    "status code 503",
+    "status code 504",
+    "etimedout",
+    "econnreset",
+    "socket hang up",
+    "eai_again",
+)
+
+
+def _is_transient_deploy_error(stdout: str, stderr: str) -> bool:
+    """判定是否为跨区访问 EdgeOne 网关导致的瞬态超时/5xx 错误。"""
+    combined = f"{stdout}\n{stderr}".lower()
+    return any(marker in combined for marker in _TRANSIENT_ERROR_MARKERS)
 
 
 def resolve_deploy_config(
@@ -139,6 +156,8 @@ def deploy_site(
     json_only: bool = False,
     cli_bin: str | None = None,
     runner: Callable[..., Any] = subprocess.run,
+    max_retries: int = 2,
+    retry_delay: float = 3.0,
 ) -> int:
     """校验静态站白名单与凭据泄露后，执行 zip 打包或 EdgeOne Makers 一键部署。"""
     load_dotenv_if_present(root)
@@ -245,40 +264,59 @@ def deploy_site(
                 "[DEPLOY] 正在上传 %d 个文件到 EdgeOne Makers (%s / %s)..."
                 % (copied, cfg["projectName"], cfg["environment"])
             )
-        try:
-            proc = runner(cmd, cwd=str(root), capture_output=True, text=True, check=False)
-        except FileNotFoundError as e:
-            detail = redact("未找到 EdgeOne CLI / npx：%s" % e, resolved_token)
-            if not json_only:
-                say("[DEPLOY] CLI_MISSING: " + detail)
-            emit_sync(
-                {
-                    "status": "CLI_MISSING",
-                    "exitCode": 4,
-                    "project": cfg["projectName"],
-                    "detail": detail,
-                }
-            )
-            return 4
+        proc: Any = None
+        attempts_used = 0
+        for attempt in range(max_retries + 1):
+            attempts_used = attempt + 1
+            try:
+                proc = runner(cmd, cwd=str(root), capture_output=True, text=True, check=False)
+            except FileNotFoundError as e:
+                detail = redact("未找到 EdgeOne CLI / npx：%s" % e, resolved_token)
+                if not json_only:
+                    say("[DEPLOY] CLI_MISSING: " + detail)
+                emit_sync(
+                    {
+                        "status": "CLI_MISSING",
+                        "exitCode": 4,
+                        "project": cfg["projectName"],
+                        "detail": detail,
+                    }
+                )
+                return 4
+            if proc.returncode == 0:
+                break
+            if attempt < max_retries and _is_transient_deploy_error(
+                proc.stdout or "", proc.stderr or ""
+            ):
+                if not json_only:
+                    say(
+                        "[DEPLOY] 检测到 EdgeOne 网关瞬态错误，%gs 后进行第 %d/%d 次重试..."
+                        % (retry_delay * (attempt + 1), attempt + 1, max_retries)
+                    )
+                if retry_delay > 0:
+                    time.sleep(retry_delay * (attempt + 1))
+                continue
+            break
 
     out_text = redact((proc.stdout or "").strip(), resolved_token)
     err_text = redact((proc.stderr or "").strip(), resolved_token)
     if proc.returncode != 0:
         if not json_only:
             say("[DEPLOY] DEPLOY_FAILED (rc=%s): %s" % (proc.returncode, err_text or out_text))
-        emit_sync(
-            {
-                "status": "DEPLOY_FAILED",
-                "exitCode": 4,
-                "returncode": proc.returncode,
-                "project": cfg["projectName"],
-                "domain": cfg["domain"],
-                "environment": cfg["environment"],
-                "area": cfg["area"],
-                "stdout": out_text[-800:],
-                "stderr": err_text[-800:],
-            }
-        )
+        fail_payload: dict[str, Any] = {
+            "status": "DEPLOY_FAILED",
+            "exitCode": 4,
+            "returncode": proc.returncode,
+            "project": cfg["projectName"],
+            "domain": cfg["domain"],
+            "environment": cfg["environment"],
+            "area": cfg["area"],
+            "stdout": out_text[-800:],
+            "stderr": err_text[-800:],
+        }
+        if attempts_used > 1:
+            fail_payload["attempts"] = attempts_used
+        emit_sync(fail_payload)
         return 4
 
     deploy_url = _extract_deploy_url(out_text)
@@ -298,6 +336,8 @@ def deploy_site(
         "entries": copied,
         "stdout": out_text[-800:],
     }
+    if attempts_used > 1:
+        result_payload["attempts"] = attempts_used
     if deploy_url:
         result_payload["deployUrl"] = deploy_url
     emit_sync(result_payload)

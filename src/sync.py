@@ -52,6 +52,26 @@ def cli_cmd(subcmd: str, *extra: str) -> list[str]:
     return [sys.executable, "-m", "src.cli", subcmd, *extra]
 
 
+def _long_skip_reason(data_dir: Path, pbp_step: dict[str, Any]) -> str | None:
+    """在当前周尚无 PBP 数据时跳过长图，避免新盟或跨周赛前触发无效 BUILD_FAIL。"""
+    if pbp_step.get("status") != "SKIP_NO_GAMES":
+        return None
+    snap_path = data_dir / "pbp-snapshot.json"
+    manifest_path = data_dir / "pbp-manifest.json"
+    if not snap_path.is_file() or not manifest_path.is_file():
+        return "SKIPPED_NO_PBP"
+    target_week = pbp_step.get("week")
+    if isinstance(target_week, int):
+        try:
+            snap_data = json.loads(snap_path.read_text(encoding="utf-8"))
+        except Exception:
+            return "SKIPPED_NO_PBP"
+        snap_week = snap_data.get("week") if isinstance(snap_data, dict) else None
+        if isinstance(snap_week, int) and snap_week != target_week:
+            return "SKIPPED_STALE_PBP"
+    return None
+
+
 def step_info(rc: int, parsed: dict[str, Any] | None, stderr: str) -> dict[str, Any]:
     info: dict[str, Any] = dict(parsed or {})
     info.setdefault("exitCode", rc)
@@ -249,34 +269,38 @@ def run_single_sync(
 
     # 4. 周报长图
     if not args.skip_long:
-        node_bin = shutil.which("node") or "node"
-        long_cmd = [
-            node_bin,
-            str(root / "preview-fusion" / "build-long.cjs"),
-            f"--root={root}",
-        ]
-        if league_slug:
-            long_cmd.append(f"--league={league_slug}")
-        if args.dry_run:
-            long_cmd.append("--dry-run")
-        elif args.force:
-            long_cmd.append("--force")
+        long_skip = _long_skip_reason(ctx.data_dir, steps.get("pbp") or {})
+        if long_skip:
+            steps["long"] = {"status": long_skip, "exitCode": 0}
+        else:
+            node_bin = shutil.which("node") or "node"
+            long_cmd = [
+                node_bin,
+                str(root / "preview-fusion" / "build-long.cjs"),
+                f"--root={root}",
+            ]
+            if league_slug:
+                long_cmd.append(f"--league={league_slug}")
+            if args.dry_run:
+                long_cmd.append("--dry-run")
+            elif args.force:
+                long_cmd.append("--force")
 
-        t0 = time.monotonic()
-        rc, out, err = runner(long_cmd, REPO_ROOT)
-        long_info: dict[str, Any] = {
-            "exitCode": rc,
-            "durationSec": round(time.monotonic() - t0, 2),
-        }
-        if out.strip():
-            long_info["output"] = out.strip().splitlines()[-1]
-        if rc != 0 and err.strip():
-            long_info["stderr"] = err.strip()[-500:]
-        steps["long"] = long_info
-        if rc != 0:
-            return fail_stage("long", rc)
-        if not args.dry_run and "BUILT " in out:
-            changed = True
+            t0 = time.monotonic()
+            rc, out, err = runner(long_cmd, REPO_ROOT)
+            long_info: dict[str, Any] = {
+                "exitCode": rc,
+                "durationSec": round(time.monotonic() - t0, 2),
+            }
+            if out.strip():
+                long_info["output"] = out.strip().splitlines()[-1]
+            if rc != 0 and err.strip():
+                long_info["stderr"] = err.strip()[-500:]
+            steps["long"] = long_info
+            if rc != 0:
+                return fail_stage("long", rc)
+            if not args.dry_run and "BUILT " in out:
+                changed = True
 
     # 5. 可选 zip 打包
     if args.pack and not args.dry_run:

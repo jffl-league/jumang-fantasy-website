@@ -29,6 +29,7 @@ STATUS_ICONS: dict[str, str] = {
     "BOOTSTRAPPED": "✅",
     "BOOTSTRAPPED_PARTIAL": "⚠️",
     "SKIPPED_NO_PBP": "⏭️",
+    "SKIPPED_STALE_PBP": "⏭️",
 }
 
 STAGE_ORDER = (

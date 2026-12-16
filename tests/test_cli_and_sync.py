@@ -448,6 +448,47 @@ class TestCliAndSync(unittest.TestCase):
             self.assertEqual(rc_err, 2)
             self.assertEqual(_last_sync_result(buf_err.getvalue())["status"], "INVALID_CONFIG")
 
+    def test_sync_skips_long_when_pbp_skip_no_games_and_missing_or_stale_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            ran_cmds: list[list[str]] = []
+
+            def _skip_pbp_runner(cmd, _cwd):
+                ran_cmds.append(cmd)
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "pbp":
+                        return 0, 'SYNC_RESULT {"status": "SKIP_NO_GAMES", "week": 15}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                raise AssertionError(f"build-long should have been skipped: {cmd}")
+
+            # 1) Rookie has no pbp-snapshot.json -> SKIPPED_NO_PBP
+            buf1 = io.StringIO()
+            with contextlib.redirect_stdout(buf1):
+                rc1 = sync.run_sync(
+                    _make_args(root, league="rookie", week=15, skip_fetch=True),
+                    runner=_skip_pbp_runner,
+                )
+            self.assertEqual(rc1, 0)
+            res1 = _last_sync_result(buf1.getvalue())
+            self.assertEqual(res1["steps"]["long"]["status"], "SKIPPED_NO_PBP")
+
+            # 2) Rookie has prior-week W14 pbp snapshot when target is W15 -> SKIPPED_STALE_PBP
+            rk_dir = root / "preview-fusion" / "data" / "rookie"
+            (rk_dir / "pbp-snapshot.json").write_text('{"week": 14}', encoding="utf-8")
+            (rk_dir / "pbp-manifest.json").write_text('{"week": 14}', encoding="utf-8")
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = sync.run_sync(
+                    _make_args(root, league="rookie", week=15, skip_fetch=True),
+                    runner=_skip_pbp_runner,
+                )
+            self.assertEqual(rc2, 0)
+            res2 = _last_sync_result(buf2.getvalue())
+            self.assertEqual(res2["steps"]["long"]["status"], "SKIPPED_STALE_PBP")
+
 
 if __name__ == "__main__":
     unittest.main()
