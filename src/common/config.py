@@ -1,25 +1,211 @@
-"""项目配置文件与根目录 .env 加载（进程环境变量优先级始终最高）。"""
+"""项目配置文件、双层规则合并、LeagueContext 与根目录 .env 加载（进程环境变量优先级始终最高）。"""
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def load_league_config(root: Path | None = None) -> dict[str, Any]:
-    """读取 config/league.json；若目标工作目录无 config/ 则回退到仓库默认配置。"""
-    candidates = []
+@dataclass(frozen=True)
+class LeagueContext:
+    """单个联盟在指定工作根目录下的生效规则与隔离路径上下文。"""
+
+    slug: str
+    root: Path
+    config: dict[str, Any]
+    data_dir: Path
+    raw_dir: Path
+    backup_sync_dir: Path
+    backup_pbp_dir: Path
+    pbp_cache_dir: Path
+    bye_weeks_file: Path
+    sync_status_file: Path
+    long_report_file: Path
+    build_info_file: Path
+    credential_env_prefix: str = ""
+
+
+def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """递归合并配置字典（dict 深合并，list 与标量由 override 覆盖，不修改入参）。"""
+    merged: dict[str, Any] = copy.deepcopy(base)
+    for key, val in override.items():
+        if isinstance(val, dict) and isinstance(merged.get(key), dict):
+            merged[key] = deep_merge(merged[key], val)
+        else:
+            merged[key] = copy.deepcopy(val)
+    return merged
+
+
+def _read_json_dict(path: Path) -> dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def _resolve_config_root(root: Path | None) -> Path:
     if root is not None:
-        candidates.append(root / "config" / "league.json")
-    candidates.append(REPO_ROOT / "config" / "league.json")
-    for path in candidates:
-        if path.is_file():
-            return json.loads(path.read_text(encoding="utf-8"))
+        cfg_dir = root / "config"
+        if (
+            (cfg_dir / "league.json").is_file()
+            or (cfg_dir / "rules" / "common.json").is_file()
+            or (cfg_dir / "leagues").is_dir()
+        ):
+            return root
+    return REPO_ROOT
+
+
+def _load_index(cfg_root: Path) -> dict[str, Any]:
+    index_path = cfg_root / "config" / "league.json"
+    if index_path.is_file():
+        return _read_json_dict(index_path)
     return {}
+
+
+def list_configured_leagues(root: Path | None = None, *, enabled_only: bool = False) -> list[str]:
+    """返回已配置的联盟 slug 列表（优先 config/league.json 的 leagues 声明）。"""
+    cfg_root = _resolve_config_root(root)
+    index = _load_index(cfg_root)
+    declared = index.get("leagues")
+    leagues_dir = cfg_root / "config" / "leagues"
+    if isinstance(declared, list) and declared:
+        slugs = [str(item) for item in declared if str(item).strip()]
+    elif leagues_dir.is_dir():
+        slugs = sorted(p.stem for p in leagues_dir.glob("*.json") if p.is_file())
+    else:
+        default_slug = str(index.get("defaultLeague") or "elite")
+        slugs = [default_slug]
+
+    if not enabled_only or not leagues_dir.is_dir():
+        return slugs
+
+    enabled: list[str] = []
+    for slug in slugs:
+        if not (leagues_dir / f"{slug}.json").is_file():
+            continue
+        cfg = load_league_config(cfg_root, league=slug)
+        if bool(cfg.get("syncEnabled", True)):
+            enabled.append(slug)
+    return enabled
+
+
+def load_league_config(root: Path | None = None, league: str | None = None) -> dict[str, Any]:
+    """读取双层配置（common.json + leagues/<slug>.json）或回退兼容 config/league.json。
+
+    显式指定 league 且找不到对应 config/leagues/<slug>.json 时，立即抛出 ValueError。
+    """
+    cfg_root = _resolve_config_root(root)
+    cfg_dir = cfg_root / "config"
+    index = _load_index(cfg_root)
+
+    common_path = cfg_dir / "rules" / "common.json"
+    if not common_path.is_file() and cfg_root != REPO_ROOT:
+        repo_common = REPO_ROOT / "config" / "rules" / "common.json"
+        if repo_common.is_file() and (cfg_dir / "leagues").is_dir():
+            common_path = repo_common
+
+    leagues_dir = cfg_dir / "leagues"
+    has_two_layer = common_path.is_file() or leagues_dir.is_dir()
+
+    if league is not None:
+        slug = league.strip()
+        if not slug:
+            raise ValueError("League slug cannot be empty")
+        league_path = leagues_dir / f"{slug}.json"
+        if not league_path.is_file():
+            raise ValueError(f"Unknown league: {slug}")
+        common = _read_json_dict(common_path) if common_path.is_file() else {}
+        override = _read_json_dict(league_path)
+        merged = deep_merge(common, override)
+        merged.setdefault("slug", slug)
+        return merged
+
+    if has_two_layer:
+        default_slug = str(index.get("defaultLeague") or "elite")
+        league_path = leagues_dir / f"{default_slug}.json"
+        if league_path.is_file():
+            common = _read_json_dict(common_path) if common_path.is_file() else {}
+            override = _read_json_dict(league_path)
+            merged = deep_merge(common, override)
+            merged.setdefault("slug", default_slug)
+            return merged
+
+    if index:
+        return index
+    repo_index = REPO_ROOT / "config" / "league.json"
+    if repo_index.is_file():
+        return _read_json_dict(repo_index)
+    return {}
+
+
+def _resolve_rel(base: Path, raw_path: Any, fallback: Path) -> Path:
+    if isinstance(raw_path, str) and raw_path.strip():
+        p = Path(raw_path.strip())
+        return p if p.is_absolute() else (base / p)
+    return fallback
+
+
+def resolve_league_context(root: Path | None = None, league: str | None = None) -> LeagueContext:
+    """解析指定工作目录与联盟 slug 的完整配置与隔离路径上下文。"""
+    work_root = root.resolve() if root is not None else REPO_ROOT
+    cfg_root = _resolve_config_root(work_root)
+    index = _load_index(cfg_root)
+    default_slug = str(index.get("defaultLeague") or "elite")
+
+    effective = load_league_config(work_root, league=league)
+    slug = str(league or effective.get("slug") or default_slug)
+    is_default = slug == default_slug
+    raw_paths = effective.get("paths")
+    paths_cfg: dict[str, Any] = raw_paths if isinstance(raw_paths, dict) else {}
+
+    if is_default:
+        default_data_dir = work_root / "preview-fusion" / "data"
+        default_raw_dir = work_root / "espn_raw"
+        default_backup_sync = work_root / "_backup_sync"
+        default_backup_pbp = work_root / "_backup_pbp"
+        default_long_report = work_root / "preview-fusion" / "周报长图.png"
+        default_build_info = work_root / "preview-fusion" / "build-info.json"
+        default_sync_status = default_data_dir / "sync-status.json"
+    else:
+        default_data_dir = work_root / "preview-fusion" / "data" / slug
+        default_raw_dir = work_root / "espn_raw" / slug
+        default_backup_sync = work_root / "_backup_sync" / slug
+        default_backup_pbp = work_root / "_backup_pbp" / slug
+        default_long_report = default_data_dir / "周报长图.png"
+        default_build_info = default_data_dir / "build-info.json"
+        default_sync_status = default_data_dir / "sync-status.json"
+
+    data_dir = _resolve_rel(work_root, paths_cfg.get("dataDir"), default_data_dir)
+    raw_dir = _resolve_rel(work_root, paths_cfg.get("rawDir"), default_raw_dir)
+    backup_sync_dir = _resolve_rel(work_root, paths_cfg.get("backupSyncDir"), default_backup_sync)
+    backup_pbp_dir = _resolve_rel(work_root, paths_cfg.get("backupPbpDir"), default_backup_pbp)
+    long_report_file = _resolve_rel(work_root, paths_cfg.get("longReport"), default_long_report)
+    build_info_file = _resolve_rel(work_root, paths_cfg.get("buildInfo"), default_build_info)
+    sync_status_file = _resolve_rel(work_root, paths_cfg.get("syncStatus"), default_sync_status)
+
+    league_bye = data_dir / "bye-weeks.json"
+    shared_bye = work_root / "preview-fusion" / "data" / "bye-weeks.json"
+    bye_weeks_file = league_bye if league_bye.is_file() else shared_bye
+
+    return LeagueContext(
+        slug=slug,
+        root=work_root,
+        config=effective,
+        data_dir=data_dir,
+        raw_dir=raw_dir,
+        backup_sync_dir=backup_sync_dir,
+        backup_pbp_dir=backup_pbp_dir,
+        pbp_cache_dir=work_root / "_pbp_cache",
+        bye_weeks_file=bye_weeks_file,
+        sync_status_file=sync_status_file,
+        long_report_file=long_report_file,
+        build_info_file=build_info_file,
+        credential_env_prefix=str(effective.get("credentialEnvPrefix") or ""),
+    )
 
 
 def load_dotenv_if_present(root: Path) -> bool:

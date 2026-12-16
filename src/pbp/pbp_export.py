@@ -30,7 +30,7 @@ for _alias, _canonical in NFLVERSE_TEAM_ALIAS_TO_ESPN.items():
     if _canonical in NFL_ABBREV_TO_PRO_TEAM_ID:
         NFL_ABBREV_TO_PRO_TEAM_ID[_alias] = NFL_ABBREV_TO_PRO_TEAM_ID[_canonical]
 DEFAULT_POSITION_MAP: dict[int, str] = {1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE', 5: 'K', 8: 'DT', 9: 'DE', 10: 'LB', 11: 'CB', 12: 'S', 16: 'D/ST'}
-LINEUP_SLOT_MAP: dict[int, str] = {0: 'QB', 2: 'RB', 3: 'RB/WR', 4: 'WR', 5: 'WR/TE', 6: 'TE', 8: 'DT', 9: 'DE', 10: 'LB', 11: 'DL', 12: 'CB', 13: 'S', 14: 'DB', 15: 'DP', 16: 'D/ST', 17: 'K', 20: 'Bench', 21: 'IR', 23: 'FLEX'}
+LINEUP_SLOT_MAP: dict[int, str] = {0: 'QB', 2: 'RB', 3: 'RB/WR', 4: 'WR', 5: 'WR/TE', 6: 'TE', 7: 'OP', 8: 'DT', 9: 'DE', 10: 'LB', 11: 'DL', 12: 'CB', 13: 'S', 14: 'DB', 15: 'DP', 16: 'D/ST', 17: 'K', 20: 'Bench', 21: 'IR', 23: 'FLEX'}
 SLOT_MAP: dict[int, str] = LINEUP_SLOT_MAP
 BENCH_SLOT_IDS: frozenset[int] = frozenset({20})
 IR_SLOT_IDS: frozenset[int] = frozenset({21})
@@ -1775,7 +1775,14 @@ def export(args):
     require(fingerprints['league'] == args.expected_league_sha256.lower(), 'Baseline SHA256 mismatch; no output written')
     league = json.loads(paths['league'].read_text(encoding='utf-8'))
     raw = json.loads(paths['espn_raw'].read_text(encoding='utf-8'))
-    require(league.get('schemaVersion') == 1 and len(league['teams']) == 16 and len(league['matchups']) == 8, 'Unexpected baseline schema')
+    require(
+        league.get('schemaVersion') == 1
+        and isinstance(league.get('teams'), list)
+        and len(league['teams']) >= 2
+        and isinstance(league.get('matchups'), list)
+        and len(league['matchups']) >= 1,
+        'Unexpected baseline schema',
+    )
     require(league['season'] == args.season and league['week'] == args.week and league['matchupPeriod'] == args.week,
             'Baseline season/week/matchupPeriod mismatch')
     require(int(raw.get('season', raw.get('seasonId', -1))) == args.season, 'ESPN season mismatch')

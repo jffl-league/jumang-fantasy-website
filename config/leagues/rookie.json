@@ -1,0 +1,31 @@
+{
+  "slug": "rookie",
+  "name": "巨蟒橄榄球范特西新人盟",
+  "shortName": "新人盟",
+  "syncEnabled": true,
+  "defaultLeagueId": 474092901,
+  "expectedTeams": 16,
+  "divisions": 1,
+  "playoffTeams": 7,
+  "regularSeasonWeeks": 15,
+  "hasSeparatePlayoffPeriods": false,
+  "reseed": false,
+  "relegation": null,
+  "lockedPlayoffSeeds": {},
+  "paths": {
+    "dataDir": "preview-fusion/data/rookie",
+    "rawDir": "espn_raw/rookie",
+    "backupSyncDir": "_backup_sync/rookie",
+    "backupPbpDir": "_backup_pbp/rookie",
+    "longReport": "preview-fusion/data/rookie/周报长图.png",
+    "buildInfo": "preview-fusion/data/rookie/build-info.json",
+    "syncStatus": "preview-fusion/data/rookie/sync-status.json"
+  },
+  "brand": {
+    "title": "巨蟒橄榄球范特西新人盟",
+    "code": "JFFL-R",
+    "established": 2026,
+    "logo": "assets/jffl-logo.webp",
+    "qrcode": "assets/jffl-qrcode.png"
+  }
+}

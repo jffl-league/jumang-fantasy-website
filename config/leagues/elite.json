@@ -1,0 +1,37 @@
+{
+  "slug": "elite",
+  "name": "巨蟒橄榄球范特西精英盟",
+  "shortName": "精英盟",
+  "defaultLeagueId": 1669256142,
+  "expectedTeams": 16,
+  "divisions": 4,
+  "playoffTeams": 7,
+  "regularSeasonWeeks": 14,
+  "hasSeparatePlayoffPeriods": true,
+  "reseed": true,
+  "relegation": {
+    "enabled": true,
+    "teams": 4,
+    "relegated": 3,
+    "ladder": "jffl-16-9"
+  },
+  "lockedPlayoffSeeds": {
+    "2026": [6, 10, 11, 1, 2, 5, 14, 9, 16, 12, 4, 15, 13, 3, 7, 8]
+  },
+  "paths": {
+    "dataDir": "preview-fusion/data",
+    "rawDir": "espn_raw",
+    "backupSyncDir": "_backup_sync",
+    "backupPbpDir": "_backup_pbp",
+    "longReport": "preview-fusion/周报长图.png",
+    "buildInfo": "preview-fusion/build-info.json",
+    "syncStatus": "preview-fusion/data/sync-status.json"
+  },
+  "brand": {
+    "title": "巨蟒橄榄球范特西联盟",
+    "code": "JFFL",
+    "established": 2026,
+    "logo": "assets/jffl-logo.webp",
+    "qrcode": "assets/jffl-qrcode.png"
+  }
+}

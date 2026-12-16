@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "defaultLeague": "elite",
+  "generatedAt": "2026-12-16T00:38:41+00:00",
+  "leagues": [
+    {
+      "slug": "elite",
+      "name": "巨蟒橄榄球范特西精英盟",
+      "shortName": "精英盟",
+      "leagueId": 1669256142,
+      "season": 2026,
+      "week": 14,
+      "dataDir": "data",
+      "longReport": "周报长图.png",
+      "buildInfo": "build-info.json",
+      "syncStatus": "data/sync-status.json",
+      "brand": {
+        "title": "巨蟒橄榄球范特西联盟",
+        "code": "JFFL",
+        "established": 2026,
+        "logo": "assets/jffl-logo.webp",
+        "qrcode": "assets/jffl-qrcode.png"
+      },
+      "rules": {
+        "divisions": 4,
+        "playoffTeams": 7,
+        "regularSeasonWeeks": 14,
+        "hasSeparatePlayoffPeriods": true,
+        "reseed": true,
+        "relegation": {
+          "enabled": true,
+          "teams": 4,
+          "relegated": 3,
+          "ladder": "jffl-16-9"
+        },
+        "rosterSlots": [
+          "QB",
+          "RB",
+          "RB",
+          "WR",
+          "WR",
+          "TE",
+          "FLEX",
+          "LB",
+          "DL",
+          "DL",
+          "DB",
+          "DB",
+          "DP",
+          "D/ST",
+          "K"
+        ],
+        "seatThresholds": {
+          "secure": 0.95,
+          "favorite": 0.8,
+          "battle": 0.4,
+          "chase": 0.1,
+          "divisionLeader": 0.8,
+          "divisionChallenger": 0.4
+        },
+        "tiebreakers": [
+          "winRate",
+          "divisionWinRate",
+          "pointsFor",
+          "teamId"
+        ]
+      },
+      "capabilities": {
+        "pbp": true,
+        "report": true,
+        "longReport": true
+      }
+    },
+    {
+      "slug": "rookie",
+      "name": "巨蟒橄榄球范特西新人盟",
+      "shortName": "新人盟",
+      "leagueId": 474092901,
+      "season": 2026,
+      "week": 15,
+      "dataDir": "data/rookie",
+      "longReport": "data/rookie/周报长图.png",
+      "buildInfo": "data/rookie/build-info.json",
+      "syncStatus": "data/rookie/sync-status.json",
+      "brand": {
+        "title": "巨蟒橄榄球范特西新人盟",
+        "code": "JFFL-R",
+        "established": 2026,
+        "logo": "assets/jffl-logo.webp",
+        "qrcode": "assets/jffl-qrcode.png"
+      },
+      "rules": {
+        "divisions": 1,
+        "playoffTeams": 7,
+        "regularSeasonWeeks": 15,
+        "hasSeparatePlayoffPeriods": false,
+        "reseed": false,
+        "relegation": null,
+        "rosterSlots": [
+          "QB",
+          "RB",
+          "RB",
+          "WR",
+          "WR",
+          "TE",
+          "FLEX",
+          "LB",
+          "DL",
+          "DL",
+          "DB",
+          "DB",
+          "DP",
+          "D/ST",
+          "K"
+        ],
+        "seatThresholds": {
+          "secure": 0.95,
+          "favorite": 0.8,
+          "battle": 0.4,
+          "chase": 0.1,
+          "divisionLeader": 0.8,
+          "divisionChallenger": 0.4
+        },
+        "tiebreakers": [
+          "winRate",
+          "divisionWinRate",
+          "pointsFor",
+          "teamId"
+        ]
+      },
+      "capabilities": {
+        "pbp": false,
+        "report": true,
+        "longReport": false
+      }
+    }
+  ]
+}

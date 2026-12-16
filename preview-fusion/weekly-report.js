@@ -106,7 +106,16 @@
     );
   }
   async function getReport(season, week) {
-    for (const url of [`/api/report?season=${season}&week=${week}`, 'data/friend-report.json']) {
+    const reg = root.JFFLLeagueRegistry;
+    const active = reg?.getActive?.();
+    const reportUrl = reg?.dataUrl
+      ? reg.dataUrl(active, 'friend-report.json')
+      : 'data/friend-report.json';
+    const urls =
+      !active || active.dataDir === 'data'
+        ? [`/api/report?season=${season}&week=${week}`, reportUrl]
+        : [reportUrl];
+    for (const url of urls) {
       const ctl = new AbortController(),
         timer = setTimeout(() => ctl.abort(), 4000);
       try {

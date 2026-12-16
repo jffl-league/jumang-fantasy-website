@@ -33,6 +33,11 @@ def _lazy_handler(module_path: str, func_name: str = "main") -> SubcommandHandle
 
 
 COMMANDS: dict[str, tuple[str, SubcommandHandler]] = {
+    "bootstrap": (
+        "冷启动新联盟全流程：fetch → init → pbp → long → 凭据扫描（不部署线上）",
+        _lazy_handler("src.league.bootstrap_flow"),
+    ),
+    "init": ("从 ESPN payload 冷启动初始化新联盟数据目录", _lazy_handler("src.league.bootstrap")),
     "fetch": ("从 ESPN 定时/手动抓取原始赛况（检查点 A–F）", _lazy_handler("src.espn.cli")),
     "build": (
         "将 espn_raw 转换为 league.json，并重算概率与红黑榜",

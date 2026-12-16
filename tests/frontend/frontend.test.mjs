@@ -18,6 +18,8 @@ const Fusion = require('../../preview-fusion/fusion.js');
 const DualSync = require('../../preview-fusion/dual-sync.js');
 const MatchCard = require('../../preview-fusion/match-card.js');
 const ConsolationLadder = require('../../preview-fusion/consolation-ladder.js');
+const Playoffs = require('../../preview-fusion/playoffs.js');
+const LeagueRegistry = require('../../preview-fusion/league-registry.js');
 const Pwa = require('../../preview-fusion/pwa.js');
 require('../../preview-fusion/pbp-chart.js');
 const PbpChart = globalThis.JFFLPbpChart;
@@ -864,4 +866,172 @@ test('site icons, manifest, sw.js, and index.html PWA entry are wired and intact
 
   assert.match(swSource, /networkFirst/);
   assert.match(swSource, /\.pdf/);
+});
+
+test('openMatch renders detail-score and detail-rosters with away on left and home on right', () => {
+  const appSource = fs.readFileSync(path.join(SITE_DIR, 'app.js'), 'utf8');
+  const openMatchBlock = appSource.match(/function openMatch\(id\) \{[\s\S]*?\n\}/);
+  assert.ok(openMatchBlock, 'missing openMatch(id) in app.js');
+  const body = openMatchBlock[0];
+
+  const awayScoreIdx = body.indexOf('side(m.sides.away)');
+  const homeScoreIdx = body.indexOf('side(m.sides.home)');
+  assert.ok(
+    awayScoreIdx >= 0 && homeScoreIdx > awayScoreIdx,
+    'detail-score must render away team on the left and home team on the right'
+  );
+
+  const awayRosterIdx = body.indexOf('roster(a)');
+  const homeRosterIdx = body.indexOf('roster(h)');
+  assert.ok(
+    awayRosterIdx >= 0 && homeRosterIdx > awayRosterIdx,
+    'detail-rosters must render away roster on the left and home roster on the right'
+  );
+});
+
+test('seat-status respects relegation toggle, single-division copy, and custom thresholds', () => {
+  const noRel = SeatStatus.classify(
+    { rank: 14, qualification: { eliminated: false }, playoffOdds: 0.25 },
+    {
+      teamCount: 16,
+      playoffPlaces: 7,
+      relegation: null,
+      multiDivision: false,
+    }
+  );
+  assert.equal(noRel.label, '逆袭追赶');
+  assert.notEqual(noRel.tone, 'relegation');
+
+  const singleDivLeader = SeatStatus.classify(
+    { rank: 1, qualification: { divisionClinched: true } },
+    { multiDivision: false, relegation: { enabled: false } }
+  );
+  assert.equal(singleDivLeader.label, '锁定常规赛头名');
+
+  const customThresh = SeatStatus.classify(
+    { rank: 3, qualification: {}, playoffOdds: 0.88, divisionTitleOdds: 0.5 },
+    {
+      multiDivision: false,
+      relegation: { enabled: false },
+      thresholds: { secure: 0.85 },
+    }
+  );
+  assert.equal(customThresh.label, '席位稳固');
+  assert.equal(customThresh.detail, '争夺常规赛头名');
+});
+
+test('playoffs resolveFormat handles elite, rookie single-division, and 4/6/8 team formats', () => {
+  const eliteFmt = Playoffs.resolveFormat(
+    {
+      divisions: [{ id: 0 }, { id: 1 }, { id: 2 }, { id: 3 }],
+      playoffs: { teamCount: 7, regularSeasonWeeks: 14 },
+    },
+    Array.from({ length: 16 }, (_, i) => ({ id: i + 1 }))
+  );
+  assert.equal(eliteFmt.multiDivision, true);
+  assert.equal(eliteFmt.relegationEnabled, true);
+  assert.equal(eliteFmt.hasSeparatePlayoffPeriods, true);
+  assert.equal(eliteFmt.teamCount, 7);
+
+  const rookieFmt = Playoffs.resolveFormat(
+    {
+      divisions: [{ id: 0, name: 'League Standings' }],
+      playoffs: { teamCount: 7, regularSeasonWeeks: 15, hasSeparatePlayoffPeriods: false },
+      rules: { divisions: 1, relegation: null, hasSeparatePlayoffPeriods: false },
+    },
+    Array.from({ length: 16 }, (_, i) => ({ id: i + 1 }))
+  );
+  assert.equal(rookieFmt.multiDivision, false);
+  assert.equal(rookieFmt.relegationEnabled, false);
+  assert.equal(rookieFmt.hasSeparatePlayoffPeriods, false);
+  assert.equal(rookieFmt.regularSeasonWeeks, 15);
+
+  const sixFmt = Playoffs.resolveFormat(
+    {
+      divisions: [{ id: 0 }, { id: 1 }],
+      playoffs: { teamCount: 6, regularSeasonWeeks: 14 },
+      rules: { divisions: 2, relegation: { enabled: false } },
+    },
+    Array.from({ length: 12 }, (_, i) => ({ id: i + 1 }))
+  );
+  assert.equal(sixFmt.teamCount, 6);
+  assert.equal(sixFmt.relegationEnabled, false);
+});
+
+test('app.js lifts hardcoded 16-team check and wires slotDuel/standings to resolveLeagueRules', () => {
+  const appSource = fs.readFileSync(path.join(SITE_DIR, 'app.js'), 'utf8');
+  assert.doesNotMatch(appSource, /data\.teams\.length\s*!==\s*16/);
+  assert.match(appSource, /data\.teams\.length\s*<\s*2/);
+  assert.match(appSource, /const slots = resolveLeagueRules\(league\)\.rosterSlots/);
+  assert.match(appSource, /relegation:\s*rules\.relegation/);
+});
+
+test('league-registry parses query params, resolves active entry, and isolates per-league paths', () => {
+  assert.equal(LeagueRegistry.parseRequestedSlug('?league=rookie&skin=classic'), 'rookie');
+  assert.equal(LeagueRegistry.parseRequestedSlug('?slot=ROOKIE'), 'rookie');
+  assert.equal(LeagueRegistry.parseRequestedSlug('?league=bad/../path'), '');
+
+  const manifest = {
+    defaultLeague: 'elite',
+    leagues: [
+      {
+        slug: 'elite',
+        name: 'Elite',
+        dataDir: 'data',
+        longReport: '周报长图.png',
+        buildInfo: 'build-info.json',
+      },
+      {
+        slug: 'rookie',
+        name: 'Rookie',
+        dataDir: 'data/rookie',
+        longReport: 'data/rookie/周报长图.png',
+        buildInfo: 'data/rookie/build-info.json',
+        syncStatus: 'data/rookie/sync-status.json',
+      },
+    ],
+  };
+
+  const rookie = LeagueRegistry.resolveActiveEntry(manifest, 'rookie', 'elite');
+  assert.equal(rookie.slug, 'rookie');
+  assert.equal(LeagueRegistry.dataUrl(rookie, 'league.json'), 'data/rookie/league.json');
+  assert.equal(LeagueRegistry.longReportUrl(rookie), 'data/rookie/周报长图.png');
+  assert.equal(LeagueRegistry.buildInfoUrl(rookie), 'data/rookie/build-info.json');
+  assert.equal(LeagueRegistry.syncStatusUrl(rookie), 'data/rookie/sync-status.json');
+  assert.deepEqual(LeagueRegistry.byeWeeksUrls(rookie), [
+    'data/rookie/bye-weeks.json',
+    'data/bye-weeks.json',
+  ]);
+
+  const elite = LeagueRegistry.resolveActiveEntry(manifest, '', '');
+  assert.equal(elite.slug, 'elite');
+  assert.deepEqual(LeagueRegistry.byeWeeksUrls(elite), ['data/bye-weeks.json']);
+});
+
+test('frontend modules route fetches via JFFLLeagueRegistry and longreport uses pipe mode', () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8');
+  const pbpSrc = fs.readFileSync(path.join(SITE_DIR, 'pbp-chart.js'), 'utf8');
+  const weeklySrc = fs.readFileSync(path.join(SITE_DIR, 'weekly-report.js'), 'utf8');
+  const fusionSrc = fs.readFileSync(path.join(SITE_DIR, 'fusion.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(SITE_DIR, 'app.js'), 'utf8');
+  const buildLongSrc = fs.readFileSync(path.join(SITE_DIR, 'build-long.cjs'), 'utf8');
+  const longReportSrc = fs.readFileSync(path.join(SITE_DIR, 'longreport.cjs'), 'utf8');
+
+  assert.match(html, /id="league-switch"/);
+  assert.match(html, /src="league-registry\.js/);
+  assert.match(html, /id="espn-league-link"/);
+
+  assert.match(pbpSrc, /JFFLLeagueRegistry/);
+  assert.match(pbpSrc, /\$\{dataDir\}\/pbp-manifest\.json/);
+  assert.match(weeklySrc, /JFFLLeagueRegistry/);
+  assert.match(fusionSrc, /JFFLLeagueRegistry/);
+  assert.match(appSrc, /renderLeagueSwitch/);
+  assert.match(appSrc, /switchLeague/);
+
+  assert.match(buildLongSrc, /arg\('league'\)/);
+  assert.match(buildLongSrc, /\?league=/);
+  assert.match(longReportSrc, /pipe:\s*true/);
+  assert.match(longReportSrc, /os\.tmpdir\(\)/);
+  assert.match(fusionSrc, /capabilities\.longReport !== false/);
+  assert.match(fusionSrc, /周报长图待生成/);
 });

@@ -344,10 +344,22 @@
     const sharecode = new URLSearchParams(location.search).get('sharecode') || '';
     const dlParams = new URLSearchParams();
     if (sharecode) dlParams.set('sharecode', sharecode);
-    const dlBase = new URL('周报长图.png', document.baseURI);
+    const reg = root.JFFLLeagueRegistry;
+    const active = reg?.getActive?.();
+    const hasLongReport = active?.capabilities ? active.capabilities.longReport !== false : true;
+    const longPath = reg?.longReportUrl ? reg.longReportUrl(active) : '周报长图.png';
+    const infoPath = reg?.buildInfoUrl ? reg.buildInfoUrl(active) : 'build-info.json';
+    const dlName =
+      active && active.slug && active.slug !== 'elite'
+        ? `JFFL-${active.slug}-W${data.week}-周报长图.png`
+        : `JFFL-W${data.week}-周报长图.png`;
+    const dlBase = new URL(longPath, document.baseURI);
     dlBase.search = dlParams.toString();
     const dlHref = dlBase.href;
-    target.innerHTML = `<div class="report-heading"><div><span class="report-kicker">THE WEEKLY / W${data.week}</span><h2>这一周，值得关注。</h2></div><div class="report-heading-right"><p>快照摘报 · ${esc(stamp(data.syncedAt))}<br>北京时间 · ${data.phase === 'closed' ? '赛周已收官' : '赛周进行中'}</p><a id="download-weekly" class="download-weekly" href="${esc(dlHref)}" download="JFFL-W${data.week}-周报长图.png" title="点击直接下载本周完整战报长图">下载本周完整战报</a></div></div><div class="report-cards">${actual ? card('当前最高队分', val(actual.score), esc(actual.team?.name || '未知球队') + ' · 当前累计，并非最终战绩', actual.id) : ''}${close ? card('最接近的预计对局', close.gap.toFixed(2) + ' <em>分</em>', esc(team(close.m.sides.away.teamId)?.name) + ' vs ' + esc(team(close.m.sides.home.teamId)?.name), close.m.id) : ''}${players ? card('全周最高得分', val(players.p.points), esc(players.p.name) + ' · ' + esc(players.t.name), data.matchups.find((m) => [m.sides?.home?.teamId, m.sides?.away?.teamId].includes(players.t.id))?.id) : cardPending('全周最高得分', '0.00', '待定 · 本周尚无比赛数据')}</div><div class="report-body"><div class="report-events"><div class="report-subhead"><h3>比赛中的转折</h3><span>已采集关键事件 · ${events.length}</span></div>${
+    const dlControl = hasLongReport
+      ? `<a id="download-weekly" class="download-weekly" href="${esc(dlHref)}" download="${esc(dlName)}" title="点击直接下载本周完整战报长图">下载本周完整战报</a>`
+      : '<button id="download-weekly" class="download-weekly is-pending" type="button" disabled title="待本周比赛开打并生成长图后开放下载">周报长图待生成</button>';
+    target.innerHTML = `<div class="report-heading"><div><span class="report-kicker">THE WEEKLY / W${data.week}</span><h2>这一周，值得关注。</h2></div><div class="report-heading-right"><p>快照摘报 · ${esc(stamp(data.syncedAt))}<br>北京时间 · ${data.phase === 'closed' ? '赛周已收官' : '赛周进行中'}</p>${dlControl}</div></div><div class="report-cards">${actual ? card('当前最高队分', val(actual.score), esc(actual.team?.name || '未知球队') + ' · 当前累计，并非最终战绩', actual.id) : ''}${close ? card('最接近的预计对局', close.gap.toFixed(2) + ' <em>分</em>', esc(team(close.m.sides.away.teamId)?.name) + ' vs ' + esc(team(close.m.sides.home.teamId)?.name), close.m.id) : ''}${players ? card('全周最高得分', val(players.p.points), esc(players.p.name) + ' · ' + esc(players.t.name), data.matchups.find((m) => [m.sides?.home?.teamId, m.sides?.away?.teamId].includes(players.t.id))?.id) : cardPending('全周最高得分', '0.00', '待定 · 本周尚无比赛数据')}</div><div class="report-body"><div class="report-events"><div class="report-subhead"><h3>比赛中的转折</h3><span>已采集关键事件 · ${events.length}</span></div>${
       events.length
         ? events
             .slice(0, 6)
@@ -388,33 +400,39 @@
       );
     }
     // 给下载链接补版本号：带 sharecode 读取 build-info.json，数据同步后自动指向新图，绕开浏览器缓存。
-    (async () => {
-      try {
-        const infoUrl = new URL('build-info.json', document.baseURI);
-        infoUrl.search = dlParams.toString();
-        const r = await fetch(infoUrl.href, { cache: 'no-store' });
-        if (!r.ok) return;
-        const info = await r.json();
-        if (!info || typeof info.version !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(info.version))
-          return;
-        const a = document.getElementById('download-weekly');
-        if (!a) return;
-        const u = new URL('周报长图.png', document.baseURI);
-        u.search = dlParams.toString();
-        u.searchParams.set('v', info.version);
-        a.href = u.href;
-      } catch {}
-    })();
+    if (hasLongReport) {
+      (async () => {
+        try {
+          const infoUrl = new URL(infoPath, document.baseURI);
+          infoUrl.search = dlParams.toString();
+          const r = await fetch(infoUrl.href, { cache: 'no-store' });
+          if (!r.ok) return;
+          const info = await r.json();
+          if (!info || typeof info.version !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(info.version))
+            return;
+          const a = document.getElementById('download-weekly');
+          if (!a) return;
+          const u = new URL(longPath, document.baseURI);
+          u.search = dlParams.toString();
+          u.searchParams.set('v', info.version);
+          a.href = u.href;
+        } catch {}
+      })();
+    }
     root.JFFLWeekly?.init(data, stamp);
     root.JFFLDualSync?.render(data, stamp);
     document.getElementById('fusion-week').textContent = `${data.season} / 第 ${data.week} 周`;
   }
   // Optional offline seed: the file is absent until an actual friend export is supplied.
   async function loadSeed(data) {
+    const reg = root.JFFLLeagueRegistry;
+    const seedUrl = reg?.dataUrl
+      ? reg.dataUrl(reg.getActive?.(), 'pbp-seed.json')
+      : 'data/pbp-seed.json';
     const ctl = new AbortController(),
       timer = setTimeout(() => ctl.abort(), 1800);
     try {
-      const r = await fetch('data/pbp-seed.json', { cache: 'no-store', signal: ctl.signal });
+      const r = await fetch(seedUrl, { cache: 'no-store', signal: ctl.signal });
       if (!r.ok) return data;
       const p = await r.json();
       if (

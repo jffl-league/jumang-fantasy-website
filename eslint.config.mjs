@@ -57,6 +57,7 @@ export default [
         module: 'readonly',
         JFFLPlayoffs: 'writable',
         JFFLSeatStatus: 'writable',
+        JFFLLeagueRegistry: 'writable',
         JFFLWeekly: 'writable',
         JFFLPbpChart: 'writable',
         JFFLDualSync: 'writable',

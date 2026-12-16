@@ -9,6 +9,7 @@ declare const JFFLFusion: any;
 declare const JFFLMatchCard: any;
 declare const JFFLPlayoffs: any;
 declare const JFFLSeatStatus: any;
+declare const JFFLLeagueRegistry: any;
 declare const JFFLWinTrend: any;
 declare const JFFLWeekly: any;
 declare const JFFLDualSync: any;

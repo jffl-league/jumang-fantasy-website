@@ -72,11 +72,21 @@
   let enabled = false,
     snapshot = { matchups: [] },
     pending = null,
-    accepted = null;
+    accepted = null,
+    activeDir = 'data';
+  const dirCache = {};
   let resolveLeague;
-  const leagueReady = new Promise((resolve) => {
+  let leagueReady = new Promise((resolve) => {
     resolveLeague = resolve;
   });
+  function reset() {
+    snapshot = { matchups: [] };
+    pending = null;
+    accepted = null;
+    leagueReady = new Promise((resolve) => {
+      resolveLeague = resolve;
+    });
+  }
   function validManifest(m) {
     return (
       m &&
@@ -131,8 +141,22 @@
       )
     );
   }
-  async function loadSnapshot() {
+  async function loadSnapshot(opts) {
     enabled = true;
+    const regActive = root.JFFLLeagueRegistry?.getActive?.();
+    const dataDir = String((opts && opts.dataDir) || regActive?.dataDir || 'data').replace(
+      /^\/+|\/+$/g,
+      ''
+    );
+    if (dataDir !== activeDir) {
+      activeDir = dataDir;
+      reset();
+    }
+    if (dirCache[dataDir]) {
+      snapshot = dirCache[dataDir].snapshot;
+      accepted = dirCache[dataDir].accepted;
+      return Promise.resolve();
+    }
     if (pending) return pending;
     pending = (async () => {
       // PBP 快照约 1.4 MB，手机网络可能超过 5 秒；原硬超时会直接中止请求并整块隐藏曲线。
@@ -140,7 +164,10 @@
       const ctl = new AbortController(),
         timer = setTimeout(() => ctl.abort(), 90000);
       try {
-        const mr = await fetch('data/pbp-manifest.json', { cache: 'no-store', signal: ctl.signal });
+        const mr = await fetch(`${dataDir}/pbp-manifest.json`, {
+          cache: 'no-store',
+          signal: ctl.signal,
+        });
         if (!mr.ok) return;
         const manifest = await mr.json();
         if (!validManifest(manifest)) return;
@@ -151,7 +178,7 @@
           console.warn('PBP_WEEK_MISMATCH: manifest disabled');
           return;
         }
-        const r = await fetch('data/' + manifest.snapshotFile, {
+        const r = await fetch(`${dataDir}/${manifest.snapshotFile}`, {
           cache: 'no-store',
           signal: ctl.signal,
         });
@@ -180,6 +207,7 @@
         const ALLOWED = new Set(manifest.allowedIds);
         snapshot = data;
         accepted = { manifest, ALLOWED };
+        dirCache[dataDir] = { snapshot, accepted };
       } catch {
         /* Network, timeout and JSON failure are optional-data failures. */
       } finally {
@@ -573,6 +601,7 @@
     bind,
     resolveBands,
     loadSnapshot,
+    reset,
     displayMatch,
     displayData,
     legacy,

@@ -23,9 +23,15 @@ EXPECTED_TEAMS = int(_CFG.get("expectedTeams", 16))
 EXPECTED_SCORING_ITEMS_MIN = int(_CFG.get("expectedScoringItemsMin", 10))
 
 
-def read_cookies() -> tuple[str, str]:
-    swid = urllib.parse.unquote((os.environ.get("ESPN_SWID") or "").strip())
-    espn_s2 = (os.environ.get("ESPN_S2") or "").strip()
+def read_cookies(env_prefix: str = "") -> tuple[str, str]:
+    """读取 ESPN Cookie；若配置了按盟环境变量前缀则优先读取，否则回退公共环境变量。"""
+    prefix = (env_prefix or "").strip()
+    raw_swid = (os.environ.get(f"{prefix}ESPN_SWID") if prefix else None) or os.environ.get(
+        "ESPN_SWID"
+    )
+    raw_s2 = (os.environ.get(f"{prefix}ESPN_S2") if prefix else None) or os.environ.get("ESPN_S2")
+    swid = urllib.parse.unquote((raw_swid or "").strip())
+    espn_s2 = (raw_s2 or "").strip()
     return swid, espn_s2
 
 
@@ -54,9 +60,23 @@ def _fail(code: int, status: str, detail: str, json_only: bool, secrets=(), **ex
     return code
 
 
-def check_credentials(season: int, league_id: int, json_only: bool) -> int:
+def check_credentials(
+    season: int,
+    league_id: int,
+    json_only: bool,
+    *,
+    expected_teams: int | None = None,
+    expected_scoring_items_min: int | None = None,
+    env_prefix: str = "",
+) -> int:
     """凭据体检：只报告「已读取/缺失/格式错/失效」，不写文件、不输出 Cookie 值。"""
-    swid, espn_s2 = read_cookies()
+    min_teams = EXPECTED_TEAMS if expected_teams is None else int(expected_teams)
+    min_items = (
+        EXPECTED_SCORING_ITEMS_MIN
+        if expected_scoring_items_min is None
+        else int(expected_scoring_items_min)
+    )
+    swid, espn_s2 = read_cookies(env_prefix)
     present = {"ESPN_SWID": bool(swid), "ESPN_S2": bool(espn_s2)}
     if not swid or not espn_s2:
         return _fail(
@@ -156,10 +176,7 @@ def check_credentials(season: int, league_id: int, json_only: bool) -> int:
         items = ((data.get("settings") or {}).get("scoringSettings") or {}).get(
             "scoringItems"
         ) or []
-        ok = (
-            len(items) >= EXPECTED_SCORING_ITEMS_MIN
-            and len(data.get("teams") or []) >= EXPECTED_TEAMS
-        )
+        ok = len(items) >= min_items and len(data.get("teams") or []) >= min_teams
     except Exception:
         ok = False
     if not ok:

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "provider": "espn",
+  "defaultSeason": 2026,
+  "defaultWeek": 13,
+  "expectedScoringItemsMin": 10,
+  "keepArchives": 24,
+  "checkpointWindowBeforeMinutes": 15,
+  "checkpointWindowAfterMinutes": 180,
+  "checkpoints": [
+    { "tag": "A", "label": "开新周", "times": [[3, 18, 0]] },
+    { "tag": "B", "label": "周四夜赛", "times": [[4, 11, 55], [4, 12, 55]] },
+    { "tag": "C", "label": "周日下午场", "times": [[0, 8, 45], [0, 9, 45]] },
+    { "tag": "D", "label": "周日夜赛", "times": [[0, 12, 30], [0, 13, 30]] },
+    { "tag": "E", "label": "周一夜赛", "times": [[1, 12, 30], [1, 13, 30]] },
+    { "tag": "F", "label": "全周收官", "times": [[1, 20, 0]] }
+  ],
+  "rosterSlots": [
+    "QB",
+    "RB",
+    "RB",
+    "WR",
+    "WR",
+    "TE",
+    "FLEX",
+    "LB",
+    "DL",
+    "DL",
+    "DB",
+    "DB",
+    "DP",
+    "D/ST",
+    "K"
+  ],
+  "tiebreakers": ["winRate", "divisionWinRate", "pointsFor", "teamId"],
+  "seatThresholds": {
+    "secure": 0.95,
+    "favorite": 0.8,
+    "battle": 0.4,
+    "chase": 0.1,
+    "divisionLeader": 0.8,
+    "divisionChallenger": 0.4
+  },
+  "friendReport": {
+    "boomCount": 5,
+    "bustCount": 6,
+    "requireActualStats": true
+  },
+  "scoring": {
+    "reconTolerance": 0.05,
+    "projEpsilon": 0.05
+  },
+  "deploy": {
+    "provider": "edgeone",
+    "projectName": "jumang-fantasy-football-league",
+    "domain": "jumangfantasyfootball.cn",
+    "environment": "production",
+    "area": "chinese-mainland"
+  }
+}

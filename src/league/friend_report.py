@@ -7,15 +7,18 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from src.common.constants import REPORT_POS_ABBR
+from src.common.constants import NON_SCORING_SLOTS, REPORT_POS_ABBR
 from src.common.io import atomic_write
 
 POS_ABBR = REPORT_POS_ABBR
 
 
-def sync_friend_report(payload, league, payload_path, root, dry_run=False):
+def sync_friend_report(
+    payload, league, payload_path, root, dry_run=False, *, data_dir=None, config=None
+):
     """用本次 ESPN 归档重算 friend-report.json 的「本周首发红黑榜」章节。"""
-    report_path = root / "preview-fusion" / "data" / "friend-report.json"
+    target_dir = data_dir if data_dir is not None else (root / "preview-fusion" / "data")
+    report_path = target_dir / "friend-report.json"
     result: dict[str, Any] = {"status": "SKIP"}
     if not report_path.exists():
         result["reason"] = "no report file"
@@ -53,7 +56,7 @@ def sync_friend_report(payload, league, payload_path, root, dry_run=False):
         logo = team.get("logo") or ""
         for entry in (t.get("roster") or {}).get("entries") or []:
             slot = entry.get("lineupSlotId")
-            if not isinstance(slot, int) or slot >= 20:
+            if not isinstance(slot, int) or slot in NON_SCORING_SLOTS:
                 continue
             player = (entry.get("playerPoolEntry") or {}).get("player") or {}
             name = player.get("fullName") or ""
@@ -87,8 +90,16 @@ def sync_friend_report(payload, league, payload_path, root, dry_run=False):
     if not any(abs(r["actual"]) > 1e-9 for r in rows):
         result["reason"] = "no actual stats yet (week start / Thursday)"
         return result
-    boom = sorted((r for r in rows if r["delta"] > 0), key=lambda r: (-r["delta"], r["name"]))[:5]
-    bust = sorted((r for r in rows if r["delta"] < 0), key=lambda r: (r["delta"], r["name"]))[:6]
+    report_cfg = (config or {}).get("friendReport") if isinstance(config, dict) else {}
+    report_cfg = report_cfg if isinstance(report_cfg, dict) else {}
+    boom_limit = int(report_cfg.get("boomCount", 5))
+    bust_limit = int(report_cfg.get("bustCount", 6))
+    boom = sorted((r for r in rows if r["delta"] > 0), key=lambda r: (-r["delta"], r["name"]))[
+        :boom_limit
+    ]
+    bust = sorted((r for r in rows if r["delta"] < 0), key=lambda r: (r["delta"], r["name"]))[
+        :bust_limit
+    ]
 
     def cell(r, up):
         if not r:
@@ -110,7 +121,7 @@ def sync_friend_report(payload, league, payload_path, root, dry_run=False):
         "| 排名 | 🔥 超水平发挥 (Boom) | 所属战队 | 实战 (赛前预测 / 超常) | 💀 数据大缩水 (Bust) | 所属战队 | 实战 (赛前预测 / 缩水) |",
         "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
     ]
-    for i in range(6):
+    for i in range(max(boom_limit, bust_limit)):
         b = boom[i] if i < len(boom) else None
         s = bust[i] if i < len(bust) else None
         bn, bc, bv = cell(b, True)

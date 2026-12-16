@@ -31,16 +31,26 @@ const arg = (name) =>
 const FORCE = process.argv.includes('--force');
 const DRY = process.argv.includes('--dry-run');
 const PUBLISH_READY = process.argv.includes('--publish-ready');
+const LEAGUE_SLUG = arg('league') || '';
+const IS_DEFAULT_LEAGUE = !LEAGUE_SLUG || LEAGUE_SLUG === 'elite';
 const ROOT = arg('root') || path.resolve(__dirname, '..');
 const SITE = path.join(ROOT, 'preview-fusion');
-const DATA = path.join(SITE, 'data');
-const PNG = path.join(SITE, '周报长图.png');
-const STATE_FILE = path.join(SITE, '.build-state.json');
-const INFO_FILE = path.join(SITE, 'build-info.json');
-const TMP_PNG = path.join(SITE, '周报长图.building.png');
-const HISTORY = path.join(SITE, '_build-history');
+const SHARED_DATA = path.join(SITE, 'data');
+const DATA = IS_DEFAULT_LEAGUE ? SHARED_DATA : path.join(SHARED_DATA, LEAGUE_SLUG);
+const PNG = path.join(IS_DEFAULT_LEAGUE ? SITE : DATA, '周报长图.png');
+const STATE_FILE = path.join(
+  SITE,
+  IS_DEFAULT_LEAGUE ? '.build-state.json' : `.build-state.${LEAGUE_SLUG}.json`
+);
+const INFO_FILE = path.join(IS_DEFAULT_LEAGUE ? SITE : DATA, 'build-info.json');
+const TMP_PNG = path.join(IS_DEFAULT_LEAGUE ? SITE : DATA, '周报长图.building.png');
+const HISTORY = IS_DEFAULT_LEAGUE
+  ? path.join(SITE, '_build-history')
+  : path.join(SITE, '_build-history', LEAGUE_SLUG);
 const PORT = Number(arg('port')) || 8088;
-const URL = `http://localhost:${PORT}/`;
+const URL = IS_DEFAULT_LEAGUE
+  ? `http://localhost:${PORT}/`
+  : `http://localhost:${PORT}/?league=${encodeURIComponent(LEAGUE_SLUG)}`;
 
 const DATA_FILES = [
   'bye-weeks.json',
@@ -55,6 +65,7 @@ const DATA_FILES = [
 // 否则数据未变时版本号不变，浏览器会缓存旧长图。
 const ASSET_FILES = [
   'index.html',
+  'league-registry.js',
   'fusion.js',
   'weekly-report.js',
   'pbp-chart.js',
@@ -78,8 +89,17 @@ function fail(msg) {
 function sha(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
-function readJson(file) {
+function resolveDataFile(file) {
   const p = path.join(DATA, file);
+  if (fs.existsSync(p)) return p;
+  if (file === 'bye-weeks.json') {
+    const shared = path.join(SHARED_DATA, file);
+    if (fs.existsSync(shared)) return shared;
+  }
+  return p;
+}
+function readJson(file) {
+  const p = resolveDataFile(file);
   if (!fs.existsSync(p)) fail('缺少数据文件：' + file);
   try {
     return JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -90,7 +110,7 @@ function readJson(file) {
 function dataFingerprint() {
   const h = crypto.createHash('sha256');
   for (const f of DATA_FILES.slice().sort()) {
-    const p = path.join(DATA, f);
+    const p = resolveDataFile(f);
     if (!fs.existsSync(p)) fail('缺少数据文件：' + f);
     h.update(f);
     h.update(fs.readFileSync(p));

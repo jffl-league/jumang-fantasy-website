@@ -10,11 +10,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from src.common.config import REPO_ROOT
+from src.common.config import REPO_ROOT, resolve_league_context
 from src.common.io import atomic_write, read_json, sha256_file
 from src.common.protocol import emit_sync
 from src.pbp.baseline import content_hash, inherit_events, rebuild_baseline
-from src.pbp.nflverse import CACHE_DIR, check_deps, ensure_parquet
+from src.pbp.nflverse import check_deps, ensure_parquet
 
 
 def emit(status: str, code: int, **kw) -> int:
@@ -110,8 +110,9 @@ def run_export(
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="PBP 自动刷新器：让 PBP 快照跟随 ESPN 六检查点更新。")
     ap.add_argument("--root", default=str(REPO_ROOT))
+    ap.add_argument("--league", help="联盟配置 slug（默认按 config/league.json 解析）")
     ap.add_argument("--raw", help="ESPN raw JSON；默认取 espn_raw/ 下最新")
-    ap.add_argument("--season", type=int, default=2026)
+    ap.add_argument("--season", type=int, default=None)
     ap.add_argument("--week", type=int, help="默认取 league.json.week")
     ap.add_argument("--tag", default="pbp-autorefresh")
     ap.add_argument("--event-label", default="AUTO")
@@ -122,7 +123,12 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     root = Path(args.root).resolve()
-    data_dir = root / "preview-fusion" / "data"
+    try:
+        ctx = resolve_league_context(root, args.league)
+    except ValueError as e:
+        return emit("INPUT_ERROR", 5, detail=str(e), root=str(root))
+
+    data_dir = ctx.data_dir
     league_path = data_dir / "league.json"
     if not league_path.exists():
         return emit("INPUT_ERROR", 5, detail="league.json 不存在", root=str(root))
@@ -132,7 +138,7 @@ def main(argv=None) -> int:
         if not raw_path.is_absolute():
             raw_path = root / raw_path
     else:
-        raws = sorted((root / "espn_raw").glob("espn_*.json"), key=lambda p: p.stat().st_mtime)
+        raws = sorted(ctx.raw_dir.glob("espn_*.json"), key=lambda p: p.stat().st_mtime)
         raw_path = raws[-1] if raws else None
     if not raw_path or not raw_path.exists():
         return emit("INPUT_ERROR", 5, detail="未找到 ESPN raw（用 --raw 指定）")
@@ -140,7 +146,7 @@ def main(argv=None) -> int:
     league = read_json(league_path)
     raw = read_json(raw_path)
     raw_path_abs = raw_path.resolve()
-    season = args.season or league.get("season") or 2026
+    season = args.season or league.get("season") or int(ctx.config.get("defaultSeason", 2026))
     week = args.week or league.get("week")
     if not isinstance(week, int):
         return emit("INPUT_ERROR", 5, detail="无法确定 week")
@@ -207,7 +213,8 @@ def main(argv=None) -> int:
     except Exception as e:
         return emit("INPUT_ERROR", 5, detail="基线重建失败: %s: %s" % (type(e).__name__, e))
 
-    work = root / CACHE_DIR
+    work = ctx.pbp_cache_dir / "work" / ctx.slug
+    work.mkdir(parents=True, exist_ok=True)
     base_path = work / "baseline_for_export.json"
     atomic_write(base_path, json.dumps(baseline, ensure_ascii=False, indent=1) + "\n")
 
@@ -315,7 +322,7 @@ def main(argv=None) -> int:
         }
         return emit("DRY_RUN", 0, **summary)
 
-    backup = root / "_backup_pbp" / datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup = ctx.backup_pbp_dir / datetime.now().strftime("%Y%m%d_%H%M%S")
     try:
         backup.mkdir(parents=True, exist_ok=True)
         for f in ("pbp-snapshot.json", "pbp-manifest.json"):

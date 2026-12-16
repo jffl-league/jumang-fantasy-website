@@ -306,6 +306,189 @@ class TestCliAndSync(unittest.TestCase):
                 self.assertNotIn("--allow-delayed", other_cmd)
                 self.assertNotIn("--force", other_cmd)
 
+    @staticmethod
+    def _seed_two_league_workspace(root: Path, *, rookie_enabled: bool = True) -> None:
+        cfg_dir = root / "config"
+        (cfg_dir / "rules").mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "leagues").mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "rules" / "common.json").write_text(
+            json.dumps({"provider": "espn", "defaultSeason": 2026, "defaultWeek": 14}),
+            encoding="utf-8",
+        )
+        (cfg_dir / "league.json").write_text(
+            json.dumps({"defaultLeague": "elite", "leagues": ["elite", "rookie"]}),
+            encoding="utf-8",
+        )
+        (cfg_dir / "leagues" / "elite.json").write_text(
+            json.dumps({"slug": "elite", "defaultLeagueId": 1669256142, "syncEnabled": True}),
+            encoding="utf-8",
+        )
+        (cfg_dir / "leagues" / "rookie.json").write_text(
+            json.dumps(
+                {"slug": "rookie", "defaultLeagueId": 474092901, "syncEnabled": rookie_enabled}
+            ),
+            encoding="utf-8",
+        )
+        for rel_dir, lid in (
+            ("preview-fusion/data", 1669256142),
+            ("preview-fusion/data/rookie", 474092901),
+        ):
+            d = root / rel_dir
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "league.json").write_text(
+                json.dumps({"leagueId": lid, "season": 2026, "week": 14}),
+                encoding="utf-8",
+            )
+
+    def test_sync_all_leagues_runs_enabled_and_deploys_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            seen_cmds: list[list[str]] = []
+
+            def _runner(cmd, _cwd):
+                seen_cmds.append(cmd)
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "fetch":
+                        return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "E"}\n', ""
+                    if sub in ("build", "pbp"):
+                        return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                    if sub == "deploy":
+                        return 0, 'SYNC_RESULT {"status": "DEPLOYED"}\n', ""
+                return 0, "BUILT\n", ""
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(
+                    _make_args(root, all_leagues=True, deploy=True),
+                    runner=_runner,
+                )
+            self.assertEqual(rc, 0)
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "SYNCED")
+            self.assertEqual(res["mode"], "all-leagues")
+            self.assertTrue(res["deployed"])
+            self.assertEqual(set(res["leagues"].keys()), {"elite", "rookie"})
+            self.assertEqual(res["leagues"]["elite"]["status"], "SYNCED")
+            self.assertEqual(res["leagues"]["rookie"]["status"], "SYNCED")
+            deploy_cmds = [
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "deploy"
+            ]
+            self.assertEqual(len(deploy_cmds), 1)
+            self.assertTrue((root / "preview-fusion" / "data" / "leagues.json").is_file())
+
+    def test_sync_all_leagues_skips_disabled_and_isolates_partial_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=False)
+
+            buf_disabled = io.StringIO()
+            with contextlib.redirect_stdout(buf_disabled):
+                rc_dis = sync.run_sync(
+                    _make_args(
+                        root, all_leagues=True, skip_fetch=True, skip_pbp=True, skip_long=True
+                    ),
+                    runner=lambda _c, _d: (0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""),
+                )
+            self.assertEqual(rc_dis, 0)
+            res_dis = _last_sync_result(buf_disabled.getvalue())
+            self.assertEqual(res_dis["leagues"]["rookie"]["status"], "SKIPPED_DISABLED")
+
+            # Now enable rookie, fail rookie auth while elite builds & deploys once
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            deploy_count = 0
+
+            def _partial_runner(cmd, _cwd):
+                nonlocal deploy_count
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "fetch":
+                        if "rookie" in cmd:
+                            return (
+                                4,
+                                'SYNC_RESULT {"status": "AUTH_FAILED", "detail": "Cookie expired", "exitCode": 4}\n',
+                                "",
+                            )
+                        return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "E"}\n', ""
+                    if sub == "build":
+                        return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                    if sub == "deploy":
+                        deploy_count += 1
+                        return 0, 'SYNC_RESULT {"status": "DEPLOYED"}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                return 0, "NO_CHANGE\n", ""
+
+            buf_part = io.StringIO()
+            with contextlib.redirect_stdout(buf_part):
+                rc_part = sync.run_sync(
+                    _make_args(root, all_leagues=True, deploy=True, skip_pbp=True, skip_long=True),
+                    runner=_partial_runner,
+                )
+            self.assertEqual(rc_part, 4)
+            res_part = _last_sync_result(buf_part.getvalue())
+            self.assertEqual(res_part["status"], "PARTIAL_FAILED")
+            self.assertEqual(deploy_count, 1)
+            self.assertTrue(res_part["deployed"])
+            self.assertEqual(res_part["leagues"]["elite"]["status"], "SYNCED")
+            self.assertEqual(res_part["leagues"]["rookie"]["status"], "FETCH_FAILED")
+
+            md = render_step_summary_markdown(res_part)
+            self.assertIn("| `elite` |", md)
+            self.assertIn("| `rookie` |", md)
+            self.assertIn("PARTIAL_FAILED", md)
+
+            # Mutually exclusive flags check
+            buf_err = io.StringIO()
+            with contextlib.redirect_stdout(buf_err):
+                rc_err = sync.run_sync(
+                    _make_args(root, all_leagues=True, league="elite"),
+                    runner=_partial_runner,
+                )
+            self.assertEqual(rc_err, 2)
+            self.assertEqual(_last_sync_result(buf_err.getvalue())["status"], "INVALID_CONFIG")
+
+    def test_sync_skips_long_when_pbp_skip_no_games_and_missing_or_stale_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            ran_cmds: list[list[str]] = []
+
+            def _skip_pbp_runner(cmd, _cwd):
+                ran_cmds.append(cmd)
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "pbp":
+                        return 0, 'SYNC_RESULT {"status": "SKIP_NO_GAMES", "week": 15}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                raise AssertionError(f"build-long should have been skipped: {cmd}")
+
+            # 1) Rookie has no pbp-snapshot.json -> SKIPPED_NO_PBP
+            buf1 = io.StringIO()
+            with contextlib.redirect_stdout(buf1):
+                rc1 = sync.run_sync(
+                    _make_args(root, league="rookie", week=15, skip_fetch=True),
+                    runner=_skip_pbp_runner,
+                )
+            self.assertEqual(rc1, 0)
+            res1 = _last_sync_result(buf1.getvalue())
+            self.assertEqual(res1["steps"]["long"]["status"], "SKIPPED_NO_PBP")
+
+            # 2) Rookie has prior-week W14 pbp snapshot when target is W15 -> SKIPPED_STALE_PBP
+            rk_dir = root / "preview-fusion" / "data" / "rookie"
+            (rk_dir / "pbp-snapshot.json").write_text('{"week": 14}', encoding="utf-8")
+            (rk_dir / "pbp-manifest.json").write_text('{"week": 14}', encoding="utf-8")
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = sync.run_sync(
+                    _make_args(root, league="rookie", week=15, skip_fetch=True),
+                    runner=_skip_pbp_runner,
+                )
+            self.assertEqual(rc2, 0)
+            res2 = _last_sync_result(buf2.getvalue())
+            self.assertEqual(res2["steps"]["long"]["status"], "SKIPPED_STALE_PBP")
+
 
 if __name__ == "__main__":
     unittest.main()

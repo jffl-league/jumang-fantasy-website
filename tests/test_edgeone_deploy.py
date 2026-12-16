@@ -217,6 +217,102 @@ class TestEdgeOneDeploy(unittest.TestCase):
             self.assertTrue((root / res["out"]).is_file())
             self.assertTrue(res["crc_ok"])
 
+    def test_pack_supports_multi_league_subdirs_and_scans_credentials(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            site = _seed_site(root, week=15)
+            rookie_dir = site / "data" / "rookie"
+            rookie_dir.mkdir(parents=True)
+            (site / "data" / "leagues.json").write_text('{"leagues":[]}\n', encoding="utf-8")
+            (rookie_dir / "league.json").write_text('{"week": 15}\n', encoding="utf-8")
+            (rookie_dir / "build-info.json").write_text('{"v": 1}\n', encoding="utf-8")
+            (rookie_dir / "sync-status.json").write_text('{"status": "OK"}\n', encoding="utf-8")
+            (rookie_dir / "周报长图.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+            rel, missing, bad = pack.validate_site(site)
+            self.assertEqual(missing, [])
+            self.assertEqual(bad, [])
+            for expected in (
+                "data/leagues.json",
+                "data/rookie/league.json",
+                "data/rookie/build-info.json",
+                "data/rookie/sync-status.json",
+                "data/rookie/周报长图.png",
+            ):
+                self.assertIn(expected, rel)
+
+            stage = root / "stage"
+            pack.stage_site(site, stage, rel)
+            self.assertTrue((stage / "data" / "rookie" / "周报长图.png").is_file())
+
+            zip_res = pack.build_zip(site, root / "multi.zip", rel)
+            self.assertTrue(zip_res["crc_ok"])
+            self.assertIn("data/rookie/league.json", zip_res["names"])
+
+            # Leak inside rookie subdir must be caught
+            (rookie_dir / "league.json").write_text('{"leak": "ESPN_S2_VALUE"}\n', encoding="utf-8")
+            _, _, bad_after = pack.validate_site(site)
+            self.assertTrue(any("data/rookie/league.json:ESPN_S2" in item for item in bad_after))
+
+    def test_deploy_retries_transient_522_and_does_not_retry_non_transient(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_site(root)
+            calls_transient = 0
+
+            def _flaky_runner(cmd, **_kw):
+                nonlocal calls_transient
+                calls_transient += 1
+                if calls_transient == 1:
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        1,
+                        stdout="check and set region failed: AxiosError: Request failed with status code 522\n",
+                        stderr="",
+                    )
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout='{"status":"success","url":"https://preview-ok.edgeone.dev"}\n',
+                    stderr="",
+                )
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = edgeone.deploy_site(
+                    root,
+                    token="tok",
+                    cli_bin="edgeone",
+                    runner=_flaky_runner,
+                    max_retries=2,
+                    retry_delay=0.0,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls_transient, 2)
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "DEPLOYED")
+            self.assertEqual(res["attempts"], 2)
+
+            calls_fatal = 0
+
+            def _fatal_runner(cmd, **_kw):
+                nonlocal calls_fatal
+                calls_fatal += 1
+                return subprocess.CompletedProcess(cmd, 1, stdout="Invalid token", stderr="")
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = edgeone.deploy_site(
+                    root,
+                    token="tok",
+                    cli_bin="edgeone",
+                    runner=_fatal_runner,
+                    max_retries=2,
+                    retry_delay=0.0,
+                )
+            self.assertEqual(rc2, 4)
+            self.assertEqual(calls_fatal, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

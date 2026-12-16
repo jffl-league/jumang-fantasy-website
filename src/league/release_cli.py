@@ -6,15 +6,16 @@ import argparse
 import json
 from pathlib import Path
 
-from src.common.config import REPO_ROOT
+from src.common.config import REPO_ROOT, resolve_league_context
 from src.common.constants import BENCH_SLOTS, IR_SLOTS
 from src.common.io import configure_utf8_stdout
 from src.common.protocol import emit_release, say
 from src.league.reconcile import assess_matchups, load_byes, release_summary
 
 
-def latest_payload(root: Path) -> Path | None:
-    archives = sorted((root / "espn_raw").glob("espn_*.json"), key=lambda p: p.stat().st_mtime)
+def latest_payload(root: Path, *, raw_dir: Path | None = None) -> Path | None:
+    target = raw_dir if raw_dir is not None else (root / "espn_raw")
+    archives = sorted(target.glob("espn_*.json"), key=lambda p: p.stat().st_mtime)
     return archives[-1] if archives else None
 
 
@@ -180,6 +181,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="ESPN 数据放行体检（无 matchup 级限制）")
     ap.add_argument("--payload", help="ESPN 原始 payload 路径（默认 espn_raw/ 最新）")
     ap.add_argument("--root", help="项目根目录（默认脚本所在目录）")
+    ap.add_argument("--league", help="联盟配置 slug（默认按 config/league.json 解析）")
     ap.add_argument("--week", type=int)
     ap.add_argument("--json-only", action="store_true")
     ap.add_argument("--self-test", action="store_true", help="不需要 Cookie 的逻辑自检")
@@ -188,7 +190,12 @@ def main(argv=None) -> int:
     configure_utf8_stdout()
 
     root = Path(args.root).resolve() if args.root else REPO_ROOT
-    league_file = root / "preview-fusion" / "data" / "league.json"
+    try:
+        ctx = resolve_league_context(root, args.league)
+    except ValueError as e:
+        say("[RELEASE] 配置错误：%s" % e)
+        return 1
+    league_file = ctx.data_dir / "league.json"
     if not league_file.exists():
         say("[RELEASE] 找不到 %s" % league_file)
         return 1
@@ -197,12 +204,12 @@ def main(argv=None) -> int:
     if not isinstance(week, int):
         say("[RELEASE] 无法确定 week，请用 --week 指定")
         return 1
-    byes = load_byes(root, week)
+    byes = load_byes(root, week, data_dir=ctx.data_dir)
 
     if args.self_test:
         return self_test(baseline, week, byes)
 
-    payload_path = Path(args.payload) if args.payload else latest_payload(root)
+    payload_path = Path(args.payload) if args.payload else latest_payload(root, raw_dir=ctx.raw_dir)
     if not payload_path or not Path(payload_path).exists():
         say("[RELEASE] 找不到 payload；请先运行 fetch_espn_auto.py 或指定 --payload")
         return 1

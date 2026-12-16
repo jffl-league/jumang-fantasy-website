@@ -1,38 +1,112 @@
 'use strict';
+
+function resolveFormat(leagueData, teamList) {
+  const rules = (leagueData && leagueData.rules) || {};
+  const playoffs = (leagueData && leagueData.playoffs) || {};
+  const divisions = (leagueData && leagueData.divisions) || [];
+  const teamCount = Number(playoffs.teamCount || rules.playoffTeams || 7);
+  const regularSeasonWeeks = Number(playoffs.regularSeasonWeeks || rules.regularSeasonWeeks || 14);
+  const hasSeparatePlayoffPeriods =
+    playoffs.hasSeparatePlayoffPeriods !== undefined
+      ? Boolean(playoffs.hasSeparatePlayoffPeriods)
+      : rules.hasSeparatePlayoffPeriods !== undefined
+        ? Boolean(rules.hasSeparatePlayoffPeriods)
+        : true;
+  const multiDivision =
+    typeof rules.divisions === 'number'
+      ? rules.divisions > 1
+      : Array.isArray(divisions)
+        ? divisions.length > 1
+        : true;
+  const relegationRaw =
+    rules.relegation !== undefined
+      ? rules.relegation
+      : leagueData && leagueData.relegation !== undefined
+        ? leagueData.relegation
+        : undefined;
+  const relegationEnabled =
+    relegationRaw === undefined
+      ? (!Array.isArray(teamList) || teamList.length >= 16) && teamCount === 7
+      : Boolean(
+          relegationRaw && typeof relegationRaw === 'object' && relegationRaw.enabled !== false
+        );
+  const ladder =
+    (relegationRaw && typeof relegationRaw === 'object' && relegationRaw.ladder) ||
+    (relegationEnabled ? 'jffl-16-9' : null);
+  return {
+    teamCount,
+    regularSeasonWeeks,
+    hasSeparatePlayoffPeriods,
+    multiDivision,
+    relegationEnabled,
+    ladder,
+  };
+}
+
 function renderPlayoffs() {
   const settings = league.playoffs,
-    root = document.querySelector('#playoff-bracket');
-  if (!settings || settings.teamCount !== 7) {
+    root = document.querySelector('#playoff-bracket'),
+    format = resolveFormat(league, teams);
+  if (!settings || ![4, 6, 7, 8].includes(format.teamCount)) {
     document.querySelector('#playoff-badge').textContent = '赛制待确认';
     document.querySelector('#playoff-intro').textContent =
-      '当前数据未包含适用于此对阵图的七队季后赛设置。';
+      '当前数据未包含适用于此对阵图的季后赛设置（支持 4 / 6 / 7 / 8 队或无独立季后赛周期）。';
     root.innerHTML = '';
+    renderConsolation();
     return;
   }
   const seeds = [...teams]
     .filter((t) => Number.isInteger(t.rank) && t.rank > 0)
     .sort((a, b) => a.rank - b.rank)
-    .slice(0, 7);
-  if (seeds.length !== 7 || new Set(seeds.map((t) => t.rank)).size !== 7) {
+    .slice(0, format.teamCount);
+  if (
+    seeds.length !== format.teamCount ||
+    new Set(seeds.map((t) => t.rank)).size !== format.teamCount
+  ) {
     document.querySelector('#playoff-badge').textContent = '等待完整种子排名';
     document.querySelector('#playoff-intro').textContent = 'ESPN 当前排名尚不足以生成季后赛形势。';
     root.innerHTML = '';
+    renderConsolation();
     return;
   }
   const seed = (n) => seeds.find((t) => t.rank === n),
-    first = settings.regularSeasonWeeks + 1;
+    first = format.regularSeasonWeeks + 1;
   const week = (p) => {
     const a = settings.matchupPeriods?.[p];
     return a?.length ? `WEEK ${a.join(' / ')}` : `第 ${p} 轮`;
   };
-  const official = settings.officialMatchups || [],
-    projected = league.matchupPeriod <= settings.regularSeasonWeeks;
   const teamRow = (t, extra = '', isWinner = false) =>
     `<button class="bracket-team${isWinner ? ' is-winner' : ''}" data-playoff-team="${t.id}" aria-label="查看${esc(t.name)}的球队详情"><span class="bracket-seed">${t.rank}</span>${avatar(t.logo, t.name)}<span class="bracket-name"><b>${esc(t.name)}</b><small>${esc(manager(t))}</small></span>${extra ? `<span class="bracket-score">${extra}</span>` : ''}</button>`;
   const empty = (name, sub) =>
     `<div class="bracket-team bracket-placeholder"><span class="bracket-seed">—</span><span class="bracket-name"><b>${esc(name)}</b><small>${esc(sub)}</small></span></div>`;
   const card = (label, rows, cls = '') =>
     `<div class="bracket-game ${cls}"><div class="bracket-game-label">${label}</div>${rows}</div>`;
+
+  if (!format.hasSeparatePlayoffPeriods) {
+    const leagueTitle = esc(league.leagueName || '本联盟');
+    document.querySelector('#playoff-badge').textContent = '常规赛决出名次';
+    document.querySelector('#playoff-intro').innerHTML =
+      `<strong>${format.teamCount} 个晋级/优胜席位 · 常规赛 ${format.regularSeasonWeeks} 周</strong><span>本联盟不设独立季后赛赛周，直接以第 ${format.regularSeasonWeeks} 周结束时的最终常规赛排位决出名次。</span>`;
+    root.innerHTML = `<div class="bracket-scroll" tabindex="0" role="region" aria-label="常规赛前列席位"><div class="bracket-board">${seeds
+      .map((t) =>
+        card(
+          `第 ${t.rank} 种子`,
+          teamRow(t, typeof t.pointsFor === 'number' ? fixed(t.pointsFor) : '')
+        )
+      )
+      .join('')}</div></div>`;
+    document.querySelector('#playoff-footnote').innerHTML =
+      `<span class="playoff-rule">赛制说明</span>${leagueTitle}采用单循环/常规赛排位制（${format.regularSeasonWeeks} 周），前 ${format.teamCount} 名列为优胜/晋级席位。<span class="playoff-source">依据 ESPN 当前排名 · 数据时间 ${stamp(league.syncedAt)}（北京时间）</span>`;
+    root
+      .querySelectorAll('[data-playoff-team]')
+      .forEach((b) => (b.onclick = () => openTeam(+b.dataset.playoffTeam)));
+    images();
+    renderConsolation();
+    return;
+  }
+
+  const official = settings.officialMatchups || [],
+    projected = league.matchupPeriod <= format.regularSeasonWeeks;
   const scheduled = (period) =>
     official.filter((m) => m.matchupPeriod === period && m.sides.home && m.sides.away);
   const actualCard = (m, label, cls = '') =>
@@ -52,6 +126,133 @@ function renderPlayoffs() {
         .join(''),
       cls
     );
+
+  const trophy =
+    '<svg class="bracket-trophy" viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M20 9h24v17c0 10-5 16-12 16S20 36 20 26V9Z M20 15H10v8c0 8 5 12 13 12 M44 15h10v8c0 8-5 12-13 12 M32 42v12 M22 55h20 M18 60h28" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const leagueTitle = esc(league.leagueName || '巨蟒橄榄球范特西联盟');
+  const seasonLabel = `${league.season || 2026} CHAMPIONSHIP`;
+
+  if (format.teamCount === 4) {
+    const semi = scheduled(first),
+      final = scheduled(first + 1);
+    const semiCards =
+      semi.length === 2
+        ? semi.map((m, i) => actualCard(m, `半决赛 ${i + 1}`)).join('')
+        : [
+            [1, 4],
+            [2, 3],
+          ]
+            .map(([a, b], i) =>
+              card(`半决赛 ${i + 1} · ${a} VS ${b}`, teamRow(seed(a)) + teamRow(seed(b)))
+            )
+            .join('');
+    const finalCard = final.length
+      ? actualCard(final[0], '冠军赛', 'bracket-final')
+      : card(
+          '冠军赛',
+          empty('半决赛 1 胜者', '席位待定') + empty('半决赛 2 胜者', '席位待定'),
+          'bracket-final'
+        );
+    document.querySelector('#playoff-badge').textContent = projected
+      ? '当前排名推演 · 尚未锁定'
+      : '季后赛进行中';
+    document.querySelector('#playoff-intro').innerHTML =
+      `<strong>4 支球队 · 两轮淘汰 · 1 座冠军奖杯</strong><span>${projected ? `如果常规赛以当前排名结束，第 ${format.regularSeasonWeeks} 周后将形成以下四强对阵。` : '已生成的对阵以 ESPN 数据为准，后续席位等待赛果。'}</span>`;
+    root.innerHTML = `<p class="bracket-scroll-hint">左右滑动，查看完整晋级路线</p><div class="bracket-scroll" tabindex="0" role="region" aria-label="季后赛晋级图，可左右滚动"><div class="bracket-board"><div class="bracket-head bracket-head-semi"><span>${week(first)}</span><h3>半决赛</h3></div><div class="bracket-head bracket-head-final"><span>${week(first + 1)}</span><h3>冠军赛</h3></div><div class="bracket-round bracket-round-semi">${semiCards}</div><div class="bracket-join bracket-to-final"><svg viewBox="0 0 60 560" preserveAspectRatio="none" aria-hidden="true"><path d="M0 192H30V296H60 M0 400H30V296"/></svg></div><div class="bracket-round bracket-round-final"><div class="championship-mark">${trophy}<span>THE FINAL</span></div>${finalCard}<div class="championship-caption">${leagueTitle}<span>${seasonLabel}</span></div></div></div></div>`;
+    document.querySelector('#playoff-footnote').innerHTML =
+      `<span class="playoff-rule">晋级规则</span>第 1 名对阵第 4 名，第 2 名对阵第 3 名，胜者会师冠军赛。<span class="playoff-source">依据 ESPN 当前种子排位与赛制 · 数据时间 ${stamp(league.syncedAt)}（北京时间）</span>`;
+    root
+      .querySelectorAll('[data-playoff-team]')
+      .forEach((b) => (b.onclick = () => openTeam(+b.dataset.playoffTeam)));
+    images();
+    renderConsolation();
+    return;
+  }
+
+  if (format.teamCount === 6 || format.teamCount === 8) {
+    const isSix = format.teamCount === 6;
+    const r1 = scheduled(first),
+      semi = scheduled(first + 1),
+      final = scheduled(first + 2);
+    const firstCards = isSix
+      ? !projected && r1.length === 2
+        ? [1, 2]
+            .map((n) =>
+              card(
+                `首轮轮空 · 第 ${n} 种子`,
+                teamRow(seed(n)) + '<div class="bye-note">BYE · 直接晋级半决赛</div>',
+                'bracket-bye'
+              )
+            )
+            .join('') + r1.map((m, i) => actualCard(m, `外卡赛 ${i + 1}`)).join('')
+        : [1, 2]
+            .map((n) =>
+              card(
+                `首轮轮空 · 第 ${n} 种子`,
+                teamRow(seed(n)) + '<div class="bye-note">BYE · 直接晋级半决赛</div>',
+                'bracket-bye'
+              )
+            )
+            .join('') +
+          [
+            [4, 5],
+            [3, 6],
+          ]
+            .map(([a, b], i) =>
+              card(`外卡赛 ${i + 1} · ${a} VS ${b}`, teamRow(seed(a)) + teamRow(seed(b)))
+            )
+            .join('')
+      : !projected && r1.length === 4
+        ? r1.map((m, i) => actualCard(m, `1/4 决赛 ${i + 1}`)).join('')
+        : [
+            [1, 8],
+            [4, 5],
+            [3, 6],
+            [2, 7],
+          ]
+            .map(([a, b], i) =>
+              card(`1/4 决赛 ${i + 1} · ${a} VS ${b}`, teamRow(seed(a)) + teamRow(seed(b)))
+            )
+            .join('');
+    const semiRows =
+      semi.length === 2
+        ? semi.map((m, i) => actualCard(m, `半决赛 ${i + 1}`)).join('')
+        : [
+            card(
+              '半决赛 1',
+              (isSix ? teamRow(seed(1)) : empty('1/4 决赛 1 胜者', '席位待定')) +
+                empty(isSix ? '外卡胜者' : '1/4 决赛 2 胜者', '首轮结束后确定')
+            ),
+            card(
+              '半决赛 2',
+              (isSix ? teamRow(seed(2)) : empty('1/4 决赛 3 胜者', '席位待定')) +
+                empty(isSix ? '外卡胜者' : '1/4 决赛 4 胜者', '首轮结束后确定')
+            ),
+          ].join('');
+    const finalCard = final.length
+      ? actualCard(final[0], '冠军赛', 'bracket-final')
+      : card(
+          '冠军赛',
+          empty('半决赛 1 胜者', '席位待定') + empty('半决赛 2 胜者', '席位待定'),
+          'bracket-final'
+        );
+    document.querySelector('#playoff-badge').textContent = projected
+      ? '当前排名推演 · 尚未锁定'
+      : '季后赛进行中';
+    document.querySelector('#playoff-intro').innerHTML = isSix
+      ? `<strong>6 支球队 · 2 个轮空席位 · 1 座冠军奖杯</strong><span>${projected ? `如果常规赛以当前排名结束，常规赛至第 ${format.regularSeasonWeeks} 周结束。` : '已生成的对阵以 ESPN 数据为准，后续席位等待赛果。'}</span>`
+      : `<strong>8 支球队 · 三轮单败淘汰 · 1 座冠军奖杯</strong><span>${projected ? `如果常规赛以当前排名结束，常规赛至第 ${format.regularSeasonWeeks} 周结束。` : '已生成的对阵以 ESPN 数据为准，后续席位等待赛果。'}</span>`;
+    root.innerHTML = `<p class="bracket-scroll-hint">左右滑动，查看完整晋级路线</p><div class="bracket-scroll" tabindex="0" role="region" aria-label="季后赛晋级图，可左右滚动"><div class="bracket-board"><div class="bracket-head bracket-head-first"><span>${week(first)}</span><h3>${isSix ? '外卡赛' : '1/4 决赛'}</h3></div><div class="bracket-head bracket-head-semi"><span>${week(first + 1)}</span><h3>半决赛</h3></div><div class="bracket-head bracket-head-final"><span>${week(first + 2)}</span><h3>冠军赛</h3></div><div class="bracket-round bracket-round-first">${firstCards}</div><div class="bracket-join bracket-reseed"><svg viewBox="0 0 110 560" preserveAspectRatio="none" aria-hidden="true"><path d="M0 64H35V280H55 M0 208H35 M0 352H35 M0 496H35V280 M55 280H75V192H110 M75 280V400H110"/></svg><span class="reseed-tag">${settings.reseed ? '重新排位' : '晋级配对'}</span></div><div class="bracket-round bracket-round-semi">${semiRows}</div><div class="bracket-join bracket-to-final"><svg viewBox="0 0 60 560" preserveAspectRatio="none" aria-hidden="true"><path d="M0 192H30V296H60 M0 400H30V296"/></svg></div><div class="bracket-round bracket-round-final"><div class="championship-mark">${trophy}<span>THE FINAL</span></div>${finalCard}<div class="championship-caption">${leagueTitle}<span>${seasonLabel}</span></div></div></div></div>`;
+    document.querySelector('#playoff-footnote').innerHTML =
+      `<span class="playoff-rule">${settings.reseed ? '重新排位规则' : '晋级规则'}</span>依据当前赛制晋级并决出总冠军。<span class="playoff-source">依据 ESPN 当前种子排位与赛制 · 数据时间 ${stamp(league.syncedAt)}（北京时间）</span>`;
+    root
+      .querySelectorAll('[data-playoff-team]')
+      .forEach((b) => (b.onclick = () => openTeam(+b.dataset.playoffTeam)));
+    images();
+    renderConsolation();
+    return;
+  }
+
   let firstCards;
   if (!projected && scheduled(first).length === 3) {
     const round = scheduled(first),
@@ -109,8 +310,6 @@ function renderPlayoffs() {
               )
           ),
         ].join('');
-  const trophy =
-    '<svg class="bracket-trophy" viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M20 9h24v17c0 10-5 16-12 16S20 36 20 26V9Z M20 15H10v8c0 8 5 12 13 12 M44 15h10v8c0 8-5 12-13 12 M32 42v12 M22 55h20 M18 60h28" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const finalCard = final.length
     ? actualCard(final[0], 'JFFL 冠军赛', 'bracket-final')
     : card(
@@ -122,8 +321,8 @@ function renderPlayoffs() {
     ? '当前排名推演 · 尚未锁定'
     : '季后赛进行中';
   document.querySelector('#playoff-intro').innerHTML =
-    `<strong>7 支球队 · 1 个轮空席位 · 1 座冠军奖杯</strong><span>${projected ? `如果常规赛以当前排名结束，首轮将形成以下对阵。常规赛至第 ${settings.regularSeasonWeeks} 周结束。` : '已生成的对阵以 ESPN 数据为准，后续席位等待赛果。'}</span>`;
-  root.innerHTML = `<p class="bracket-scroll-hint">左右滑动，查看完整晋级路线</p><div class="bracket-scroll" tabindex="0" role="region" aria-label="季后赛晋级图，可左右滚动"><div class="bracket-board"><div class="bracket-head bracket-head-first"><span>${week(first)}</span><h3>外卡赛</h3></div><div class="bracket-head bracket-head-semi"><span>${week(first + 1)}</span><h3>半决赛</h3></div><div class="bracket-head bracket-head-final"><span>${week(first + 2)}</span><h3>冠军赛</h3></div><div class="bracket-round bracket-round-first">${firstCards}</div><div class="bracket-join bracket-reseed"><svg viewBox="0 0 110 560" preserveAspectRatio="none" aria-hidden="true"><path d="M0 64H35V280H55 M0 208H35 M0 352H35 M0 496H35V280 M55 280H75V192H110 M75 280V400H110"/></svg><span class="reseed-tag">${settings.reseed ? '重新排位' : '晋级配对'}</span></div><div class="bracket-round bracket-round-semi">${semiRows}</div><div class="bracket-join bracket-to-final"><svg viewBox="0 0 60 560" preserveAspectRatio="none" aria-hidden="true"><path d="M0 192H30V296H60 M0 400H30V296"/></svg></div><div class="bracket-round bracket-round-final"><div class="championship-mark">${trophy}<span>THE FINAL</span></div>${finalCard}<div class="championship-caption">巨蟒橄榄球范特西联盟<span>2026 CHAMPIONSHIP</span></div></div></div></div>`;
+    `<strong>7 支球队 · 1 个轮空席位 · 1 座冠军奖杯</strong><span>${projected ? `如果常规赛以当前排名结束，首轮将形成以下对阵。常规赛至第 ${format.regularSeasonWeeks} 周结束。` : '已生成的对阵以 ESPN 数据为准，后续席位等待赛果。'}</span>`;
+  root.innerHTML = `<p class="bracket-scroll-hint">左右滑动，查看完整晋级路线</p><div class="bracket-scroll" tabindex="0" role="region" aria-label="季后赛晋级图，可左右滚动"><div class="bracket-board"><div class="bracket-head bracket-head-first"><span>${week(first)}</span><h3>外卡赛</h3></div><div class="bracket-head bracket-head-semi"><span>${week(first + 1)}</span><h3>半决赛</h3></div><div class="bracket-head bracket-head-final"><span>${week(first + 2)}</span><h3>冠军赛</h3></div><div class="bracket-round bracket-round-first">${firstCards}</div><div class="bracket-join bracket-reseed"><svg viewBox="0 0 110 560" preserveAspectRatio="none" aria-hidden="true"><path d="M0 64H35V280H55 M0 208H35 M0 352H35 M0 496H35V280 M55 280H75V192H110 M75 280V400H110"/></svg><span class="reseed-tag">${settings.reseed ? '重新排位' : '晋级配对'}</span></div><div class="bracket-round bracket-round-semi">${semiRows}</div><div class="bracket-join bracket-to-final"><svg viewBox="0 0 60 560" preserveAspectRatio="none" aria-hidden="true"><path d="M0 192H30V296H60 M0 400H30V296"/></svg></div><div class="bracket-round bracket-round-final"><div class="championship-mark">${trophy}<span>THE FINAL</span></div>${finalCard}<div class="championship-caption">${leagueTitle}<span>${seasonLabel}</span></div></div></div></div>`;
   document.querySelector('#playoff-footnote').innerHTML =
     `<span class="playoff-rule">${settings.reseed ? '重新排位规则' : '晋级规则'}</span>${settings.reseed ? '第一种子在半决赛迎战首轮晋级球队中的最低种子，其余两队交锋。' : '第一种子迎战 4 / 5 对阵胜者，另两组首轮胜者交锋。'}<span class="playoff-source">依据 ESPN 当前种子排位与赛制 · 数据时间 ${stamp(league.syncedAt)}（北京时间）${projected ? ' · 此图不代表球队已锁定季后赛资格。' : ''}</span>`;
   root
@@ -134,11 +333,20 @@ function renderPlayoffs() {
 }
 
 function renderConsolation() {
-  const root = document.querySelector('#consolation-bracket'),
+  const section = document.querySelector('#consolation'),
+    root = document.querySelector('#consolation-bracket'),
     badge = document.querySelector('#consolation-badge'),
     intro = document.querySelector('#consolation-intro'),
     footnote = document.querySelector('#consolation-footnote');
   if (!root || !badge || !intro || !footnote) return;
+  const format = resolveFormat(league, teams);
+  if (!format.relegationEnabled || format.ladder !== 'jffl-16-9') {
+    if (section) /** @type {HTMLElement} */ (section).hidden = true;
+    root.innerHTML = '';
+    footnote.innerHTML = '';
+    return;
+  }
+  if (section) /** @type {HTMLElement} */ (section).hidden = false;
   const settings = league.playoffs;
   const plan =
     typeof JFFLConsolationLadder !== 'undefined'
@@ -210,3 +418,7 @@ function renderConsolation() {
     .forEach((b) => (b.onclick = () => openTeam(+b.dataset.playoffTeam)));
   images();
 }
+
+const _jfflPlayoffsApi = { renderPlayoffs, renderConsolation, resolveFormat };
+if (typeof globalThis !== 'undefined') globalThis.JFFLPlayoffs = _jfflPlayoffsApi;
+if (typeof module !== 'undefined' && module.exports) module.exports = _jfflPlayoffsApi;
