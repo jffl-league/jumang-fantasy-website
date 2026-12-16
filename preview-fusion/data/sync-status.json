@@ -1,56 +1,92 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-16T08:43:21+08:00",
-  "lastSuccessAt": "2026-12-16T08:43:21+08:00",
+  "updatedAt": "2026-12-16T13:52:35+08:00",
+  "lastSuccessAt": "2026-12-16T13:52:35+08:00",
   "latest": {
-    "runId": "49685704819",
+    "runId": "49729839788",
     "trigger": "schedule",
-    "startedAt": "2026-12-16T08:41:46+08:00",
-    "finishedAt": "2026-12-16T08:43:21+08:00",
-    "durationSec": 94.82,
+    "startedAt": "2026-12-16T13:51:59+08:00",
+    "finishedAt": "2026-12-16T13:52:35+08:00",
+    "durationSec": 36.12,
     "status": "SYNCED",
     "exitCode": 0,
     "changed": true,
-    "deployed": true,
+    "deployed": false,
     "checkpoint": "F",
     "targetAt": "2026-12-15T20:00+08:00",
-    "scheduleDriftMin": 761.8,
+    "scheduleDriftMin": 1072.0,
     "inWindow": false,
     "failedStage": null,
-    "deployUrl": "https://jumang-fantasy-football-league-p6wf2hz4.edgeone.dev",
+    "deployUrl": null,
     "steps": {
       "fetch": {
         "status": "FETCHED",
         "exitCode": 0,
-        "durationSec": 0.89,
+        "durationSec": 0.79,
         "week": 14
       },
       "build": {
         "status": "BUILT",
         "exitCode": 0,
-        "durationSec": 0.45,
+        "durationSec": 0.23,
         "week": 14
       },
       "pbp": {
         "status": "NO_CHANGE",
         "exitCode": 0,
-        "durationSec": 6.16,
+        "durationSec": 4.56,
         "week": 14
       },
       "long": {
         "status": "OK",
         "exitCode": 0,
-        "durationSec": 36.55
-      },
-      "deploy": {
-        "status": "DEPLOYED",
-        "exitCode": 0,
-        "durationSec": 50.78,
-        "deployUrl": "https://jumang-fantasy-football-league-p6wf2hz4.edgeone.dev"
+        "durationSec": 30.54
       }
     }
   },
   "history": [
+    {
+      "runId": "49729839788",
+      "trigger": "schedule",
+      "startedAt": "2026-12-16T13:51:59+08:00",
+      "finishedAt": "2026-12-16T13:52:35+08:00",
+      "durationSec": 36.12,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "F",
+      "targetAt": "2026-12-15T20:00+08:00",
+      "scheduleDriftMin": 1072.0,
+      "inWindow": false,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 0.79,
+          "week": 14
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.23,
+          "week": 14
+        },
+        "pbp": {
+          "status": "NO_CHANGE",
+          "exitCode": 0,
+          "durationSec": 4.56,
+          "week": 14
+        },
+        "long": {
+          "status": "OK",
+          "exitCode": 0,
+          "durationSec": 30.54
+        }
+      }
+    },
     {
       "runId": "49685704819",
       "trigger": "schedule",

@@ -5,7 +5,7 @@
   "season": 2026,
   "week": 14,
   "matchupPeriod": 15,
-  "syncedAt": "2026-12-16T00:41:47.968767+00:00",
+  "syncedAt": "2026-12-16T05:52:00.269296+00:00",
   "standingsUpdatedAt": 1797325012477,
   "syncMode": "snapshot",
   "teams": [
@@ -3599,7 +3599,7 @@
           "slotId": 21,
           "slot": "IR",
           "group": "ir",
-          "injuryStatus": "DOUBTFUL",
+          "injuryStatus": "QUESTIONABLE",
           "points": 0,
           "projected": 0,
           "scoringContributions": {},
@@ -7051,7 +7051,7 @@
           "slotId": 11,
           "slot": "DL",
           "group": "starter",
-          "injuryStatus": "ACTIVE",
+          "injuryStatus": "QUESTIONABLE",
           "points": 2,
           "projected": 9.11865688,
           "scoringContributions": {
@@ -7383,7 +7383,7 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "ACTIVE",
+          "injuryStatus": "QUESTIONABLE",
           "points": 5.06,
           "projected": 8.72630257,
           "scoringContributions": {
@@ -8995,7 +8995,8 @@
           "away": null
         }
       }
-    ]
+    ],
+    "hasSeparatePlayoffPeriods": true
   },
   "oddsModel": {
     "version": "jffl-outcome-v2",
@@ -9019,7 +9020,7 @@
     "name": "巨蟒fantasy精英盟"
   },
   "lastSync": {
-    "syncedAt": "2026-12-16T00:41:47.968767+00:00",
+    "syncedAt": "2026-12-16T05:52:00.269296+00:00",
     "checkpoint": "F"
   }
 }
