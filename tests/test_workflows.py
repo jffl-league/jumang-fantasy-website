@@ -28,6 +28,29 @@ def _expand_cron_to_bjt_slots(cron_expr: str) -> list[datetime]:
     return slots
 
 
+def _assert_no_inline_inputs_in_run(test_case: unittest.TestCase, text: str, name: str) -> None:
+    """确保所有 workflow 的 run: 脚本块不直接插值 ${{ inputs.* }}。"""
+    in_run_block = False
+    run_indent = 0
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        indent = len(line) - len(stripped)
+        if in_run_block:
+            if stripped and indent <= run_indent:
+                in_run_block = False
+            else:
+                test_case.assertNotIn(
+                    "${{ inputs.",
+                    line,
+                    f"{name}: Do not interpolate workflow inputs inside run shell block: {line}",
+                )
+        if re.match(r"run:\s*\|", stripped):
+            in_run_block = True
+            run_indent = indent
+        elif stripped.startswith("run:"):
+            test_case.assertNotIn("${{ inputs.", stripped, f"{name}: {stripped}")
+
+
 class TestGitHubWorkflows(unittest.TestCase):
     def test_ci_workflow_runs_check_all_on_dev_and_prod(self) -> None:
         ci_file = WORKFLOW_DIR / "ci.yml"
@@ -39,9 +62,14 @@ class TestGitHubWorkflows(unittest.TestCase):
         self.assertIn("concurrency:", text)
 
     def test_sync_workflow_schedule_covers_checkpoints_and_avoids_peak_minutes(self) -> None:
-        sync_file = WORKFLOW_DIR / "sync-and-deploy.yml"
-        self.assertTrue(sync_file.is_file(), "Missing .github/workflows/sync-and-deploy.yml")
+        sync_file = WORKFLOW_DIR / "sync-data.yml"
+        self.assertTrue(sync_file.is_file(), "Missing .github/workflows/sync-data.yml")
         text = sync_file.read_text(encoding="utf-8")
+
+        # Wrapper sync-and-deploy.yml must NOT define a duplicate schedule
+        wrapper_file = WORKFLOW_DIR / "sync-and-deploy.yml"
+        self.assertTrue(wrapper_file.is_file(), "Missing .github/workflows/sync-and-deploy.yml")
+        self.assertNotIn("schedule:", wrapper_file.read_text(encoding="utf-8"))
 
         crons = re.findall(r'cron:\s*"([^"]+)"', text)
         self.assertEqual(len(crons), 6)
@@ -73,11 +101,19 @@ class TestGitHubWorkflows(unittest.TestCase):
                 )
 
     def test_sync_workflow_security_and_runtime_guards(self) -> None:
-        sync_file = WORKFLOW_DIR / "sync-and-deploy.yml"
-        ci_text = (WORKFLOW_DIR / "ci.yml").read_text(encoding="utf-8")
-        text = sync_file.read_text(encoding="utf-8")
+        workflow_names = (
+            "ci.yml",
+            "sync-data.yml",
+            "deploy-site.yml",
+            "sync-and-deploy.yml",
+        )
+        texts: dict[str, str] = {}
+        for name in workflow_names:
+            path = WORKFLOW_DIR / name
+            self.assertTrue(path.is_file(), f"Missing .github/workflows/{name}")
+            texts[name] = path.read_text(encoding="utf-8")
 
-        # No deprecated Node 20 GitHub Action versions in either workflow
+        # Shared hygiene across all 4 workflows
         deprecated_actions = (
             "actions/checkout@v4",
             "actions/setup-python@v5",
@@ -85,61 +121,62 @@ class TestGitHubWorkflows(unittest.TestCase):
             "actions/cache@v4",
             "actions/upload-artifact@v4",
         )
-        for bad in deprecated_actions:
-            self.assertNotIn(bad, ci_text)
-            self.assertNotIn(bad, text)
+        for name, text in texts.items():
+            for bad in deprecated_actions:
+                self.assertNotIn(bad, text, f"{name} uses deprecated {bad}")
+            for forbidden in ("espn_s2=", "SWID=", "EDGEONE_API_TOKEN="):
+                self.assertNotIn(forbidden, text, f"{name} contains hardcoded {forbidden}")
+            _assert_no_inline_inputs_in_run(self, text, name)
 
-        # Required pipeline & observability elements
-        self.assertIn("python -m src.cli sync", text)
-        self.assertIn("python -m src.cli bootstrap", text)
-        self.assertIn("mode:", text)
-        self.assertIn("inputs.mode != 'bootstrap'", text)
-        self.assertIn("github.ref_name != 'prod' && github.ref_name != 'main'", text)
-        self.assertIn("--all-leagues", text)
-        self.assertIn("INPUT_LEAGUE: ${{ inputs.league }}", text)
-        self.assertIn("ROOKIE_ESPN_SWID: ${{ secrets.ROOKIE_ESPN_SWID }}", text)
-        self.assertIn("ROOKIE_ESPN_S2: ${{ secrets.ROOKIE_ESPN_S2 }}", text)
-        self.assertIn("npm ci --omit=dev", text)
-        self.assertIn("--summary-json logs/sync-summary.json", text)
-        self.assertIn("--write-status", text)
-        self.assertIn("EVENT_NAME: ${{ github.event_name }}", text)
-        self.assertIn("--allow-delayed", text)
-        self.assertIn("path: logs/", text)
-        self.assertIn("actions/upload-artifact@v7", text)
-        self.assertIn("fonts-noto-cjk", text)
-        self.assertIn("concurrency:", text)
-        self.assertIn("[skip ci]", text)
-        self.assertIn("deploy_env:", text)
-        self.assertIn("github.ref_name == 'prod'", text)
-        self.assertIn("secrets.GITHUB_TOKEN", text)
-        self.assertIn("secrets.ESPN_SWID", text)
-        self.assertIn("secrets.ESPN_S2", text)
-        self.assertIn("secrets.EDGEONE_API_TOKEN", text)
+        # 1) sync-data.yml: data sync, bootstrap, handoff artifact, no inline deploy
+        sync_text = texts["sync-data.yml"]
+        self.assertIn("python -m src.cli sync", sync_text)
+        self.assertNotIn("--deploy", sync_text)
+        self.assertIn("python -m src.cli bootstrap", sync_text)
+        self.assertIn("inputs.mode != 'bootstrap'", sync_text)
+        self.assertIn("github.ref_name != 'prod' && github.ref_name != 'main'", sync_text)
+        self.assertIn("--all-leagues", sync_text)
+        self.assertIn("INPUT_LEAGUE: ${{ inputs.league }}", sync_text)
+        self.assertIn("ROOKIE_ESPN_SWID: ${{ secrets.ROOKIE_ESPN_SWID }}", sync_text)
+        self.assertIn("ROOKIE_ESPN_S2: ${{ secrets.ROOKIE_ESPN_S2 }}", sync_text)
+        self.assertIn("npm ci --omit=dev", sync_text)
+        self.assertIn("--summary-json logs/sync-summary.json", sync_text)
+        self.assertIn("--write-status", sync_text)
+        self.assertIn("EVENT_NAME: ${{ github.event_name }}", sync_text)
+        self.assertIn("--allow-delayed", sync_text)
+        self.assertIn("path: logs/", sync_text)
+        self.assertIn("sync-deploy-handoff", sync_text)
+        self.assertIn("actions/upload-artifact@v7", sync_text)
+        self.assertIn("fonts-noto-cjk", sync_text)
+        self.assertIn("concurrency:", sync_text)
+        self.assertIn("[skip ci]", sync_text)
+        self.assertIn("secrets.GITHUB_TOKEN", sync_text)
+        self.assertIn("secrets.ESPN_SWID", sync_text)
+        self.assertIn("secrets.ESPN_S2", sync_text)
 
-        # Must pass inputs via env rather than interpolating directly in run: bash blocks
-        in_run_block = False
-        run_indent = 0
-        for line in text.splitlines():
-            stripped = line.lstrip()
-            indent = len(line) - len(stripped)
-            if in_run_block:
-                if stripped and indent <= run_indent:
-                    in_run_block = False
-                else:
-                    self.assertNotIn(
-                        "${{ inputs.",
-                        line,
-                        f"Do not interpolate workflow inputs inside run shell block: {line}",
-                    )
-            if re.match(r"run:\s*\|", stripped):
-                in_run_block = True
-                run_indent = indent
-            elif stripped.startswith("run:"):
-                self.assertNotIn("${{ inputs.", stripped)
+        # 2) deploy-site.yml: lightweight static site deploy (push prod, workflow_run, manual, reusable)
+        deploy_text = texts["deploy-site.yml"]
+        self.assertIn("push:", deploy_text)
+        self.assertIn("preview-fusion/**", deploy_text)
+        self.assertIn("workflow_run:", deploy_text)
+        self.assertIn("Sync ESPN Data", deploy_text)
+        self.assertIn("workflow_dispatch:", deploy_text)
+        self.assertIn("workflow_call:", deploy_text)
+        self.assertIn("jffl-edgeone-deploy", deploy_text)
+        self.assertIn("python -m src.cli deploy", deploy_text)
+        self.assertIn("secrets.EDGEONE_API_TOKEN", deploy_text)
+        self.assertNotIn("chromium", deploy_text)
+        self.assertNotIn("fonts-noto-cjk", deploy_text)
+        self.assertNotIn("pip install", deploy_text)
 
-        # No hardcoded credentials
-        for forbidden in ("espn_s2=", "SWID=", "EDGEONE_API_TOKEN="):
-            self.assertNotIn(forbidden, text)
+        # 3) sync-and-deploy.yml: thin reusable wrapper preserving manual all-in-one inputs
+        wrapper_text = texts["sync-and-deploy.yml"]
+        self.assertIn("workflow_dispatch:", wrapper_text)
+        self.assertNotIn("schedule:", wrapper_text)
+        self.assertIn("./.github/workflows/sync-data.yml", wrapper_text)
+        self.assertIn("./.github/workflows/deploy-site.yml", wrapper_text)
+        for field in ("mode:", "league:", "dry_run:", "force:", "deploy_always:", "deploy_env:"):
+            self.assertIn(field, wrapper_text)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,370 @@
+name: Sync ESPN Data
+
+on:
+  schedule:
+    # A 开新周：周四 18:07 / 19:07 BJT (10:07 / 11:07 UTC，错峰 + 重试兜底)
+    - cron: "7 10,11 * * 4"
+    # B 周四夜赛：周五 12:02 / 13:02 / 14:02 BJT (04:02 / 05:02 / 06:02 UTC)
+    - cron: "2 4,5,6 * * 5"
+    # C 周日下午场：周一 08:52 / 09:52 / 10:52 BJT (00:52 / 01:52 / 02:52 UTC)
+    - cron: "52 0,1,2 * * 1"
+    # D 周日夜赛：周一 12:37 / 13:37 / 14:37 BJT (04:37 / 05:37 / 06:37 UTC)
+    - cron: "37 4,5,6 * * 1"
+    # E 周一夜赛：周二 12:37 / 13:37 / 14:37 BJT (04:37 / 05:37 / 06:37 UTC)
+    - cron: "37 4,5,6 * * 2"
+    # F 全周收官：周二 20:07 / 21:07 BJT (12:07 / 13:07 UTC)
+    - cron: "7 12,13 * * 2"
+
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "运行模式：sync（常规同步并回写数据）或 bootstrap（仅冷启动初始化新盟数据到非 prod 分支）"
+        required: false
+        type: choice
+        default: "sync"
+        options:
+          - sync
+          - bootstrap
+      league:
+        description: "可选：指定同步单个联盟 slug（如 elite、rookie；留空或 all 表示同步所有已启用联盟）"
+        required: false
+        type: string
+        default: "all"
+      dry_run:
+        description: "仅演练，不写数据、不提交仓库"
+        required: false
+        type: boolean
+        default: false
+      force:
+        description: "跳过检查点窗口并强制重算"
+        required: false
+        type: boolean
+        default: false
+      checkpoint:
+        description: "手动指定检查点标签（auto 表示按当前时间判定）"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - auto
+          - A
+          - B
+          - C
+          - D
+          - E
+          - F
+      week:
+        description: "可选：覆盖目标周次（如 14）"
+        required: false
+        type: string
+        default: ""
+
+  workflow_call:
+    inputs:
+      mode:
+        description: "运行模式：sync 或 bootstrap"
+        required: false
+        type: string
+        default: "sync"
+      league:
+        description: "可选：指定同步单个联盟 slug 或 all"
+        required: false
+        type: string
+        default: "all"
+      dry_run:
+        description: "仅演练，不写数据、不提交仓库"
+        required: false
+        type: boolean
+        default: false
+      force:
+        description: "跳过检查点窗口并强制重算"
+        required: false
+        type: boolean
+        default: false
+      checkpoint:
+        description: "手动指定检查点标签（auto 表示按当前时间判定）"
+        required: false
+        type: string
+        default: "auto"
+      week:
+        description: "可选：覆盖目标周次"
+        required: false
+        type: string
+        default: ""
+      deploy_always:
+        description: "即使数据无变更也标记需要部署"
+        required: false
+        type: boolean
+        default: false
+      deploy_env:
+        description: "上游一站式调用传入的目标环境"
+        required: false
+        type: string
+        default: "production"
+    secrets:
+      ESPN_SWID:
+        required: true
+      ESPN_S2:
+        required: true
+      ROOKIE_ESPN_SWID:
+        required: false
+      ROOKIE_ESPN_S2:
+        required: false
+    outputs:
+      pushed:
+        description: "本次是否向 prod 推送了数据或长图变更"
+        value: ${{ jobs.sync-data.outputs.pushed }}
+      head_sha:
+        description: "本次同步结束后的提交 SHA"
+        value: ${{ jobs.sync-data.outputs.head_sha }}
+      should_deploy:
+        description: "是否需要触发静态站部署"
+        value: ${{ jobs.sync-data.outputs.should_deploy }}
+
+concurrency:
+  group: jffl-sync-data
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync-data:
+    runs-on: ubuntu-latest
+    outputs:
+      pushed: ${{ steps.handoff.outputs.pushed }}
+      head_sha: ${{ steps.handoff.outputs.head_sha }}
+      should_deploy: ${{ steps.handoff.outputs.should_deploy }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install CJK font and verify Chromium for longreport
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends chromium-browser
+          fi
+          fc-cache -f
+
+      - name: Restore PBP parquet cache
+        uses: actions/cache@v6
+        with:
+          path: _pbp_cache
+          key: pbp-cache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            pbp-cache-${{ runner.os }}-
+
+      - name: Install Python & Node dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+          npm ci --omit=dev
+
+      - name: Run league bootstrap (no deploy)
+        if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') && inputs.mode == 'bootstrap' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ESPN_SWID: ${{ secrets.ESPN_SWID }}
+          ESPN_S2: ${{ secrets.ESPN_S2 }}
+          ROOKIE_ESPN_SWID: ${{ secrets.ROOKIE_ESPN_SWID }}
+          ROOKIE_ESPN_S2: ${{ secrets.ROOKIE_ESPN_S2 }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_LEAGUE: ${{ inputs.league }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_WEEK: ${{ inputs.week }}
+        run: |
+          if [[ "$REF_NAME" == "prod" || "$REF_NAME" == "main" ]]; then
+            echo "::error::bootstrap mode is forbidden on protected branch $REF_NAME"
+            exit 2
+          fi
+          if [[ -z "$INPUT_LEAGUE" || "$INPUT_LEAGUE" == "all" || "$INPUT_LEAGUE" == "elite" ]]; then
+            echo "::error::bootstrap mode requires a specific non-elite league slug (got '$INPUT_LEAGUE')"
+            exit 2
+          fi
+          args=(--root . --league "$INPUT_LEAGUE" --summary-json logs/sync-summary.json)
+          if [[ -n "$INPUT_WEEK" ]]; then
+            args+=(--week "$INPUT_WEEK")
+          fi
+          if [[ "$INPUT_DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          .venv/bin/python -m src.cli bootstrap "${args[@]}"
+
+      - name: Run unified sync (data & longreport only)
+        if: ${{ inputs.mode != 'bootstrap' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ESPN_SWID: ${{ secrets.ESPN_SWID }}
+          ESPN_S2: ${{ secrets.ESPN_S2 }}
+          ROOKIE_ESPN_SWID: ${{ secrets.ROOKIE_ESPN_SWID }}
+          ROOKIE_ESPN_S2: ${{ secrets.ROOKIE_ESPN_S2 }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_LEAGUE: ${{ inputs.league }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_DEPLOY_ENV: ${{ inputs.deploy_env }}
+          INPUT_CHECKPOINT: ${{ inputs.checkpoint }}
+          INPUT_WEEK: ${{ inputs.week }}
+        run: |
+          args=(--root . --summary-json logs/sync-summary.json)
+          if [[ -n "$INPUT_LEAGUE" && "$INPUT_LEAGUE" != "all" ]]; then
+            args+=(--league "$INPUT_LEAGUE")
+          else
+            args+=(--all-leagues)
+          fi
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            args+=(--allow-delayed)
+          fi
+          if [[ "$INPUT_DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          if [[ "$INPUT_FORCE" == "true" ]]; then
+            args+=(--force)
+          fi
+          if [[ -n "$INPUT_CHECKPOINT" && "$INPUT_CHECKPOINT" != "auto" ]]; then
+            args+=(--checkpoint "$INPUT_CHECKPOINT")
+          fi
+          if [[ -n "$INPUT_WEEK" ]]; then
+            args+=(--week "$INPUT_WEEK")
+          fi
+          if [[ "$REF_NAME" == "prod" && "$INPUT_DRY_RUN" != "true" && ( -z "$INPUT_DEPLOY_ENV" || "$INPUT_DEPLOY_ENV" == "production" ) ]]; then
+            args+=(--write-status)
+          fi
+          .venv/bin/python -m src.cli sync "${args[@]}"
+
+      - name: Commit and push updated static data
+        id: commit_prod
+        if: ${{ inputs.mode != 'bootstrap' && inputs.dry_run != true && github.ref_name == 'prod' && (inputs.deploy_env == '' || inputs.deploy_env == 'production') }}
+        run: |
+          targets=()
+          for path in preview-fusion/data preview-fusion/assets/teams preview-fusion/周报长图.png preview-fusion/build-info.json; do
+            if [[ -e "$path" ]]; then
+              targets+=("$path")
+            fi
+          done
+          if [[ "${#targets[@]}" -eq 0 ]]; then
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git add -A -- "${targets[@]}"
+          if git diff --cached --quiet; then
+            echo "No static site artifacts changed; skipping commit."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(sync): auto-update league data and longreport [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Commit and push bootstrapped league data (non-prod only)
+        if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') && inputs.mode == 'bootstrap' && inputs.dry_run != true && github.ref_name != 'prod' && github.ref_name != 'main' }}
+        env:
+          INPUT_LEAGUE: ${{ inputs.league }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ -z "$INPUT_LEAGUE" || "$INPUT_LEAGUE" == "all" || "$INPUT_LEAGUE" == "elite" ]]; then
+            exit 0
+          fi
+          targets=()
+          for path in "preview-fusion/data/$INPUT_LEAGUE" "preview-fusion/data/leagues.json" "preview-fusion/assets/teams/$INPUT_LEAGUE"; do
+            if [[ -e "$path" ]]; then
+              targets+=("$path")
+            fi
+          done
+          if [[ "${#targets[@]}" -eq 0 ]]; then
+            exit 0
+          fi
+          git add -A -- "${targets[@]}"
+          if git diff --cached --quiet; then
+            echo "No bootstrapped artifacts changed; skipping commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(bootstrap): initialize ${INPUT_LEAGUE} league data [skip ci]"
+          git push origin "HEAD:$REF_NAME"
+
+      - name: Prepare deploy handoff
+        id: handoff
+        if: always()
+        env:
+          PUSHED: ${{ steps.commit_prod.outputs.pushed }}
+          HEAD_SHA: ${{ steps.commit_prod.outputs.head_sha }}
+          INPUT_DEPLOY_ALWAYS: ${{ inputs.deploy_always }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_MODE: ${{ inputs.mode }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          pushed="${PUSHED:-false}"
+          head_sha="${HEAD_SHA:-$(git rev-parse HEAD)}"
+          should_deploy="false"
+          if [[ "$INPUT_MODE" != "bootstrap" && "$INPUT_DRY_RUN" != "true" && ( "$pushed" == "true" || "$INPUT_DEPLOY_ALWAYS" == "true" ) ]]; then
+            should_deploy="true"
+          fi
+          mkdir -p logs
+          HEAD_SHA="$head_sha" python3 - <<'PY' > logs/deploy-handoff.json
+          import json, os
+          payload = {
+              "pushed": os.environ.get("PUSHED", "false") == "true",
+              "should_deploy": os.environ.get("INPUT_MODE") != "bootstrap"
+              and os.environ.get("INPUT_DRY_RUN") != "true"
+              and (
+                  os.environ.get("PUSHED", "false") == "true"
+                  or os.environ.get("INPUT_DEPLOY_ALWAYS") == "true"
+              ),
+              "dry_run": os.environ.get("INPUT_DRY_RUN") == "true",
+              "ref_name": os.environ.get("REF_NAME", ""),
+              "head_sha": os.environ.get("HEAD_SHA", ""),
+          }
+          print(json.dumps(payload, ensure_ascii=False))
+          PY
+          {
+            echo "pushed=$pushed"
+            echo "head_sha=$head_sha"
+            echo "should_deploy=$should_deploy"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload sync diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sync-summary-${{ github.run_id }}
+          path: logs/
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Upload deploy handoff
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sync-deploy-handoff
+          path: logs/deploy-handoff.json
+          retention-days: 7
+          if-no-files-found: ignore

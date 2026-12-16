@@ -44,7 +44,13 @@ class TestReleaseAndBuild(unittest.TestCase):
         week = self.baseline["week"]
         byes = load_byes(REPO_ROOT, week)
         mids = [m["id"] for m in self.baseline["matchups"]]
-        target_id = mids[-1]
+        two_sided = [
+            m["id"]
+            for m in self.baseline["matchups"]
+            if isinstance((m.get("sides") or {}).get("home"), dict)
+            and isinstance((m.get("sides") or {}).get("away"), dict)
+        ]
+        target_id = two_sided[-1]
 
         # Reconciled payload releases every matchup
         good = rc._fake_payload(self.baseline, week)
@@ -229,7 +235,12 @@ class TestReleaseAndBuild(unittest.TestCase):
         payload = rc._fake_payload(self.baseline, week)
         verdicts = assess_matchups(payload, self.baseline, week, byes)
         verdict_by_id = {v["id"]: v for v in verdicts}
-        mids = [m["id"] for m in self.baseline["matchups"]]
+        mids = [
+            m["id"]
+            for m in self.baseline["matchups"]
+            if isinstance((m.get("sides") or {}).get("home"), dict)
+            and isinstance((m.get("sides") or {}).get("away"), dict)
+        ]
         target_id, hold_id = mids[0], mids[1]
 
         # 1) Same-week ESPN winProbability update refreshes home/away and `at`, and shows in diff_report
@@ -250,14 +261,15 @@ class TestReleaseAndBuild(unittest.TestCase):
         self.assertEqual(target_built["winProbability"]["home"], 0.8765)
         self.assertEqual(target_built["winProbability"]["away"], 0.1235)
         self.assertNotEqual(
-            target_built["winProbability"]["at"], target_base["winProbability"]["at"]
+            target_built["winProbability"]["at"],
+            (target_base.get("winProbability") or {}).get("at"),
         )
         self.assertEqual(target_built["winProbability"]["source"], "ESPN winProbability")
 
         # Hold matchup keeps baseline winProbability unchanged
         hold_base = next(m for m in self.baseline["matchups"] if m["id"] == hold_id)
         hold_built = next(m for m in built["matchups"] if m["id"] == hold_id)
-        self.assertEqual(hold_built["winProbability"], hold_base["winProbability"])
+        self.assertEqual(hold_built.get("winProbability"), hold_base.get("winProbability"))
 
         diff_lines = diff_report(self.baseline, built)
         self.assertTrue(
@@ -456,6 +468,26 @@ class TestReleaseAndBuild(unittest.TestCase):
         fallback_ranks = {t["id"]: t["rank"] for t in fallback_built["teams"]}
         self.assertEqual(fallback_ranks[team_ids[7]], 8)
         self.assertEqual(fallback_ranks[team_ids[15]], 16)
+
+    def test_fake_payload_and_self_test_handle_bye_matchups(self) -> None:
+        base = copy.deepcopy(self.baseline)
+        base["week"] = 15
+        # Make first and last matchups single-sided BYEs (like W15 playoffs #1 and #8 seeds)
+        base["matchups"][0]["playoffTierType"] = "WINNERS_BRACKET"
+        base["matchups"][0]["sides"]["away"] = None
+        base["matchups"][-1]["playoffTierType"] = "LOSERS_CONSOLATION_LADDER"
+        base["matchups"][-1]["sides"]["away"] = None
+        byes = load_byes(REPO_ROOT, 15)
+
+        fake = rc._fake_payload(base, 15)
+        self.assertNotIn("away", fake["schedule"][0])
+        self.assertNotIn("away", fake["schedule"][-1])
+
+        verdicts, summary = rc.run_check(fake, base, 15, byes, verbose=False)
+        self.assertEqual(verdicts[0]["sides"]["away"]["state"], "bye")
+        self.assertEqual(verdicts[-1]["sides"]["away"]["state"], "bye")
+        self.assertEqual(summary["held"], [])
+        self.assertEqual(rc.self_test(base, 15, byes), 0)
 
 
 if __name__ == "__main__":
