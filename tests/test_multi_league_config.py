@@ -437,7 +437,7 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
         all_slugs = list_configured_leagues(REPO_ROOT)
         enabled_slugs = list_configured_leagues(REPO_ROOT, enabled_only=True)
         self.assertEqual(all_slugs, ["elite", "rookie"])
-        self.assertEqual(enabled_slugs, ["elite"])
+        self.assertEqual(enabled_slugs, ["elite", "rookie"])
 
         rookie_cfg = load_league_config(REPO_ROOT, league="rookie")
         self.assertEqual(rookie_cfg["defaultLeagueId"], 474092901)
@@ -447,7 +447,7 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
         self.assertFalse(rookie_cfg["hasSeparatePlayoffPeriods"])
         self.assertFalse(rookie_cfg["reseed"])
         self.assertIsNone(rookie_cfg["relegation"])
-        self.assertFalse(rookie_cfg["syncEnabled"])
+        self.assertTrue(rookie_cfg["syncEnabled"])
 
         elite_ctx = resolve_league_context(REPO_ROOT, "elite")
         rookie_ctx = resolve_league_context(REPO_ROOT, "rookie")
@@ -456,9 +456,32 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
         self.assertEqual(rookie_ctx.pbp_cache_dir, elite_ctx.pbp_cache_dir)
         self.assertEqual(rookie_ctx.bye_weeks_file, elite_ctx.data_dir / "bye-weeks.json")
 
-        # Rookie data does not exist on disk yet, so manifest only exposes elite
         manifest = build_leagues_manifest(REPO_ROOT)
-        self.assertEqual([item["slug"] for item in manifest["leagues"]], ["elite"])
+        self.assertEqual([item["slug"] for item in manifest["leagues"]], ["elite", "rookie"])
+        rookie_entry = manifest["leagues"][1]
+        self.assertEqual(rookie_entry["leagueId"], 474092901)
+        self.assertEqual(rookie_entry["dataDir"], "data/rookie")
+        self.assertEqual(rookie_entry["rules"]["divisions"], 1)
+        self.assertEqual(rookie_entry["rules"]["regularSeasonWeeks"], 15)
+
+        # Verify enabled_only=True still filters out leagues marked syncEnabled: false
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "config"
+            (cfg_dir / "rules").mkdir(parents=True)
+            (cfg_dir / "leagues").mkdir(parents=True)
+            (cfg_dir / "rules" / "common.json").write_text('{"provider": "espn"}', encoding="utf-8")
+            (cfg_dir / "league.json").write_text(
+                '{"defaultLeague": "elite", "leagues": ["elite", "draft"]}', encoding="utf-8"
+            )
+            (cfg_dir / "leagues" / "elite.json").write_text(
+                '{"slug": "elite", "syncEnabled": true}', encoding="utf-8"
+            )
+            (cfg_dir / "leagues" / "draft.json").write_text(
+                '{"slug": "draft", "syncEnabled": false}', encoding="utf-8"
+            )
+            self.assertEqual(list_configured_leagues(root), ["elite", "draft"])
+            self.assertEqual(list_configured_leagues(root, enabled_only=True), ["elite"])
 
 
 if __name__ == "__main__":

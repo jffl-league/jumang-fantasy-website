@@ -239,7 +239,7 @@ npm run check:all
   - **目标与改动**：在单一 `preview-fusion/` 主干（不再复制多份前端目录）引入 `data/leagues.json` 清单与顶部联盟切换器（支持 `?league=<slug>` URL 直达与浏览器按盟独立缓存）；统一 `app.js`、`pbp-chart.js`、`weekly-report.js`、`fusion.js`、`dual-sync.js` 路径解析，切换盟时联动切换对局、积分榜、PBP 胜率曲线、红黑榜、页头品牌/ESPN 链接、同步健康状态与周报长图下载；改造 `preview-fusion/build-long.cjs` 与 `longreport.cjs` 支持 `--league=<slug>` 增量生成与沙箱安全渲染（`pipe: true` + `/tmp/` profile）。
   - **验收门禁**：双盟来回切换时 PBP 与长图不串数据，非数据区 DOM 与双皮肤保持一致；`build-long.cjs --dry-run` 与新增前端切换测试通过。
 
-- [ ] **M5：新人盟真实数据接入与 CI/CD 多盟编排**
+- [x] **M5：新人盟真实数据接入与 CI/CD 多盟编排**
   - **目标与改动**：新增 `config/leagues/rookie.json`（`leagueId=474092901`、单分区、15 周常规赛、7 队季后赛、无保级），完成新人盟冷启动初始化与全链路同步；更新 [.github/workflows/sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml) 按配置清单批量同步所有盟（共享 `_pbp_cache/`）后单次打包部署至同一 EdgeOne 站点；更新 `src/deploy/pack.py` 白名单与防泄露校验覆盖多盟子目录。
   - **验收门禁**：`dev` 分支与 EdgeOne `preview` 环境双盟同步及展示验证通过，精英盟 8 个 JSON 零异常，再经 `dev → prod` PR 合入生产。
 

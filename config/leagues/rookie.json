@@ -2,7 +2,7 @@
   "slug": "rookie",
   "name": "巨蟒橄榄球范特西新人盟",
   "shortName": "新人盟",
-  "syncEnabled": false,
+  "syncEnabled": true,
   "defaultLeagueId": 474092901,
   "expectedTeams": 16,
   "divisions": 1,

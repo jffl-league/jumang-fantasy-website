@@ -1032,4 +1032,6 @@ test('frontend modules route fetches via JFFLLeagueRegistry and longreport uses 
   assert.match(buildLongSrc, /\?league=/);
   assert.match(longReportSrc, /pipe:\s*true/);
   assert.match(longReportSrc, /os\.tmpdir\(\)/);
+  assert.match(fusionSrc, /capabilities\.longReport !== false/);
+  assert.match(fusionSrc, /周报长图待生成/);
 });
