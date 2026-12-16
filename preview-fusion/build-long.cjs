@@ -32,8 +32,23 @@ const FORCE = process.argv.includes('--force');
 const DRY = process.argv.includes('--dry-run');
 const PUBLISH_READY = process.argv.includes('--publish-ready');
 const LEAGUE_SLUG = arg('league') || '';
-const IS_DEFAULT_LEAGUE = !LEAGUE_SLUG || LEAGUE_SLUG === 'elite';
 const ROOT = arg('root') || path.resolve(__dirname, '..');
+function resolveDefaultLeague(rootDir) {
+  try {
+    const idxPath = path.join(rootDir, 'config', 'league.json');
+    if (fs.existsSync(idxPath)) {
+      const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
+      if (typeof idx?.defaultLeague === 'string' && idx.defaultLeague.trim()) {
+        return idx.defaultLeague.trim();
+      }
+    }
+  } catch {
+    /* ignore invalid index and fall back to elite */
+  }
+  return 'elite';
+}
+const DEFAULT_LEAGUE = resolveDefaultLeague(ROOT);
+const IS_DEFAULT_LEAGUE = !LEAGUE_SLUG || LEAGUE_SLUG === DEFAULT_LEAGUE;
 const SITE = path.join(ROOT, 'preview-fusion');
 const SHARED_DATA = path.join(SITE, 'data');
 const DATA = IS_DEFAULT_LEAGUE ? SHARED_DATA : path.join(SHARED_DATA, LEAGUE_SLUG);

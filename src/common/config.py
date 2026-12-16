@@ -66,18 +66,56 @@ def _load_index(cfg_root: Path) -> dict[str, Any]:
     return {}
 
 
-def list_configured_leagues(root: Path | None = None, *, enabled_only: bool = False) -> list[str]:
-    """返回已配置的联盟 slug 列表（优先 config/league.json 的 leagues 声明）。"""
+def get_default_league_slug(root: Path | None = None) -> str:
+    """返回配置中声明的默认主盟 slug（默认 elite）。"""
     cfg_root = _resolve_config_root(root)
     index = _load_index(cfg_root)
+    raw = str(index.get("defaultLeague") or "elite").strip()
+    return raw or "elite"
+
+
+def _league_sort_key(leagues_dir: Path, slug: str, default_slug: str) -> tuple[int, int, str]:
+    order = 100
+    path = leagues_dir / f"{slug}.json"
+    if path.is_file():
+        try:
+            raw_order = _read_json_dict(path).get("order")
+            if isinstance(raw_order, int) and not isinstance(raw_order, bool):
+                order = raw_order
+        except Exception:
+            pass
+    return (0 if slug == default_slug else 1, order, slug)
+
+
+def list_configured_leagues(root: Path | None = None, *, enabled_only: bool = False) -> list[str]:
+    """返回已配置的联盟 slug 列表（单源发现 config/leagues/*.json，兼容 league.json 排序）。"""
+    cfg_root = _resolve_config_root(root)
+    index = _load_index(cfg_root)
+    default_slug = str(index.get("defaultLeague") or "elite").strip() or "elite"
     declared = index.get("leagues")
     leagues_dir = cfg_root / "config" / "leagues"
+    discovered = (
+        [p.stem for p in leagues_dir.glob("*.json") if p.is_file()] if leagues_dir.is_dir() else []
+    )
     if isinstance(declared, list) and declared:
-        slugs = [str(item) for item in declared if str(item).strip()]
-    elif leagues_dir.is_dir():
-        slugs = sorted(p.stem for p in leagues_dir.glob("*.json") if p.is_file())
+        slugs: list[str] = []
+        seen: set[str] = set()
+        for item in declared:
+            s = str(item).strip()
+            if s and s not in seen:
+                slugs.append(s)
+                seen.add(s)
+        extras = sorted(
+            (s for s in discovered if s not in seen),
+            key=lambda s: _league_sort_key(leagues_dir, s, default_slug),
+        )
+        slugs.extend(extras)
+    elif discovered:
+        slugs = sorted(
+            discovered,
+            key=lambda s: _league_sort_key(leagues_dir, s, default_slug),
+        )
     else:
-        default_slug = str(index.get("defaultLeague") or "elite")
         slugs = [default_slug]
 
     if not enabled_only or not leagues_dir.is_dir():

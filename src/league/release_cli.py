@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from src.common.config import REPO_ROOT, resolve_league_context
+from src.common.config import REPO_ROOT, list_configured_leagues, resolve_league_context
 from src.common.constants import BENCH_SLOTS, IR_SLOTS
 from src.common.io import configure_utf8_stdout
 from src.common.protocol import emit_release, say
@@ -152,7 +152,7 @@ def _fake_payload(baseline, week, overrides=None, break_recon=()):
     }
 
 
-def self_test(baseline, week, byes):
+def _run_self_test(baseline, week, byes, *, emit_result=True):
     matchups = [m for m in baseline.get("matchups") or [] if m.get("id") is not None]
     matchup_ids = [m["id"] for m in matchups]
     two_sided_ids = [
@@ -193,15 +193,57 @@ def self_test(baseline, week, byes):
     )
 
     allpass = ok1 and ok2 and ok3
+    payload = {
+        "status": "SELF_TEST_PASS" if allpass else "SELF_TEST_FAIL",
+        "exitCode": 0 if allpass else 2,
+        "targetMatchupId": target_id,
+        "checks": {"full_release": ok1, "m104_release": ok2, "m104_hold_on_mismatch": ok3},
+    }
+    if emit_result:
+        emit_release(payload)
+    return (0 if allpass else 2), payload
+
+
+def self_test(baseline, week, byes) -> int:
+    rc, _ = _run_self_test(baseline, week, byes, emit_result=True)
+    return rc
+
+
+def self_test_all_leagues(root: Path) -> int:
+    slugs = list_configured_leagues(root, enabled_only=True)
+    leagues_summary: dict[str, dict] = {}
+    all_ok = True
+    checked = 0
+    for slug in slugs:
+        ctx = resolve_league_context(root, slug)
+        league_file = ctx.data_dir / "league.json"
+        if not league_file.is_file():
+            leagues_summary[slug] = {"status": "SKIPPED_NO_DATA", "exitCode": 0}
+            continue
+        baseline = json.loads(league_file.read_text(encoding="utf-8"))
+        week = baseline.get("week")
+        if not isinstance(week, int):
+            leagues_summary[slug] = {"status": "INVALID_WEEK", "exitCode": 2}
+            all_ok = False
+            continue
+        byes = load_byes(root, week, data_dir=ctx.data_dir)
+        say("=== [%s] 放行自检（week=%d）===" % (slug, week))
+        rc, payload = _run_self_test(baseline, week, byes, emit_result=False)
+        leagues_summary[slug] = payload
+        checked += 1
+        if rc != 0:
+            all_ok = False
+    ok = checked > 0 and all_ok
     emit_release(
         {
-            "status": "SELF_TEST_PASS" if allpass else "SELF_TEST_FAIL",
-            "exitCode": 0 if allpass else 2,
-            "targetMatchupId": target_id,
-            "checks": {"full_release": ok1, "m104_release": ok2, "m104_hold_on_mismatch": ok3},
+            "status": "SELF_TEST_PASS" if ok else "SELF_TEST_FAIL",
+            "exitCode": 0 if ok else 2,
+            "mode": "all-leagues",
+            "checked": checked,
+            "leagues": leagues_summary,
         }
     )
-    return 0 if allpass else 2
+    return 0 if ok else 2
 
 
 def main(argv=None) -> int:
@@ -209,6 +251,7 @@ def main(argv=None) -> int:
     ap.add_argument("--payload", help="ESPN 原始 payload 路径（默认 espn_raw/ 最新）")
     ap.add_argument("--root", help="项目根目录（默认脚本所在目录）")
     ap.add_argument("--league", help="联盟配置 slug（默认按 config/league.json 解析）")
+    ap.add_argument("--all-leagues", action="store_true", help="对所有已启用联盟运行 --self-test")
     ap.add_argument("--week", type=int)
     ap.add_argument("--json-only", action="store_true")
     ap.add_argument("--self-test", action="store_true", help="不需要 Cookie 的逻辑自检")
@@ -217,6 +260,8 @@ def main(argv=None) -> int:
     configure_utf8_stdout()
 
     root = Path(args.root).resolve() if args.root else REPO_ROOT
+    if args.self_test and args.all_leagues:
+        return self_test_all_leagues(root)
     try:
         ctx = resolve_league_context(root, args.league)
     except ValueError as e:

@@ -26,16 +26,17 @@ JFFL-Fantasy-Web/
 │   │   ├── friend-report.json   红黑榜
 │   │   ├── bye-weeks.json       轮空周配置
 │   │   ├── sync-status.json     可选只读同步健康状态快照（由 --write-status 生成）
-│   │   └── rookie/              新人盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
+│   │   ├── rookie/              新人盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
+│   │   └── salarycap/           工资帽盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
 │   ├── build-long.cjs           周报长图增量构建入口（支持 --league=<slug>）
 │   ├── longreport.cjs           长图 DOM 渲染模板
 │   └── 周报长图.png             精英盟成品长图
 ├── config/                      集中业务配置（双层规则体系）
 │   ├── rules/common.json        全盟共同默认规则（检查点、槽位、计分、平分、席位阈值、部署目标）
-│   ├── leagues/                 单盟差异覆写配置（elite.json / rookie.json）
+│   ├── leagues/                 单盟差异覆写配置（elite.json / rookie.json / salarycap.json）
 │   └── league.json              联盟索引与向后兼容入口
 ├── src/                         按单一职责拆分的 Python 核心模块
-│   ├── cli.py                   统一命令行入口（python -m src.cli <bootstrap|init|fetch|build|odds|pbp|check|pack|deploy|sync|logs>）
+│   ├── cli.py                   统一命令行入口（python -m src.cli <discover|add-league|bootstrap|init|fetch|build|odds|pbp|check|pack|deploy|sync|logs>）
 │   ├── sync.py                  全流程串联编排（fetch → build → pbp → long → deploy）
 │   ├── common/                  共享常量、配置/.env、原子 IO、脱敏协议、诊断摘要与结构化日志
 │   ├── espn/                    ESPN 抓取、检查点窗口、凭据体检与归档
@@ -61,12 +62,12 @@ JFFL-Fantasy-Web/
 
 - **跨平台去硬编码与凭据隔离**：全面兼容 Linux、macOS 与 Windows 路径及 Chrome / Chromium 自动探测；进程环境变量优先级高于 `.env`，零凭据打印、落盘或入库。
 - **多端图标与 PWA 安装入口**：基于品牌深底生成 `favicon.ico`、`favicon-32x32.png`、`apple-touch-icon.png` 及 PWA 192/512/maskable 图标；提供 `manifest.json`、`sw.js`（数据 Network-First、静态资源 SWR）与 `pwa.js`，在 `<head>` 提前捕获 `beforeinstallprompt` 避免脚本竞态，并在顶部工具栏皮肤切换按钮左侧提供全端安装入口（桌面/Android Chrome & Edge 原生一键弹窗与手动兜底指引、iOS Safari、iOS Chrome 及 macOS Safari 添加到程序坞指引），已安装或独立模式启动时自动隐藏。
-- **双层规则与多盟架构**：通过 `config/rules/common.json`（共同规则）+ `config/leagues/<slug>.json`（单盟覆写）经 `src/common/config.py` `deep_merge` 生成 `effectiveRules`；后端按盟隔离 `espn_raw/` 与 `data/<slug>/` 并共享 `_pbp_cache/`；前端以单一 `preview-fusion/` 主干驱动规则与赛制自适应（单/多分区、保级开关、槽位映射），通过 `data/leagues.json` 与顶部切换器（支持 `?league=<slug>`）在精英盟与新人盟间无缝切换，并支持 `build-long.cjs --league=<slug>` 按盟生成周报长图。
+- **双层规则与多盟架构**：通过 `config/rules/common.json`（共同规则）+ `config/leagues/<slug>.json`（单盟覆写，自动单源发现与 `order` 排序、省略冗余 `paths`）经 `src/common/config.py` `deep_merge` 生成 `effectiveRules`；支持 `python -m src.cli discover` 自动探测账号下联盟与赛制兼容性、`add-league --bootstrap` 单命令自动建档并冷启动（`fetch` 冷启动无基线时自动探测当前周次）；后端按盟隔离 `espn_raw/` 与 `data/<slug>/` 并共享 `_pbp_cache/`；前端以单一 `preview-fusion/` 主干驱动规则与赛制自适应（单/多分区、保级开关、槽位映射），通过 `data/leagues.json` 与顶部切换器（支持 `?league=<slug>` 与移动端横向滑动）在精英盟、新人盟与工资帽盟间无缝切换，并支持 `build-long.cjs --league=<slug>` 按盟生成周报长图。
 - **冷启动与权威构建引擎**：支持 `python -m src.cli init` / `bootstrap` 直接从 ESPN `mSettings` / `mTeam` / `mSchedule` 冷启动初始化新盟数据，内置球队身份、纯净阵容、真实比分、本地化队标及红黑榜赛前 `SKIP` / 赛后重算时序守卫。
 - **配置集中与统一流水线**：`config/league.json` 与 `config/rules/` 集中维护联盟参数、6 检查点与 EdgeOne 部署目标（`jumang-fantasy-football-league` / `jumangfantasyfootball.cn` / `chinese-mainland`）；根目录零散 `.py` 兼容脚本已全面清零，`python -m src.cli` + `src/sync.py` 为唯一全流程 CLI 入口（CI/CD 支持 `--all-leagues` 批量同步后单次打包部署至 EdgeOne），`src/deploy/edgeone.py` 复用 `pack.py` 白名单与凭据防泄露门禁实现一键部署（保留 zip 打包兜底）。
 - **数据质量与图表同步**：同周同步自动刷新 ESPN 实时胜率（含数值未变不刷时间戳的 `NO_CHANGE` 幂等保护与 `hold` 冻结保护）并在 diff 报告呈现；`pbp_export.py` 导出赛段横轴时间窗，`pbp-chart.js` 自动渲染并在缺窗时重算补齐；全面兼容 W15–W17 季后赛（自动填充 `playoffs.officialMatchups` 与 `playoffs.consolationMatchups`，通过 `lockedPlayoffSeeds` 锁定常规赛最终种子以防季后赛 BYE 调整污染排位，配套 `#8` 首轮轮空阶梯式相邻排位/保级赛程树 `consolation-ladder.js`——严格按无序精确队对匹配 ESPN 赛果、未匹配场次暂不更新并自动推演后续轮次，以及轮空单侧对局与可变场次校验）；nflverse 拉取支持 `GITHUB_TOKEN` + Releases 直链 + 本地缓存三层兜底。
 - **日志与可观测性**：`logs/sync-history.jsonl` 滚动日志（保留最近 50 条）、全字段递归凭据脱敏、阶段耗时与调度漂移统计（`scheduleDriftMin`）、GitHub Actions Step Summary 诊断面板，以及只读健康快照 `preview-fusion/data/sync-status.json`（保留最近 20 条，页面页脚自动读取展示最近 5 条云端同步健康状态）。
-- **离线回归与提交前门禁**：`npm run check:all` 一键覆盖 Ruff、Pyright、ESLint、Prettier、`tsc --noEmit`（`NodeNext`）、Python/前端离线单测、`python -m src.cli check --self-test` 与 `build-long.cjs --dry-run`。
+- **离线回归与提交前门禁**：`npm run check:all` 一键覆盖 Ruff、Pyright、ESLint、Prettier、`tsc --noEmit`（`NodeNext`）、Python/前端离线单测、`python -m src.cli check --self-test --all-leagues` 与 `build-long.cjs --dry-run`。
 
 ---
 
@@ -93,9 +94,14 @@ python3.13 -m venv .venv
 .venv/bin/pip install "ruff>=0.9.0" "pyright>=1.1.390"  # 可选：本地 lint 与类型检查
 npm install
 
-# 1. 自检凭据（只报状态，不显示值）与放行逻辑自检
+# 1. 自检凭据（只报状态，不显示值）、探测账号下新盟与全盟放行逻辑自检
 .venv/bin/python -m src.cli fetch --check-credentials
-.venv/bin/python -m src.cli check --self-test
+.venv/bin/python -m src.cli discover
+.venv/bin/python -m src.cli check --self-test --all-leagues
+
+# 1.5 一条命令自动建档并冷启动新 H2H 联盟（先 --dry-run 预览）
+.venv/bin/python -m src.cli add-league --slug <slug> --league-id <id> --dry-run
+.venv/bin/python -m src.cli add-league --slug <slug> --league-id <id> --bootstrap
 
 # 2. 推荐：一条命令串联全流程（fetch → build → pbp → long → 可选 deploy/pack；支持多盟）
 .venv/bin/python -m src.cli sync --root . --all-leagues --deploy --dry-run

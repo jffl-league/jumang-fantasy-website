@@ -168,38 +168,46 @@ def main(argv=None) -> int:
             % (cp_tag, cp_label, cp_at.strftime("%m-%d %H:%M"))
         )
 
+    auto_week = (not baseline) and (args.week is None)
     week = resolve_week(baseline, cp_tag, args.week, config=cfg)
     if not args.json_only:
+        week_label = "自动探测" if (auto_week and not args.dry_run) else f"W{week}"
         say(
-            "[SYNC] [%s] 检查点 %s（%s）%s  现在 %s  目标 W%d"
+            "[SYNC] [%s] 检查点 %s（%s）%s  现在 %s  目标 %s"
             % (
                 ctx.slug,
                 cp_tag,
                 cp_label,
                 cp_at.strftime("%m-%d %H:%M"),
                 now_bjt.strftime("%m-%d %H:%M"),
-                week,
+                week_label,
             )
         )
 
     board_total, board_pending, board_error = None, [], None
-    for _attempt in range(2):
-        try:
-            board_total, board_pending = fetch_scoreboard(season, week)
-            board_error = None
-            break
-        except Exception as e:
-            board_error = type(e).__name__ + ": " + str(e)
-    if not args.json_only:
-        if board_error is None and board_total is not None:
-            say(
-                "[SYNC] ESPN 公开赛程：%d/%d 场 final"
-                % (board_total - len(board_pending), board_total)
-            )
-            for g in board_pending:
-                say("[SYNC]   未完赛：" + g)
-        else:
-            say("[SYNC] 公开赛程查询失败（不阻断抓取）：" + (board_error or "未知错误"))
+
+    def _query_scoreboard(target_week: int) -> None:
+        nonlocal board_total, board_pending, board_error
+        for _attempt in range(2):
+            try:
+                board_total, board_pending = fetch_scoreboard(season, target_week)
+                board_error = None
+                break
+            except Exception as e:
+                board_error = type(e).__name__ + ": " + str(e)
+        if not args.json_only:
+            if board_error is None and board_total is not None:
+                say(
+                    "[SYNC] ESPN 公开赛程：%d/%d 场 final"
+                    % (board_total - len(board_pending), board_total)
+                )
+                for g in board_pending:
+                    say("[SYNC]   未完赛：" + g)
+            else:
+                say("[SYNC] 公开赛程查询失败（不阻断抓取）：" + (board_error or "未知错误"))
+
+    if args.dry_run or not auto_week:
+        _query_scoreboard(week)
 
     if args.dry_run:
         if not args.json_only:
@@ -245,11 +253,12 @@ def main(argv=None) -> int:
 
     if not args.json_only:
         say("[SYNC] 正在请求 ESPN 联赛数据（约 1–2 分钟）...")
+    week_param = None if auto_week else week
     raw = b""
     try:
         for attempt in range(3):
             try:
-                raw = fetch_league_payload(season, week, league_id, swid, espn_s2)
+                raw = fetch_league_payload(season, week_param, league_id, swid, espn_s2)
                 break
             except urllib.error.HTTPError:
                 raise
@@ -328,6 +337,16 @@ def main(argv=None) -> int:
             season=season,
             week=week,
         )
+
+    if auto_week:
+        detected = (data.get("status") or {}).get("currentMatchupPeriod") or data.get(
+            "scoringPeriodId"
+        )
+        if isinstance(detected, int) and not isinstance(detected, bool) and detected > 0:
+            week = detected
+            if not args.json_only:
+                say("[SYNC] [%s] 冷启动自动探测当前周次：W%d" % (ctx.slug, week))
+        _query_scoreboard(week)
 
     try:
         path, digest = archive_payload(

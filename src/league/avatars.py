@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from src.common.config import LeagueContext, load_dotenv_if_present
+from src.common.config import LeagueContext, get_default_league_slug, load_dotenv_if_present
 from src.common.io import atomic_write
 from src.espn.credentials import read_cookies
 
@@ -117,7 +117,8 @@ def localize_team_avatars(
 ) -> dict[str, int]:
     """将外链球队头像本地化到 assets/teams/<slug>/，并就地改写 team['logo']。"""
     site_dir = ctx.root / "preview-fusion"
-    rel_dir = "assets/teams" if ctx.slug == "elite" else f"assets/teams/{ctx.slug}"
+    default_slug = get_default_league_slug(ctx.root)
+    rel_dir = "assets/teams" if ctx.slug == default_slug else f"assets/teams/{ctx.slug}"
     load_dotenv_if_present(ctx.root)
     swid, espn_s2 = read_cookies(ctx.credential_env_prefix)
     fetch_fn = fetcher or _default_fetch

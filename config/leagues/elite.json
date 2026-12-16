@@ -2,6 +2,7 @@
   "slug": "elite",
   "name": "巨蟒橄榄球范特西精英盟",
   "shortName": "精英盟",
+  "order": 0,
   "defaultLeagueId": 1669256142,
   "expectedTeams": 16,
   "divisions": 4,

@@ -30,7 +30,9 @@ node_modules/
 _pbp_cache/
 _pbp_work/
 _build-history/
+espn_raw/
 .build-state.json
+.build-state.*.json
 logs/
 *.duckdb
 *.duckdb.wal

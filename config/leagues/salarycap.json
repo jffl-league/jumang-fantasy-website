@@ -1,0 +1,40 @@
+{
+  "slug": "salarycap",
+  "name": "巨蟒橄榄球范特西工资帽盟",
+  "shortName": "工资帽盟",
+  "order": 20,
+  "syncEnabled": true,
+  "defaultLeagueId": 1677762573,
+  "expectedTeams": 14,
+  "divisions": 1,
+  "playoffTeams": 7,
+  "regularSeasonWeeks": 14,
+  "hasSeparatePlayoffPeriods": true,
+  "reseed": false,
+  "lockPostseasonSeeds": false,
+  "relegation": null,
+  "lockedPlayoffSeeds": {},
+  "rosterSlots": [
+    "QB",
+    "RB",
+    "RB",
+    "WR",
+    "WR",
+    "TE",
+    "FLEX",
+    "DT",
+    "DE",
+    "LB",
+    "CB",
+    "S",
+    "D/ST",
+    "K"
+  ],
+  "brand": {
+    "title": "巨蟒橄榄球范特西工资帽盟",
+    "code": "JFFL-CAP",
+    "established": 2026,
+    "logo": "assets/jffl-logo.webp",
+    "qrcode": "assets/jffl-qrcode.png"
+  }
+}

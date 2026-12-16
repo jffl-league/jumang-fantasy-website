@@ -682,6 +682,17 @@ function applyLeagueBrand(entry, leagueData) {
   if (espnLink && lid) {
     espnLink.setAttribute('href', `https://fantasy.espn.com/football/league?leagueId=${lid}`);
   }
+  const teamCount = Array.isArray(leagueData?.teams) ? leagueData.teams.length : 0;
+  if (teamCount > 0) {
+    const heroTeamCount = $('#hero-team-count');
+    if (heroTeamCount) heroTeamCount.textContent = String(teamCount);
+    const heroTeamBadge = $('#hero-team-badge');
+    if (heroTeamBadge) heroTeamBadge.textContent = `${teamCount} 支球队`;
+  }
+  if (leagueData?.season) {
+    const heroSeason = $('#hero-season');
+    if (heroSeason) heroSeason.textContent = `${leagueData.season} 赛季`;
+  }
   $('#data-banner').innerHTML =
     `<span class="pill">ESPN 数据</span><span>${esc(leagueName)} · ${leagueData.season} 赛季 · 真实数据快照，非实时比分</span>`;
 }
@@ -698,12 +709,14 @@ function renderLeagueSwitch(manifest, activeSlug) {
   const activeEntry = list.find((item) => item.slug === activeSlug) || list[0];
   host.innerHTML =
     '<span class="ls-label">切换联盟</span>' +
+    '<div class="ls-tabs" role="tablist" aria-label="联盟列表">' +
     list
       .map((item) => {
         const isActive = item.slug === activeSlug;
         return `<button type="button" class="ls-tab${isActive ? ' active' : ''}" role="tab" aria-selected="${isActive}" data-league-switch="${esc(item.slug)}">${esc(item.shortName || item.name)}</button>`;
       })
       .join('') +
+    '</div>' +
     `<span class="ls-note">当前：${esc(activeEntry.name || activeEntry.slug)}</span>`;
   host.querySelectorAll('[data-league-switch]').forEach((btn) => {
     btn.addEventListener('click', () => {

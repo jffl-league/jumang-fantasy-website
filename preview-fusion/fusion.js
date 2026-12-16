@@ -349,8 +349,9 @@
     const hasLongReport = active?.capabilities ? active.capabilities.longReport !== false : true;
     const longPath = reg?.longReportUrl ? reg.longReportUrl(active) : '周报长图.png';
     const infoPath = reg?.buildInfoUrl ? reg.buildInfoUrl(active) : 'build-info.json';
+    const defaultSlug = reg?.getManifest?.()?.defaultLeague || 'elite';
     const dlName =
-      active && active.slug && active.slug !== 'elite'
+      active && active.slug && active.slug !== defaultSlug
         ? `JFFL-${active.slug}-W${data.week}-周报长图.png`
         : `JFFL-W${data.week}-周报长图.png`;
     const dlBase = new URL(longPath, document.baseURI);

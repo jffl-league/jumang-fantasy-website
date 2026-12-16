@@ -1,6 +1,5 @@
 {
   "defaultLeague": "elite",
-  "leagues": ["elite", "rookie"],
   "defaultLeagueId": 1669256142,
   "defaultSeason": 2026,
   "defaultWeek": 13,

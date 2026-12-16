@@ -7,7 +7,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from src.common.config import list_configured_leagues, resolve_league_context
+from src.common.config import (
+    get_default_league_slug,
+    list_configured_leagues,
+    resolve_league_context,
+)
 from src.common.io import atomic_write
 from src.league.builder import extract_public_rules
 
@@ -80,7 +84,12 @@ def build_leagues_manifest(root: Path) -> dict[str, Any]:
             }
         )
 
-    default_slug = entries[0]["slug"] if entries else "elite"
+    configured_default = get_default_league_slug(root)
+    default_slug = (
+        configured_default
+        if any(e["slug"] == configured_default for e in entries)
+        else (entries[0]["slug"] if entries else configured_default)
+    )
     return {
         "schemaVersion": 1,
         "defaultLeague": default_slug,
