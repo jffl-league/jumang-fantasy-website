@@ -13,16 +13,51 @@ from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
-from src.common.config import REPO_ROOT, load_league_config, resolve_league_context
+from src.common.config import REPO_ROOT, resolve_league_context
+from src.models.clinch import (
+    _compute_strict_bounds,
+    _extract_espn_sim_map,
+    _norm_pct,
+    _with_pf_bias,
+)
+from src.models.standings import (
+    DEFAULT_TIEBREAKERS,
+    DIVISIONS,
+    PLAYOFF_TEAMS,
+    WILDCARDS,
+    _apply_outcome,
+    _build_states,
+    _evaluate,
+    _rate,
+    _remaining_games,
+    _state_key,
+)
 
-_CFG = load_league_config()
+__all__ = [
+    "CORE_FIELDS",
+    "DEFAULT_TIEBREAKERS",
+    "DIVISIONS",
+    "ENUM_LIMIT",
+    "MC_SAMPLES",
+    "PLAYOFF_TEAMS",
+    "WILDCARDS",
+    "_apply_outcome",
+    "_build_states",
+    "_canon",
+    "_compute_strict_bounds",
+    "_evaluate",
+    "_extract_espn_sim_map",
+    "_mode",
+    "_norm_pct",
+    "_rate",
+    "_remaining_games",
+    "_state_key",
+    "_with_pf_bias",
+    "main",
+    "recompute",
+]
 
-DIVISIONS = int(_CFG.get("divisions", 4))
-PLAYOFF_TEAMS = int(_CFG.get("playoffTeams", 7))
-WILDCARDS = PLAYOFF_TEAMS - DIVISIONS
-DEFAULT_TIEBREAKERS: tuple[str, ...] = ("winRate", "divisionWinRate", "pointsFor", "teamId")
 ENUM_LIMIT = 16  # 2^16 = 65536 结局，精确枚举可接受
 MC_SAMPLES = 4000
 
@@ -38,164 +73,8 @@ CORE_FIELDS = (
 )
 
 
-def _rate(wins, losses, ties):
-    games = wins + losses + ties
-    return (wins + 0.5 * ties) / games if games else 0.0
-
-
-def _state_key(s, tiebreakers: Sequence[str] | None = None):
-    """与 ESPN playoffSeed 完全一致的确定性排序键；支持按规则配置 tiebreakers。"""
-    order = tuple(tiebreakers) if tiebreakers else DEFAULT_TIEBREAKERS
-    if order == DEFAULT_TIEBREAKERS:
-        return (
-            -_rate(s["w"], s["l"], s["t"]),
-            -_rate(s["dw"], s["dl"], s["dt"]),
-            -s["pf"],
-            s["id"],
-        )
-    parts: list[float | int] = []
-    for key in order:
-        if key == "winRate":
-            parts.append(-_rate(s["w"], s["l"], s["t"]))
-        elif key == "divisionWinRate":
-            parts.append(-_rate(s["dw"], s["dl"], s["dt"]))
-        elif key == "pointsFor":
-            parts.append(-s["pf"])
-        elif key == "teamId":
-            parts.append(s["id"])
-    if "teamId" not in order:
-        parts.append(s["id"])
-    return tuple(parts)
-
-
 def _canon(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
-
-
-def _norm_pct(value: Any) -> float | None:
-    """将 ESPN 百分比字段归一化到 [0.0, 1.0]。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    v = float(value)
-    if not math.isfinite(v) or v < 0:
-        return None
-    if v <= 1.0:
-        return round(v, 6)
-    if v <= 100.0:
-        return round(v / 100.0, 6)
-    return None
-
-
-def _extract_espn_sim_map(payload: dict[str, Any]) -> dict[int, dict[str, Any]]:
-    """从 ESPN mStandings / mTeam 的 currentSimulationResults 提取官方模拟概率。"""
-    out: dict[int, dict[str, Any]] = {}
-    for src in payload.get("teams") or []:
-        if not isinstance(src, dict):
-            continue
-        tid = src.get("id")
-        if tid is None:
-            continue
-        sim = src.get("currentSimulationResults")
-        if not isinstance(sim, dict):
-            continue
-        p_odds = _norm_pct(sim.get("playoffPct"))
-        if p_odds is None:
-            continue
-        entry: dict[str, Any] = {"playoffOdds": p_odds}
-        d_odds = _norm_pct(sim.get("divisionWinPct"))
-        if d_odds is not None:
-            entry["divisionTitleOdds"] = d_odds
-        rank_val = sim.get("rank")
-        if isinstance(rank_val, (int, float)) and not isinstance(rank_val, bool):
-            entry["modelExpectedSeed"] = round(float(rank_val), 2)
-        mode_rec = sim.get("modeRecord")
-        if isinstance(mode_rec, dict) and {"wins", "losses", "ties"} <= mode_rec.keys():
-            entry["projectedRecord"] = {
-                "wins": int(mode_rec["wins"] or 0),
-                "losses": int(mode_rec["losses"] or 0),
-                "ties": int(mode_rec["ties"] or 0),
-            }
-        out[tid] = entry
-    return out
-
-
-def _with_pf_bias(
-    states: dict[int, dict[str, Any]], target_tid: int, pf_val: float
-) -> dict[int, dict[str, Any]]:
-    copied = dict(states)
-    target = dict(copied[target_tid])
-    target["pf"] = pf_val
-    copied[target_tid] = target
-    return copied
-
-
-def _compute_strict_bounds(
-    states: dict[int, dict[str, Any]],
-    games: list[dict[str, Any]],
-    division_ids: list[Any],
-    *,
-    divisions: int,
-    playoff_teams: int,
-    tiebreakers: Sequence[str] | None,
-    playoff_count_map: Counter,
-    division_count: Counter,
-    total: int,
-) -> dict[int, tuple[bool, bool, bool]]:
-    """当仍有未决常规赛（PF 可变）时，按最坏/最好同分判定严格计算数学锁定与淘汰。"""
-    all_masks = [tuple(m) for m in itertools.product((False, True), repeat=len(games))]
-    outcome_states = []
-    for mask in all_masks:
-        cur = states
-        for game, flag in zip(games, mask, strict=False):
-            cur = _apply_outcome(cur, game, flag)
-        outcome_states.append(cur)
-
-    bounds: dict[int, tuple[bool, bool, bool]] = {}
-    for tid in states:
-        div_clinched = division_count[tid] == total
-        if div_clinched:
-            for cur in outcome_states:
-                champs, _, _ = _evaluate(
-                    _with_pf_bias(cur, tid, -1e18),
-                    division_ids,
-                    divisions=divisions,
-                    playoff_teams=playoff_teams,
-                    tiebreakers=tiebreakers,
-                )
-                if tid not in champs:
-                    div_clinched = False
-                    break
-
-        playoff_clinched = playoff_count_map[tid] == total
-        if playoff_clinched:
-            for cur in outcome_states:
-                _, seeds, _ = _evaluate(
-                    _with_pf_bias(cur, tid, -1e18),
-                    division_ids,
-                    divisions=divisions,
-                    playoff_teams=playoff_teams,
-                    tiebreakers=tiebreakers,
-                )
-                if tid not in seeds:
-                    playoff_clinched = False
-                    break
-
-        eliminated = playoff_count_map[tid] == 0
-        if eliminated:
-            for cur in outcome_states:
-                _, seeds, _ = _evaluate(
-                    _with_pf_bias(cur, tid, 1e18),
-                    division_ids,
-                    divisions=divisions,
-                    playoff_teams=playoff_teams,
-                    tiebreakers=tiebreakers,
-                )
-                if tid in seeds:
-                    eliminated = False
-                    break
-
-        bounds[tid] = (div_clinched, playoff_clinched, eliminated)
-    return bounds
 
 
 def _mode(counter, default=None, prefer_small=True):
@@ -204,112 +83,6 @@ def _mode(counter, default=None, prefer_small=True):
     if prefer_small:
         return max(counter.items(), key=lambda kv: (kv[1], -kv[0]))[0]
     return max(counter.items(), key=lambda kv: (kv[1], str(kv[0])))[0]
-
-
-def _build_states(teams):
-    """把 league.teams 转成最小计算状态（只保留战绩与分区）。"""
-    states = {}
-    for t in teams:
-        tid = t.get("id")
-        if tid is None:
-            continue
-        dr = t.get("divisionRecord") or {}
-        states[tid] = {
-            "id": tid,
-            "div": t.get("divisionId"),
-            "w": int(t.get("wins") or 0),
-            "l": int(t.get("losses") or 0),
-            "t": int(t.get("ties") or 0),
-            "dw": int(dr.get("wins") or 0),
-            "dl": int(dr.get("losses") or 0),
-            "dt": int(dr.get("ties") or 0),
-            "pf": float(t.get("pointsFor") or 0),
-        }
-    return states
-
-
-def _remaining_games(payload, week):
-    """列出尚未结算的常规赛对局（本周未结算 + 未来周）。"""
-    out = []
-    for s in payload.get("schedule") or []:
-        period = s.get("matchupPeriodId")
-        if not isinstance(period, int) or period < week:
-            continue
-        if s.get("winner") != "UNDECIDED":
-            continue
-        if s.get("playoffTierType") not in (None, "NONE"):
-            continue
-        away, home = s.get("away") or {}, s.get("home") or {}
-        if away.get("teamId") is None or home.get("teamId") is None:
-            continue
-        out.append(
-            {"id": s.get("id"), "period": period, "away": away["teamId"], "home": home["teamId"]}
-        )
-    return out
-
-
-def _apply_outcome(states, game, home_wins):
-    """叠加一场结果，返回新状态表（不修改入参）。"""
-    a, h = game["away"], game["home"]
-    if a not in states or h not in states:
-        return states
-    new = dict(states)
-    sa, sh = dict(states[a]), dict(states[h])
-    if home_wins:
-        sh["w"] += 1
-        sa["l"] += 1
-        if sh["div"] == sa["div"]:
-            sh["dw"] += 1
-            sa["dl"] += 1
-    else:
-        sa["w"] += 1
-        sh["l"] += 1
-        if sh["div"] == sa["div"]:
-            sa["dw"] += 1
-            sh["dl"] += 1
-    new[a], new[h] = sa, sh
-    return new
-
-
-def _evaluate(
-    states,
-    division_ids,
-    *,
-    divisions: int | None = None,
-    playoff_teams: int | None = None,
-    tiebreakers: Sequence[str] | None = None,
-):
-    """给定完整赛季结局 → (分区冠军 set, 季后赛种子 dict, 全联盟名次 dict)。"""
-    div_count = DIVISIONS if divisions is None else int(divisions)
-    playoff_count = PLAYOFF_TEAMS if playoff_teams is None else int(playoff_teams)
-
-    def key_fn(st):
-        return _state_key(st, tiebreakers)
-
-    ordered = sorted(states.values(), key=key_fn)
-    overall_rank = {t["id"]: i + 1 for i, t in enumerate(ordered)}
-
-    if div_count <= 0:
-        seeds = {t["id"]: i + 1 for i, t in enumerate(ordered[:playoff_count])}
-        return set(), seeds, overall_rank
-
-    if div_count == 1:
-        champs = {ordered[0]["id"]} if ordered else set()
-        seeds = {t["id"]: i + 1 for i, t in enumerate(ordered[:playoff_count])}
-        return champs, seeds, overall_rank
-
-    champs = set()
-    for div in division_ids:
-        members = [s for s in states.values() if s["div"] == div]
-        if members:
-            champs.add(min(members, key=key_fn)["id"])
-
-    champs_sorted = sorted((states[c] for c in champs if c in states), key=key_fn)
-    seeds = {t["id"]: i + 1 for i, t in enumerate(champs_sorted)}
-    wildcards = max(0, playoff_count - len(champs_sorted))
-    for i, t in enumerate([s for s in ordered if s["id"] not in champs][:wildcards]):
-        seeds[t["id"]] = len(champs_sorted) + i + 1
-    return champs, seeds, overall_rank
 
 
 def recompute(

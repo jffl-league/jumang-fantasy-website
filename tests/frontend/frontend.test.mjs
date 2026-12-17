@@ -23,6 +23,8 @@ const ConsolationLadder = require('../../preview-fusion/consolation-ladder.js');
 const Playoffs = require('../../preview-fusion/playoffs.js');
 const LeagueRegistry = require('../../preview-fusion/league-registry.js');
 const Pwa = require('../../preview-fusion/pwa.js');
+const Utils = require('../../preview-fusion/shared/utils.js');
+const SiteNav = require('../../preview-fusion/shared/site-nav.js');
 require('../../preview-fusion/pbp-chart.js');
 const PbpChart = globalThis.JFFLPbpChart;
 
@@ -971,7 +973,9 @@ test('site icons, manifest, sw.js, and index.html PWA entry are wired and intact
     html,
     /<link rel="apple-touch-icon"[^>]+href="assets\/icons\/apple-touch-icon\.png"/
   );
-  assert.match(html, /<script src="pwa\.js\?v=[^"]+"><\/script>/);
+  assert.match(html, /<script\b[^>]*type="module"[^>]*src="\.\/entries\/main\.js"[^>]*><\/script>/);
+  const entrySource = fs.readFileSync(path.join(SITE_DIR, 'entries/main.js'), 'utf8');
+  assert.match(entrySource, /['"]\.\.\/pwa\.js['"]/);
   assert.match(html, /id="pwa-ios-dialog"/);
   const headHtml = html.split('</head>')[0];
   assert.match(headHtml, /beforeinstallprompt/);
@@ -987,14 +991,17 @@ test('site icons, manifest, sw.js, and index.html PWA entry are wired and intact
   );
   assert.match(actionsMatch[1], /id="pwa-install"[^>]*\bhidden\b/);
 
+  assert.match(swSource, /cacheFirst/);
+  assert.match(swSource, /\/bundles\//);
+  assert.match(swSource, /\/atlas\/data\//);
   assert.match(swSource, /networkFirst/);
   assert.match(swSource, /\.pdf/);
 });
 
 test('openMatch renders detail-score and detail-rosters with away on left and home on right', () => {
-  const appSource = fs.readFileSync(path.join(SITE_DIR, 'app.js'), 'utf8');
-  const openMatchBlock = appSource.match(/function openMatch\(id\) \{[\s\S]*?\n\}/);
-  assert.ok(openMatchBlock, 'missing openMatch(id) in app.js');
+  const detailSource = fs.readFileSync(path.join(SITE_DIR, 'match-detail.js'), 'utf8');
+  const openMatchBlock = detailSource.match(/function openMatch\(id\) \{[\s\S]*?\n\s*\}/);
+  assert.ok(openMatchBlock, 'missing openMatch(id) in match-detail.js');
   const body = openMatchBlock[0];
 
   const awayScoreIdx = body.indexOf('side(m.sides.away)');
@@ -1107,12 +1114,17 @@ test('playoffs resolveFormat handles elite, rookie single-division, and 4/6/8 te
   assert.equal(salaryCapFmt.regularSeasonWeeks, 14);
 });
 
-test('app.js lifts hardcoded 16-team check and wires slotDuel/standings to resolveLeagueRules', () => {
+test('app.js lifts hardcoded 16-team check and split modules wire slotDuel/standings to resolveLeagueRules', () => {
   const appSource = fs.readFileSync(path.join(SITE_DIR, 'app.js'), 'utf8');
+  const standingsSource = fs.readFileSync(path.join(SITE_DIR, 'standings.js'), 'utf8');
+  const detailSource = fs.readFileSync(path.join(SITE_DIR, 'match-detail.js'), 'utf8');
   assert.doesNotMatch(appSource, /data\.teams\.length\s*!==\s*16/);
   assert.match(appSource, /data\.teams\.length\s*<\s*2/);
-  assert.match(appSource, /const slots = resolveLeagueRules\(league\)\.rosterSlots/);
-  assert.match(appSource, /relegation:\s*rules\.relegation/);
+  assert.match(
+    detailSource,
+    /const slots = root\.JFFLStandings\.resolveLeagueRules\(root\.league\)\.rosterSlots/
+  );
+  assert.match(standingsSource, /relegation:\s*rules\.relegation/);
 });
 
 test('league-registry parses query params, resolves active entry, and isolates per-league paths', () => {
@@ -1159,6 +1171,7 @@ test('league-registry parses query params, resolves active entry, and isolates p
 
 test('frontend modules route fetches via JFFLLeagueRegistry and longreport uses pipe mode', () => {
   const html = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8');
+  const entrySrc = fs.readFileSync(path.join(SITE_DIR, 'entries/main.js'), 'utf8');
   const pbpSrc = fs.readFileSync(path.join(SITE_DIR, 'pbp-chart.js'), 'utf8');
   const weeklySrc = fs.readFileSync(path.join(SITE_DIR, 'weekly-report.js'), 'utf8');
   const fusionSrc = fs.readFileSync(path.join(SITE_DIR, 'fusion.js'), 'utf8');
@@ -1167,7 +1180,7 @@ test('frontend modules route fetches via JFFLLeagueRegistry and longreport uses 
   const longReportSrc = fs.readFileSync(path.join(SITE_DIR, 'longreport.cjs'), 'utf8');
 
   assert.match(html, /id="league-switch"/);
-  assert.match(html, /src="league-registry\.js/);
+  assert.match(entrySrc, /['"]\.\.\/league-registry\.js['"]/);
   assert.match(html, /id="espn-league-link"/);
 
   assert.match(pbpSrc, /JFFLLeagueRegistry/);
@@ -1270,4 +1283,103 @@ test('build-long.cjs and fusion.js resolve defaultLeague dynamically without har
   assert.doesNotMatch(buildLongSrc, /LEAGUE_SLUG === 'elite'/);
   assert.match(fusionSrc, /defaultLeague/);
   assert.doesNotMatch(fusionSrc, /active\.slug !== 'elite'/);
+});
+
+test('pbp-chart nearestPointIndex performs exact and midpoint binary search over monotonic points', () => {
+  assert.equal(PbpChart.nearestPointIndex([], 0.5), 0);
+  assert.equal(PbpChart.nearestPointIndex([{ t: 0.2 }], 0.9), 0);
+
+  const pts = [{ t: 0 }, { t: 0.2 }, { t: 0.5 }, { t: 1.0 }];
+  assert.equal(PbpChart.nearestPointIndex(pts, -1), 0);
+  assert.equal(PbpChart.nearestPointIndex(pts, 0), 0);
+  assert.equal(PbpChart.nearestPointIndex(pts, 0.2), 1);
+  assert.equal(PbpChart.nearestPointIndex(pts, 0.1), 1); // exact midpoint picks later index (<= semantics)
+  assert.equal(PbpChart.nearestPointIndex(pts, 0.09), 0);
+  assert.equal(PbpChart.nearestPointIndex(pts, 0.74), 2);
+  assert.equal(PbpChart.nearestPointIndex(pts, 0.76), 3);
+  assert.equal(PbpChart.nearestPointIndex(pts, 2.5), 3);
+
+  const dense = Array.from({ length: 800 }, (_, i) => ({ t: i / 799 }));
+  assert.equal(PbpChart.nearestPointIndex(dense, 400 / 799), 400);
+  assert.equal(PbpChart.nearestPointIndex(dense, 0.5001), 400);
+});
+
+test('fusion safeCurve supports _verifiedStatic fast path while still validating windows', () => {
+  const verified = Fusion.safeCurve({
+    _verifiedStatic: true,
+    computedAt: '2026-12-11T07:00:00Z',
+    source: 'nflverse-ffl-fit-v1',
+    points: [
+      { t: 0, homeScore: 0, awayScore: 0, homeProb: 0.5, awayProb: 0.5 },
+      { t: 1, homeScore: 10, awayScore: 7, homeProb: 0.6, awayProb: 0.4 },
+    ],
+    windows: [{ label: 'bad', x0: 0.8, x1: 0.2 }],
+  });
+  assert.ok(verified);
+  assert.equal('windows' in verified, false);
+});
+
+test('frontend performance optimizations: static-first fetch, cache policy, deferred PBP, rAF, and module entry', () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8');
+  const utilsSrc = fs.readFileSync(path.join(SITE_DIR, 'shared/utils.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(SITE_DIR, 'app.js'), 'utf8');
+  const standingsSrc = fs.readFileSync(path.join(SITE_DIR, 'standings.js'), 'utf8');
+  const detailSrc = fs.readFileSync(path.join(SITE_DIR, 'match-detail.js'), 'utf8');
+  const pbpSrc = fs.readFileSync(path.join(SITE_DIR, 'pbp-chart.js'), 'utf8');
+  const pbpSvgSrc = fs.readFileSync(path.join(SITE_DIR, 'pbp-svg.js'), 'utf8');
+  const weeklySrc = fs.readFileSync(path.join(SITE_DIR, 'weekly-report.js'), 'utf8');
+  const fusionSrc = fs.readFileSync(path.join(SITE_DIR, 'fusion.js'), 'utf8');
+  const registrySrc = fs.readFileSync(path.join(SITE_DIR, 'league-registry.js'), 'utf8');
+  const longReportSrc = fs.readFileSync(path.join(SITE_DIR, 'longreport.cjs'), 'utf8');
+
+  for (const [name, src] of [
+    ['app.js', appSrc],
+    ['pbp-chart.js', pbpSrc],
+    ['weekly-report.js', weeklySrc],
+    ['fusion.js', fusionSrc],
+    ['league-registry.js', registrySrc],
+  ]) {
+    assert.doesNotMatch(
+      src,
+      /cache:\s*['"]no-store['"]/,
+      `${name} must not bypass HTTP cache with no-store`
+    );
+    assert.match(src, /cache:\s*['"]no-cache['"]/, `${name} should use no-cache revalidation`);
+  }
+
+  assert.match(utilsSrc, /edgeApiEnabled/);
+  assert.match(appSrc, /Promise\.all\(\[\s*loadLeague\(/);
+  assert.match(appSrc, /scheduleBackgroundPbpLoad/);
+  assert.match(appSrc, /debounce\([\s\S]*?renderRanks[\s\S]*?,\s*120\)/);
+  assert.match(standingsSrc, /if\s*\(_standingsView === 'divisions'\)/);
+  assert.match(detailSrc, /if\s*\(!\$\('#detail'\)\?\.open\)\s*return;/);
+  assert.match(appSrc, /requestAnimationFrame/);
+
+  assert.match(weeklySrc, /const edgeApi = Boolean\(root\.JFFL_ENABLE_EDGE_API\)/);
+  assert.match(pbpSvgSrc, /resolveBands/);
+  assert.match(pbpSrc, /nearestPointIndex\(points,\s*t\)/);
+  assert.match(pbpSrc, /requestAnimationFrame/);
+  assert.match(pbpSrc, /adaptedCurveCache/);
+  assert.match(longReportSrc, /loadSnapshot/);
+
+  const bodyHtml = html.split('</head>')[1] || '';
+  const moduleEntry = bodyHtml.match(
+    /<script\b[^>]*type="module"[^>]*src="\.\/entries\/main\.js"[^>]*><\/script>/
+  );
+  assert.ok(moduleEntry, 'expected Vite module entry script ./entries/main.js in index.html body');
+
+  assert.ok(appSrc.split('\n').length <= 420, 'app.js must stay compact after split');
+  assert.ok(pbpSrc.split('\n').length <= 420, 'pbp-chart.js must stay compact after split');
+});
+
+test('shared/utils and shared/site-nav expose reusable helpers for MPA pages', () => {
+  assert.equal(Utils.esc('<a&"b">'), '&lt;a&amp;&quot;b&quot;&gt;');
+  assert.equal(Utils.fixed(12.345, 2), '12.35');
+  assert.equal(Utils.stamp('2026-12-16T01:30:00Z'), '2026/12/16 09:30');
+  assert.equal(Utils.stamp(''), '未提供');
+  assert.equal(SiteNav.resolveSkin('?skin=classic'), 'classic');
+  assert.equal(SiteNav.resolveSkin(''), 'glory');
+  const items = SiteNav.buildSiteNavItems({ basePath: '../', includeAtlas: true });
+  assert.equal(items.length, 5);
+  assert.equal(items[4].href, '../atlas/');
 });

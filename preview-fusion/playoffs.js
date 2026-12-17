@@ -499,5 +499,8 @@ function renderConsolation() {
 }
 
 const _jfflPlayoffsApi = { renderPlayoffs, renderConsolation, resolveFormat };
-if (typeof globalThis !== 'undefined') globalThis.JFFLPlayoffs = _jfflPlayoffsApi;
+if (typeof globalThis !== 'undefined') {
+  globalThis.JFFLPlayoffs = _jfflPlayoffsApi;
+  globalThis.renderPlayoffs = renderPlayoffs;
+}
 if (typeof module !== 'undefined' && module.exports) module.exports = _jfflPlayoffsApi;

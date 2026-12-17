@@ -80,6 +80,41 @@ class TestPackDeploy(unittest.TestCase):
             self.assertEqual(cm.exception.code, 2)
             self.assertFalse(out_zip.exists())
 
+    def test_pack_deploy_supports_built_dist_and_excludes_cjs_scripts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dist = root / "dist"
+            (dist / "bundles").mkdir(parents=True)
+            (dist / "data").mkdir(parents=True)
+            (dist / "assets").mkdir(parents=True)
+            (dist / "_build-history").mkdir(parents=True)
+            (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+            (dist / "favicon.ico").write_bytes(b"\x00\x00\x01\x00")
+            (dist / "manifest.json").write_text("{}", encoding="utf-8")
+            (dist / "sw.js").write_text("/* sw */", encoding="utf-8")
+            (dist / "周报长图.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            (dist / "data" / "league.json").write_text(json.dumps({"week": 16}), encoding="utf-8")
+            (dist / "bundles" / "main-abc123.js").write_text("console.log(1);", encoding="utf-8")
+            (dist / "bundles" / "main-def456.css").write_text("body{}", encoding="utf-8")
+            (dist / "build-long.cjs").write_text("// should not ship", encoding="utf-8")
+            (dist / "_build-history" / "old.json").write_text("{}", encoding="utf-8")
+            (dist / ".DS_Store").write_bytes(b"\x00")
+
+            out_zip = root / "dist-deploy.zip"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                pd_mod.main(["--root", str(root), "--site-dir", "dist", "--out", str(out_zip)])
+
+            with zipfile.ZipFile(out_zip) as zf:
+                names = set(zf.namelist())
+                self.assertIn("index.html", names)
+                self.assertIn("bundles/main-abc123.js", names)
+                self.assertIn("bundles/main-def456.css", names)
+                self.assertIn("data/league.json", names)
+                self.assertNotIn("build-long.cjs", names)
+                self.assertNotIn("_build-history/old.json", names)
+                self.assertNotIn(".DS_Store", names)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,10 +13,12 @@ JFFL-Fantasy-Web/
 │   ├── deploy-site.yml          静态站轻量部署（合入 prod 自动发布、同步后接力上线、手动发布）
 │   ├── sync-data.yml            6 检查点云端定时数据同步、长图渲染与 prod 数据回写
 │   └── sync-and-deploy.yml      一站式手动入口（复用 sync-data → deploy-site，兼容原 SCF 调用）
-├── preview-fusion/              静态站（部署根目录）
-│   ├── index.html               页面入口（双皮肤：荣耀版 / 经典版）
+├── preview-fusion/              静态站源码（经 Vite 构建至 dist/ 发布）
+│   ├── index.html               主页面入口（双皮肤：荣耀版 / 经典版）
+│   ├── entries/                 Vite MPA ESM 入口（main.js 等）
+│   ├── shared/                  多页共享工具与导航壳层（utils.js / site-nav.js）
 │   ├── favicon.ico / manifest.json / sw.js / pwa.js  多端网站图标与 PWA 安装/缓存入口
-│   ├── *.js / *.css             前端逻辑与样式
+│   ├── *.js / *.css             模块化前端逻辑（app / standings / match-detail / pbp-chart / pbp-legacy / pbp-svg 等）与样式
 │   ├── assets/                  Logo、多尺寸图标（icons/）、队标、手册 PDF、二维码
 │   ├── data/                    已生成的联盟数据（站点直接读取）
 │   │   ├── leagues.json         多盟注册清单（供顶部联盟切换器读取）
@@ -40,12 +42,16 @@ JFFL-Fantasy-Web/
 │   ├── sync.py                  全流程串联编排（fetch → build → pbp → long → deploy）
 │   ├── common/                  共享常量、配置/.env、原子 IO、脱敏协议、诊断摘要与结构化日志
 │   ├── espn/                    ESPN 抓取、检查点窗口、凭据体检与归档
-│   ├── league/                  league.json 冷启动初始化与构建、身份/阵容/比分/战报重建、比分对账与放行 CLI
-│   ├── models/                  季后赛概率与种子枚举模型
-│   ├── pbp/                     nflverse parquet 缓存、基线重建、PBP 刷新与确定性导出器（pbp_export.py）
+│   ├── league/                  league.json 初始化与构建（builder / format_rules / matchups / identity / roster / reconcile）
+│   ├── models/                  季后赛概率与种子枚举模型（standings / clinch / odds）
+│   ├── scoring/                 多盟 JFFL 计分规则解析、scoring.json 导出与纯函数计分器
+│   ├── pbp/                     nflverse parquet 缓存、基线重建、抽取/文案/模拟评估器与 PBP 导出
+│   ├── atlas/                   球员数据图鉴数据源体检、覆盖率评估与 8 位置数据管道（inspect）
 │   └── deploy/                  腾讯云 EdgeOne Makers 一键部署、zip 打包与凭据防泄露校验
 ├── tests/                       离线单元测试与回归套件（Python unittest + Node test）
 ├── espn_raw/                    ESPN 原始响应存档（最近一次）
+├── dist/                        Vite MPA 生产构建产物（bundles/ 哈希资源 + 运行时数据，不入库）
+├── vite.config.mjs              Vite 多页构建与静态资产复制配置
 ├── AGENTS.md                    跨平台开发与 Agent 工程约束
 ├── pyproject.toml               Python 项目元数据、Ruff 与 Pyright 配置
 ├── eslint.config.mjs            JS / CJS 静态检查规则（ESLint Flat Config）
@@ -111,6 +117,7 @@ npm install
 .venv/bin/python -m src.cli fetch --root . --season 2026 --week 14
 .venv/bin/python -m src.cli build --root . --checkpoint <A|B|C|D|E|F>
 .venv/bin/python -m src.cli pbp --root . --season 2026 --week 14
+.venv/bin/python -m src.cli atlas inspect --season 2026 --offline
 .venv/bin/python -m src.cli bootstrap --root . --league <slug> --dry-run
 
 # 4. 重建周报长图（干跑校验 / 正式生成；支持 --league=<slug>）
@@ -221,3 +228,39 @@ npm run check:all
 ---
 
 ## 6. 待办事项
+
+### 阶段 A：架构重构与性能优化（图鉴前置地基）
+
+- [x] **Task 1：前端首屏与交互性能优化**
+  - 移除纯静态默认下无效 `/api/league`、`/api/report` 串行探测（保留 `JFFL_ENABLE_EDGE_API` / `?edgeApi=1` 开关兼容）与 `pbp-seed.json` 默认阻塞；
+  - `fetch` 由 `no-store` 改为 `no-cache` 恢复 HTTP 条件缓存，`league.json` 与 `bye-weeks.json` 并行拉取并按盟缓存；
+  - PBP 快照加载改为空闲后台调度（`longreport.cjs` 显式等待就绪），并缓存静态曲线适配结果与 `_verifiedStatic` 快速校验路径；
+  - PBP 曲线交互改用 `requestAnimationFrame` 节流、`getBoundingClientRect` 缓存及二分查找 `nearestPointIndex`；
+  - 积分榜搜索增加 120ms 防抖且仅渲染当前激活 Tab，`resize` 增加 `rAF` 节流，底部脚本统一添加 `defer`。
+- [x] **Task 2：抽离多盟 JFFL 真实计分引擎 + 巨型 Python 模块拆分**
+  - 拆分 1,965 行巨型文件 `src/pbp/pbp_export.py` → 独立出 `src/scoring/`（`constants.py` / `rules.py` / `calculator.py`，解析 ESPN `scoringItems`、按联盟导出 `preview-fusion/data/<slug>/scoring.json` 并提供多盟纯函数计分与 P25/P90 计算）与 `src/pbp/` 子模块（`extractor.py` / `labels.py` / `play_scoring.py` / `simulation.py` / `evaluator.py`，`pbp_export.py` 瘦身至 ~570 行并保留全量兼容导出）；
+  - 移除 `pyproject.toml` 对 `pbp_export.py` 的排除，实现全仓 Python Ruff + Pyright 零豁免检查，并新增 `tests/test_scoring.py`。
+- [x] **Task 2b：拆分 `src/models/odds.py`（573 行）与 `src/league/builder.py`（514 行）为单一职责子模块**
+  - `src/models/` 拆分为 `standings.py`（排序/剩赛/种子评估）、`clinch.py`（ESPN 模拟提取与严格数学边界判定）与 `odds.py`（主模拟入口与全量兼容导出）；
+  - `src/league/` 将 `builder.py` 拆分为 `format_rules.py`（赛制与季后赛结构）、`matchups.py`（对局、实时胜率与预计分同步）与 `builder.py`（球队组装、总装与结构校验）。
+- [x] **Task 3：引入轻量前端构建（Vite MPA 多页打包压缩）+ 多页站点壳层与门禁升级**
+  - 接入 `vite.config.mjs`（多页 `dist/` + `bundles/` 内容哈希与压缩，保留 `preview-fusion/` 源码与 `build-long.cjs` 本地直跑兼容）及 `preview-fusion/entries/main.js`；
+  - 抽出 `preview-fusion/shared/`（`utils.js` / `site-nav.js`），拆分 `preview-fusion/app.js`（→ `standings.js` / `match-detail.js` / 精简 `app.js`）与 `preview-fusion/pbp-chart.js`（→ `pbp-legacy.js` / `pbp-svg.js` / 精简 `pbp-chart.js`）；
+  - 升级 `preview-fusion/sw.js`（`jffl-pwa-v2`，`bundles/` Cache-First、`/atlas/data/` SWR、动态 `/data/` Network-First）、`src/deploy/pack.py` / `edgeone.py` `--site-dir` 与 Vite `dist/` 打包过滤（排除 `*.cjs`）、`deploy-site.yml` Vite 构建步（`sync-data.yml` 与腾讯云 SCF 定时触发完全不变），并扩展 ESLint / Prettier / 单元测试。
+- [x] **Task 4：扩展 nflverse 6+1 表数据源层 + 2026 常规赛数据完整性体检**
+  - 升级 [src/pbp/nflverse.py](src/pbp/nflverse.py)，兼容保留原有 3 表默认行为的同时支持图鉴 `pbp`、`games`、`players`、`player_stats`（`stats_player_week_{season}`）、`pbp_participation`、`ftn_charting` 与 `snap_counts` 缓存，以及 `--offline` 离线与 HTTP 404 优雅降级；
+  - 新增 `src/atlas/`（`inspect.py` / `cli.py`）与 `python -m src.cli atlas inspect --season 2026`，完成 2026 常规赛 14 周覆盖率校验（确认 `pbp`/`games`/`players`/`player_stats`/`ftn_charting`/`snap_counts` 全面就绪，`pbp_participation_2026` 上游未发布自动降级为 `pbp + ftn_charting + snap_counts` 联合统计）及离线单测 `tests/test_atlas_inspect.py`。
+
+### 阶段 B：JFFL 球员数据图鉴全量上线（2026 常规赛 + 多盟动态 JFFL 计分）
+
+- [ ] **Task 5：图鉴公共数据管道与分位评级引擎（`src/atlas/`）**
+  - 全联盟合格池筛选、周度原始原子计数导出（按位置分片，不灌入冗余逐档全量包）、同位置 7 档 `E–S+` / `BEST` 分位基准计算。
+- [ ] **Task 6：图鉴前端总览页与共享组件（`preview-fusion/atlas/`）**
+  - 主站导航接入、全库姓名搜索/位置/球队筛选、多盟 JFFL 计分动态切换与前端实时重算实际得分及上下限（P25 / P90）、通用双八维雷达图与 K 六卡组件。
+- [ ] **Task 7：进攻端 4 位置全量面板（QB / RB / WR / TE）**
+  - 补齐 RB / WR 从 nflverse 原始数据从零重建链路，完成红区漏斗、方向热图、路线与 YAC、盯人/区域覆盖矩阵。
+- [ ] **Task 8：防守端 IDP 3 位置 + 踢球手 K 全量面板（DL / LB / DB / K）**
+  - 兼容精英/新人盟（`DL / LB / DB`）与工资帽盟（`DT / DE / LB / CB / S`）细分位置筛选，完成冲传/传球区/球权事件与 K 门框分布。
+- [ ] **Task 9：全量 2026 数据对账校验、CC BY-SA 4.0 合规署名与上线验收**
+  - 周度统计核对、边界值测试、移动端交互验收与 EdgeOne 预览部署验证。
+- [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。

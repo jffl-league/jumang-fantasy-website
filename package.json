@@ -4,6 +4,9 @@
   "private": true,
   "description": "JFFL (巨蟒橄榄球范特西联盟) 周报静态站与数据同步链路",
   "scripts": {
+    "dev": "vite",
+    "build:web": "vite build",
+    "preview:dist": "vite preview --host 127.0.0.1 --port 8765",
     "preview": "python3 -m http.server 8765 --bind 127.0.0.1 --directory preview-fusion",
     "check:creds": ".venv/bin/python -m src.cli fetch --check-credentials",
     "check:release": ".venv/bin/python -m src.cli check --self-test --all-leagues",
@@ -14,12 +17,12 @@
     "lint:py": ".venv/bin/ruff check .",
     "format:py:check": ".venv/bin/ruff format --check .",
     "typecheck:py": ".venv/bin/pyright",
-    "lint:js": "eslint \"preview-fusion/*.js\" \"preview-fusion/*.cjs\" \"tests/frontend/*.mjs\"",
-    "format:js:check": "prettier --check \"preview-fusion/*.js\" \"preview-fusion/*.cjs\" \"tests/frontend/*.mjs\"",
+    "lint:js": "eslint \"preview-fusion/**/*.js\" \"preview-fusion/*.cjs\" \"tests/frontend/*.mjs\" \"vite.config.mjs\"",
+    "format:js:check": "prettier --check \"preview-fusion/**/*.js\" \"preview-fusion/*.cjs\" \"tests/frontend/*.mjs\" \"vite.config.mjs\"",
     "typecheck:js": "tsc -p jsconfig.json --noEmit",
     "test:py": ".venv/bin/python -m unittest discover -s tests -v",
     "test:js": "node --test tests/frontend/*.test.mjs",
-    "check:all": "npm run lint:py && npm run format:py:check && npm run typecheck:py && npm run lint:js && npm run format:js:check && npm run typecheck:js && npm run test:py && npm run test:js && npm run check:release && npm run build:long:dry"
+    "check:all": "npm run lint:py && npm run format:py:check && npm run typecheck:py && npm run lint:js && npm run format:js:check && npm run typecheck:js && npm run build:web && npm run test:py && npm run test:js && npm run check:release && npm run build:long:dry"
   },
   "dependencies": {
     "puppeteer-core": "^24.0.0",
@@ -32,6 +35,7 @@
     "eslint-config-prettier": "^10.0.0",
     "globals": "^15.14.0",
     "prettier": "^3.4.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "vite": "^8.4.4"
   }
 }

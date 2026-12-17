@@ -17,7 +17,7 @@ from typing import Any
 from src.common.config import REPO_ROOT, load_dotenv_if_present, load_league_config
 from src.common.io import configure_utf8_stdout
 from src.common.protocol import emit_sync, redact, say
-from src.deploy.pack import build_zip, default_out_path, stage_site, validate_site
+from src.deploy.pack import build_zip, default_out_path, resolve_site_dir, stage_site, validate_site
 
 DEFAULT_PROJECT_NAME = "jumang-fantasy-football-league"
 DEFAULT_DOMAIN = "jumangfantasyfootball.cn"
@@ -151,6 +151,7 @@ def _extract_deploy_url(stdout: str) -> str | None:
 def deploy_site(
     root: Path,
     *,
+    site_dir: str | Path | None = None,
     project: str | None = None,
     environment: str | None = None,
     area: str | None = None,
@@ -166,7 +167,7 @@ def deploy_site(
     """校验静态站白名单与凭据泄露后，执行 zip 打包或 EdgeOne Makers 一键部署。"""
     load_dotenv_if_present(root)
     cfg = resolve_deploy_config(root, project=project, environment=environment, area=area)
-    site = root / "preview-fusion"
+    site = resolve_site_dir(root, site_dir)
 
     rel, missing, bad = validate_site(site)
     if missing:
@@ -351,6 +352,9 @@ def deploy_site(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="腾讯云 EdgeOne Makers 一键部署")
     ap.add_argument("--root", help="项目根目录（默认仓库根目录）")
+    ap.add_argument(
+        "--site-dir", help="待部署静态站点目录（相对 root 或绝对路径，默认 preview-fusion）"
+    )
     ap.add_argument("--project", help="覆盖 EdgeOne Makers 项目名")
     ap.add_argument("--env", choices=("production", "preview"), help="目标环境（默认 production）")
     ap.add_argument("--area", choices=VALID_AREAS, help="加速区域（默认 chinese-mainland）")
@@ -363,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.root).resolve() if args.root else REPO_ROOT
     return deploy_site(
         root,
+        site_dir=args.site_dir,
         project=args.project,
         environment=args.env,
         area=args.area,

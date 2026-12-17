@@ -489,6 +489,21 @@ class TestReleaseAndBuild(unittest.TestCase):
         self.assertEqual(summary["held"], [])
         self.assertEqual(rc.self_test(base, 15, byes), 0)
 
+    def test_builder_submodule_split_and_reexports(self) -> None:
+        from src.league import builder, format_rules, matchups
+
+        self.assertIs(builder.resolve_locked_seed_map, format_rules.resolve_locked_seed_map)
+        self.assertIs(builder.build_playoffs, format_rules.build_playoffs)
+        self.assertIs(builder.extract_public_rules, format_rules.extract_public_rules)
+        self.assertIs(builder.apply_league_format, format_rules.apply_league_format)
+        self.assertIs(builder.sync_win_probability, matchups.sync_win_probability)
+        self.assertIs(builder.rebuild_matchup, matchups.rebuild_matchup)
+        self.assertIs(builder.sync_projection, matchups.sync_projection)
+        self.assertIs(builder.build_matchups, matchups.build_matchups)
+
+        builder_path = Path(builder.__file__)
+        self.assertLess(len(builder_path.read_text(encoding="utf-8").splitlines()), 260)
+
 
 if __name__ == "__main__":
     unittest.main()

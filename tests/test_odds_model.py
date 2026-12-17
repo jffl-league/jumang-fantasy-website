@@ -240,6 +240,24 @@ class TestOddsModel(unittest.TestCase):
         self.assertEqual(by_id_espn[1]["modelExpectedSeed"], 1.2)
         self.assertFalse(by_id_espn[1]["qualification"]["divisionClinched"])
 
+    def test_odds_submodule_split_and_reexports(self) -> None:
+        from pathlib import Path
+
+        from src.models import clinch, standings
+
+        self.assertIs(om._rate, standings._rate)
+        self.assertIs(om._state_key, standings._state_key)
+        self.assertIs(om._build_states, standings._build_states)
+        self.assertIs(om._remaining_games, standings._remaining_games)
+        self.assertIs(om._apply_outcome, standings._apply_outcome)
+        self.assertIs(om._evaluate, standings._evaluate)
+        self.assertIs(om._norm_pct, clinch._norm_pct)
+        self.assertIs(om._extract_espn_sim_map, clinch._extract_espn_sim_map)
+        self.assertIs(om._compute_strict_bounds, clinch._compute_strict_bounds)
+
+        odds_path = Path(om.__file__)
+        self.assertLess(len(odds_path.read_text(encoding="utf-8").splitlines()), 360)
+
 
 if __name__ == "__main__":
     unittest.main()

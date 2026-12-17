@@ -22,7 +22,6 @@ extend-exclude = [
     "venv",
     "node_modules",
     "_reference",
-    "src/pbp/pbp_export.py",
     "_pbp_cache",
     "_backup_*",
 ]
@@ -46,7 +45,6 @@ exclude = [
     "venv",
     "node_modules",
     "_reference",
-    "src/pbp/pbp_export.py",
     "_pbp_cache",
     "_backup_*",
     "preview-fusion",
@@ -56,5 +54,4 @@ ignore = [
     "venv",
     "node_modules",
     "_reference",
-    "src/pbp/pbp_export.py",
 ]

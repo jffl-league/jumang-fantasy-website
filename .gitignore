@@ -23,6 +23,7 @@ venv/
 
 # --- Node 依赖与缓存 --------------------------------------------------
 node_modules/
+dist/
 .npm/
 *.tsbuildinfo
 

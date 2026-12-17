@@ -113,7 +113,7 @@
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 3000);
     try {
-      const r = await fetch('data/leagues.json', { cache: 'no-store', signal: ctl.signal });
+      const r = await fetch('data/leagues.json', { cache: 'no-cache', signal: ctl.signal });
       if (r.ok) {
         const data = await r.json();
         if (data && Array.isArray(data.leagues) && data.leagues.length) {

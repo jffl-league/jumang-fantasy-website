@@ -41,7 +41,27 @@ FILES = [
     "周报长图.png",
 ]
 
+OPTIONAL_FILES = [
+    "match-detail.js",
+    "pbp-legacy.js",
+    "pbp-svg.js",
+    "standings.js",
+]
+
 DIRS = ["assets", "data"]
+OPTIONAL_DIRS = ["shared", "atlas", "entries", "bundles"]
+
+DIST_REQUIRED_FILES = [
+    "index.html",
+    "favicon.ico",
+    "manifest.json",
+    "sw.js",
+    "data/league.json",
+    "周报长图.png",
+]
+DIST_EXCLUDED_TOP_DIRS = {"_build-history"}
+DIST_EXCLUDED_SUFFIXES = (".cjs", ".map")
+DIST_EXCLUDED_NAMES = {".DS_Store", ".build-state.json"}
 
 CREDENTIAL_PATTERNS = (
     b"espn_s2",
@@ -68,23 +88,76 @@ def default_out_path(root: Path, site: Path) -> Path:
     return root / f"JFFL_{week_tag}_腾讯云部署包_{stamp}.zip"
 
 
+def resolve_site_dir(root: Path, site_dir: str | Path | None = None) -> Path:
+    """解析静态站点目录，默认兼容源码目录 preview-fusion/。"""
+    if not site_dir:
+        return root / "preview-fusion"
+    candidate = Path(site_dir)
+    return candidate.resolve() if candidate.is_absolute() else (root / candidate).resolve()
+
+
+def is_built_dist(site: Path) -> bool:
+    """判断目标目录是否为 Vite 构建产物（含 bundles/ 且无源码根 app.js）。"""
+    return (site / "bundles").is_dir() and not (site / "app.js").is_file()
+
+
+def _is_dist_excluded(rel_posix: str, name: str) -> bool:
+    if name in DIST_EXCLUDED_NAMES or name.startswith(".build-state"):
+        return True
+    if rel_posix.lower().endswith(DIST_EXCLUDED_SUFFIXES):
+        return True
+    top = rel_posix.split("/", 1)[0]
+    return top in DIST_EXCLUDED_TOP_DIRS
+
+
 def collect(site: Path) -> list[str]:
+    if is_built_dist(site):
+        rel_dist: list[str] = []
+        for root_dir, dir_names, names in os.walk(site):
+            dir_names[:] = sorted(d for d in dir_names if d not in DIST_EXCLUDED_TOP_DIRS)
+            for n in sorted(names):
+                full = Path(root_dir) / n
+                posix = full.relative_to(site).as_posix()
+                if _is_dist_excluded(posix, n):
+                    continue
+                rel_dist.append(posix)
+        return sorted(set(rel_dist))
+
     rel: list[str] = list(FILES)
+    for opt in OPTIONAL_FILES:
+        if (site / opt).is_file():
+            rel.append(opt)
     for d in DIRS:
         base = site / d
         for root_dir, _, names in os.walk(base):
             for n in sorted(names):
                 full = Path(root_dir) / n
                 rel.append(full.relative_to(site).as_posix())
+    for d in OPTIONAL_DIRS:
+        base = site / d
+        if not base.is_dir():
+            continue
+        for root_dir, _, names in os.walk(base):
+            for n in sorted(names):
+                full = Path(root_dir) / n
+                if _is_dist_excluded(full.relative_to(site).as_posix(), n):
+                    continue
+                rel.append(full.relative_to(site).as_posix())
     return sorted(set(rel))
 
 
 def validate_site(site: Path) -> tuple[list[str], list[str], list[str]]:
     """收集部署白名单文件并执行完整性及凭据防泄露扫描。"""
-    rel = collect(site)
-    missing = [r for r in rel if not (site / r).is_file()]
-    if missing:
-        return rel, missing, []
+    if is_built_dist(site):
+        missing = [r for r in DIST_REQUIRED_FILES if not (site / r).is_file()]
+        rel = collect(site)
+        if missing:
+            return rel, missing, []
+    else:
+        rel = collect(site)
+        missing = [r for r in rel if not (site / r).is_file()]
+        if missing:
+            return rel, missing, []
 
     bad: list[str] = []
     for r in rel:
@@ -133,11 +206,14 @@ def build_zip(site: Path, out: Path, rel_files: list[str]) -> dict[str, Any]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="生成腾讯云部署包 zip")
     ap.add_argument("--root", help="项目根目录（默认脚本所在目录）")
+    ap.add_argument(
+        "--site-dir", help="待打包静态站点目录（相对 root 或绝对路径，默认 preview-fusion）"
+    )
     ap.add_argument("--out", help="输出 zip 路径")
     args = ap.parse_args(argv)
 
     root = Path(args.root).resolve() if args.root else REPO_ROOT
-    site = root / "preview-fusion"
+    site = resolve_site_dir(root, args.site_dir)
     out = Path(args.out).resolve() if args.out else default_out_path(root, site)
 
     rel, missing, bad = validate_site(site)

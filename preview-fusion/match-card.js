@@ -86,4 +86,5 @@ const JFFLMatchCard = (() => {
   }
   return { render, movement, forecast, probability, tierLabel };
 })();
+if (typeof globalThis !== 'undefined') globalThis.JFFLMatchCard = JFFLMatchCard;
 if (typeof module !== 'undefined') module.exports = JFFLMatchCard;

@@ -3,21 +3,50 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Collection, Sequence
 from pathlib import Path
+from typing import Any
 
 from src.common.io import sha256_file
 from src.common.protocol import redact, say
 
 GITHUB_API = "https://api.github.com/repos/nflverse/nflverse-data"
 GITHUB_RELEASE_BASE = "https://github.com/nflverse/nflverse-data/releases/download"
-RELEASE_TAG = {"pbp": "pbp", "games": "schedules", "players": "players"}
-ASSET_NAME = {
+RELEASE_TAG: dict[str, str] = {
+    "pbp": "pbp",
+    "games": "schedules",
+    "players": "players",
+    "player_stats": "stats_player",
+    "pbp_participation": "pbp_participation",
+    "ftn_charting": "ftn_charting",
+    "snap_counts": "snap_counts",
+}
+ASSET_NAME: dict[str, str] = {
     "pbp": "play_by_play_{season}.parquet",
     "games": "games.parquet",
     "players": "players.parquet",
+    "player_stats": "stats_player_week_{season}.parquet",
+    "pbp_participation": "pbp_participation_{season}.parquet",
+    "ftn_charting": "ftn_charting_{season}.parquet",
+    "snap_counts": "snap_counts_{season}.parquet",
 }
+CORE_TABLES: tuple[str, ...] = ("pbp", "games", "players")
+ATLAS_TABLES: tuple[str, ...] = (
+    "pbp",
+    "games",
+    "players",
+    "player_stats",
+    "pbp_participation",
+    "ftn_charting",
+    "snap_counts",
+)
+OPTIONAL_TABLES: frozenset[str] = frozenset({"pbp_participation", "ftn_charting", "snap_counts"})
 CACHE_DIR = "_pbp_cache"
 RATE_LIMIT_CODES = (403, 429)
+
+
+class AssetNotFoundError(OSError):
+    """目标赛季或数据表在上游 nflverse Releases 中尚未发布（HTTP 404 / asset 缺失）。"""
 
 
 def check_deps() -> bool:
@@ -68,6 +97,8 @@ def download_direct(session, tag: str, name: str, dest: Path) -> bool:
         headers={"User-Agent": "jffl-fantasy-web/1.0"},
         allow_redirects=True,
     )
+    if resp.status_code == 404:
+        raise AssetNotFoundError(f"asset 未找到 (HTTP 404): {name} @ {tag}")
     resp.raise_for_status()
     cl = resp.headers.get("Content-Length")
     expected_size = int(cl) if cl and cl.isdigit() else None
@@ -91,11 +122,13 @@ def download_asset(session, tag: str, name: str, dest: Path) -> bool:
     if rel.status_code in RATE_LIMIT_CODES:
         say("[PBP] GitHub API 限流 (HTTP %d)，切换 Releases 直链下载 %s" % (rel.status_code, name))
         return download_direct(session, tag, name, dest)
+    if rel.status_code == 404:
+        raise AssetNotFoundError(f"release tag 未找到 (HTTP 404): {name} @ {tag}")
     rel.raise_for_status()
     assets = rel.json().get("assets") or []
     asset = next((a for a in assets if a["name"] == name), None)
     if not asset:
-        raise OSError("asset 未找到: " + name + " @ " + tag)
+        raise AssetNotFoundError("asset 未找到: " + name + " @ " + tag)
 
     if dest.exists() and asset.get("digest", "").startswith("sha256:"):
         want = asset["digest"].split(":", 1)[1]
@@ -114,6 +147,8 @@ def download_asset(session, tag: str, name: str, dest: Path) -> bool:
             % (resp.status_code, name)
         )
         return download_direct(session, tag, name, dest)
+    if resp.status_code == 404:
+        raise AssetNotFoundError(f"asset 未找到 (HTTP 404): {name} @ {tag}")
     resp.raise_for_status()
     tmp = dest.with_name(dest.name + ".tmp")
     expected = int(asset["size"]) if asset.get("size") else None
@@ -122,33 +157,98 @@ def download_asset(session, tag: str, name: str, dest: Path) -> bool:
     return True
 
 
-def ensure_parquet(root: Path, season: int, force: bool):
-    """下载/缓存三类 parquet，返回 (paths, changed, meta)。"""
+def _validate_table_keys(tables: Sequence[str]) -> list[str]:
+    selected = list(tables)
+    unknown = [k for k in selected if k not in ASSET_NAME]
+    if unknown:
+        raise ValueError(f"未知 nflverse 表名: {', '.join(unknown)}")
+    return selected
+
+
+def ensure_parquet(
+    root: Path,
+    season: int,
+    force: bool = False,
+    *,
+    tables: Sequence[str] | None = None,
+    optional_tables: Collection[str] | None = None,
+    offline: bool = False,
+) -> tuple[dict[str, Path], dict[str, bool], dict[str, Any]]:
+    """下载/缓存指定 nflverse parquet 表，返回 (paths, changed, meta)。"""
+    selected = _validate_table_keys(tables or CORE_TABLES)
+    optional_set = set(optional_tables or ())
+    cache = root / CACHE_DIR
+    cache.mkdir(parents=True, exist_ok=True)
+    _ = force
+
+    paths: dict[str, Path] = {}
+    changed: dict[str, bool] = {}
+    meta: dict[str, Any] = {}
+
+    if offline:
+        for key in selected:
+            name = ASSET_NAME[key].format(season=season)
+            dest = cache / name
+            rel_path = dest.relative_to(root).as_posix()
+            if dest.exists():
+                paths[key] = dest
+                changed[key] = False
+                meta[key] = {
+                    "file": rel_path,
+                    "sha256": sha256_file(dest),
+                    "bytes": dest.stat().st_size,
+                    "status": "cached",
+                }
+            elif key in optional_set:
+                changed[key] = False
+                meta[key] = {
+                    "file": rel_path,
+                    "status": "missing_local",
+                    "optional": True,
+                }
+            else:
+                raise FileNotFoundError(f"离线模式缺少必需缓存文件: {dest}")
+        return paths, changed, meta
+
     import requests
 
     token = _github_token()
-    cache = root / CACHE_DIR
-    cache.mkdir(parents=True, exist_ok=True)
     session = requests.Session()
-    paths, changed, meta = {}, {}, {}
-    last_err = None
-    for key in ("pbp", "games", "players"):
+    last_err: Exception | None = None
+    for key in selected:
         name = ASSET_NAME[key].format(season=season)
         dest = cache / name
+        rel_path = dest.relative_to(root).as_posix()
         try:
             was_new = download_asset(session, RELEASE_TAG[key], name, dest)
+            status = "downloaded" if was_new else "cached"
         except Exception as e:
-            if not dest.exists():
+            if dest.exists():
+                last_err = e
+                was_new = False
+                status = "cached_fallback"
+                say("[PBP] %s 下载失败(%s)，回退本地缓存" % (key, type(e).__name__))
+            elif key in optional_set:
+                changed[key] = False
+                status = "missing_upstream" if isinstance(e, AssetNotFoundError) else "unavailable"
+                reason = redact(f"{type(e).__name__}: {e}", token)
+                meta[key] = {
+                    "file": rel_path,
+                    "status": status,
+                    "optional": True,
+                    "reason": reason,
+                }
+                say(f"[ATLAS] 可选表 {key} ({name}) 暂不可用（{status}），已启用优雅降级")
+                continue
+            else:
                 raise
-            last_err = e
-            was_new = False
-            say("[PBP] %s 下载失败(%s)，回退本地缓存" % (key, type(e).__name__))
         changed[key] = was_new
         paths[key] = dest
         meta[key] = {
-            "file": dest.relative_to(root).as_posix(),
+            "file": rel_path,
             "sha256": sha256_file(dest),
             "bytes": dest.stat().st_size,
+            "status": status,
         }
         say(
             "[PBP] %s %s sha=%s%s"
@@ -161,3 +261,22 @@ def ensure_parquet(root: Path, season: int, force: bool):
             token,
         )
     return paths, changed, meta
+
+
+def ensure_atlas_parquet(
+    root: Path,
+    season: int,
+    *,
+    force: bool = False,
+    offline: bool = False,
+    tables: Sequence[str] | None = None,
+) -> tuple[dict[str, Path], dict[str, bool], dict[str, Any]]:
+    """拉取/缓存图鉴所需的全部 nflverse 表，可选扩展表缺失时自动优雅降级。"""
+    return ensure_parquet(
+        root,
+        season,
+        force,
+        tables=tables or ATLAS_TABLES,
+        optional_tables=OPTIONAL_TABLES,
+        offline=offline,
+    )

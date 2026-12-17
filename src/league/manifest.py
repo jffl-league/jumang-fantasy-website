@@ -71,6 +71,9 @@ def build_leagues_manifest(root: Path) -> dict[str, Any]:
                 "syncStatus": _site_rel(
                     site_dir, ctx.sync_status_file, f"data/{ctx.slug}/sync-status.json"
                 ),
+                "scoring": _site_rel(
+                    site_dir, ctx.data_dir / "scoring.json", f"data/{ctx.slug}/scoring.json"
+                ),
                 "brand": brand,
                 "rules": rules,
                 "capabilities": {
@@ -80,6 +83,7 @@ def build_leagues_manifest(root: Path) -> dict[str, Any]:
                     ),
                     "report": (ctx.data_dir / "friend-report.json").is_file(),
                     "longReport": ctx.long_report_file.is_file(),
+                    "scoring": (ctx.data_dir / "scoring.json").is_file(),
                 },
             }
         )
