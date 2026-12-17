@@ -75,6 +75,7 @@
     accepted = null,
     activeDir = 'data';
   const dirCache = {};
+  const adaptedCurveCache = new WeakMap();
   let resolveLeague;
   let leagueReady = new Promise((resolve) => {
     resolveLeague = resolve;
@@ -165,7 +166,7 @@
         timer = setTimeout(() => ctl.abort(), 90000);
       try {
         const mr = await fetch(`${dataDir}/pbp-manifest.json`, {
-          cache: 'no-store',
+          cache: 'no-cache',
           signal: ctl.signal,
         });
         if (!mr.ok) return;
@@ -179,7 +180,7 @@
           return;
         }
         const r = await fetch(`${dataDir}/${manifest.snapshotFile}`, {
-          cache: 'no-store',
+          cache: 'no-cache',
           signal: ctl.signal,
         });
         if (!r.ok) return;
@@ -237,10 +238,16 @@
     }
     if (!valid(entry.pbpCurve)) return view;
     // isKeyPlay=false is a view adapter for Fusion.safeCurve, not an invented event.
-    view.pbpCurve = {
-      ...entry.pbpCurve,
-      points: entry.pbpCurve.points.map((p) => ({ ...p, isKeyPlay: false })),
-    };
+    let adapted = adaptedCurveCache.get(entry);
+    if (!adapted) {
+      adapted = {
+        ...entry.pbpCurve,
+        _verifiedStatic: true,
+        points: entry.pbpCurve.points.map((p) => ({ ...p, isKeyPlay: false })),
+      };
+      adaptedCurveCache.set(entry, adapted);
+    }
+    view.pbpCurve = adapted;
     view._staticPbp = true;
     view._pbpHome = data.teams.find((t) => t.id === entry.homeTeamId);
     view._pbpAway = data.teams.find((t) => t.id === entry.awayTeamId);
@@ -487,37 +494,60 @@
    <p class="pbpx-meta">数据来自 NFLVerse（${esc(c.source)}），提供本场逐档 PBP 胜率曲线。</p>
   </section>`;
   }
+  function nearestPointIndex(points, t) {
+    if (!Array.isArray(points) || points.length <= 1) return 0;
+    if (t <= points[0].t) return 0;
+    const last = points.length - 1;
+    if (t >= points[last].t) return last;
+    let lo = 0,
+      hi = last;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid].t < t) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === 0) return 0;
+    return Math.abs(points[lo].t - t) <= Math.abs(points[lo - 1].t - t) ? lo : lo - 1;
+  }
   function bind(section, curve) {
     const points = curve.points,
-      svg = section.querySelector('[data-pbp-svg]');
+      svg = section.querySelector('[data-pbp-svg]'),
+      scrollWrap = section.querySelector('.pbpx-scroll'),
+      cursor = section.querySelector('[data-pbp-cursor]'),
+      ring = section.querySelector('[data-pbp-ring]');
     const dataMax = Number(section.dataset.pbpMax),
       PL = Number(section.dataset.pbpPl),
       PR = Number(section.dataset.pbpPr);
     const xOf = (t) => PL + Math.max(0, Math.min(1, t / dataMax)) * (PR - PL);
     let selected = points.length - 1;
+    let cachedRect = null;
+    let moveRaf = null;
+    let pendingClientX = 0;
     function select(i) {
       selected = Math.max(0, Math.min(points.length - 1, i));
       const p = points[selected],
         x = xOf(p.t);
-      const cursor = section.querySelector('[data-pbp-cursor]');
       if (cursor) {
         cursor.setAttribute('x1', x);
         cursor.setAttribute('x2', x);
       }
-      const ring = section.querySelector('[data-pbp-ring]');
       if (ring) {
         ring.setAttribute('cx', x);
         ring.setAttribute('cy', 30 + 180 * (1 - p.awayProb));
       }
     }
-    function point(event) {
-      const r = svg.getBoundingClientRect(),
-        vx = ((event.clientX - r.left) / r.width) * 1160;
+    function readRect() {
+      if (!cachedRect || cachedRect.width <= 0) {
+        cachedRect = svg.getBoundingClientRect();
+      }
+      return cachedRect;
+    }
+    function pointAtClientX(clientX) {
+      const r = readRect();
+      if (!r || r.width <= 0) return;
+      const vx = ((clientX - r.left) / r.width) * 1160;
       const t = Math.max(0, Math.min(1, (vx - PL) / (PR - PL))) * dataMax;
-      let nearest = 0;
-      for (let i = 1; i < points.length; i++)
-        if (Math.abs(points[i].t - t) <= Math.abs(points[nearest].t - t)) nearest = i;
-      select(nearest);
+      select(nearestPointIndex(points, t));
     }
     // 事件列表 ↔ 曲线圆点联动：点条目/编号或曲线圆点，对应曲线圆点显示黄色高亮。
     // 编号与圆点按同一 picked 顺序生成，直接按序号一一对应。
@@ -545,12 +575,10 @@
       }
       const cx = Number(c.getAttribute('cx')),
         cy = Number(c.getAttribute('cy'));
-      const cursor = section.querySelector('[data-pbp-cursor]');
       if (cursor) {
         cursor.setAttribute('x1', cx);
         cursor.setAttribute('x2', cx);
       }
-      const ring = section.querySelector('[data-pbp-ring]');
       if (ring) {
         ring.setAttribute('cx', cx);
         ring.setAttribute('cy', cy);
@@ -571,10 +599,31 @@
         focusEvent(i + 1);
       })
     );
-    svg.addEventListener('pointermove', (e) => {
-      if (e.pointerType !== 'touch') point(e);
+    svg.addEventListener('pointerenter', () => {
+      cachedRect = svg.getBoundingClientRect();
     });
-    svg.addEventListener('click', point);
+    if (scrollWrap) {
+      scrollWrap.addEventListener(
+        'scroll',
+        () => {
+          cachedRect = null;
+        },
+        { passive: true }
+      );
+    }
+    svg.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      pendingClientX = e.clientX;
+      if (moveRaf !== null) return;
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = null;
+        pointAtClientX(pendingClientX);
+      });
+    });
+    svg.addEventListener('click', (e) => {
+      cachedRect = svg.getBoundingClientRect();
+      pointAtClientX(e.clientX);
+    });
     select(selected);
   }
 
@@ -599,6 +648,7 @@
     render,
     decorate,
     bind,
+    nearestPointIndex,
     resolveBands,
     loadSnapshot,
     reset,

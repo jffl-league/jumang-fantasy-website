@@ -12,28 +12,30 @@
   const pct = (x) => (num(x) ? (100 * x).toFixed(1) + '%' : '—');
   function safeCurve(c) {
     if (!c) return null;
+    const verifiedStatic = c._verifiedStatic === true;
     if (
       !date(c.computedAt) ||
       typeof c.source !== 'string' ||
       !Array.isArray(c.points) ||
       c.points.length < 2 ||
-      !c.points.every(
-        (p, i) =>
-          p &&
-          num(p.t) &&
-          num(p.homeScore) &&
-          num(p.awayScore) &&
-          num(p.homeProb) &&
-          num(p.awayProb) &&
-          p.homeProb >= 0 &&
-          p.homeProb <= 1 &&
-          p.awayProb >= 0 &&
-          p.awayProb <= 1 &&
-          Math.abs(p.homeProb + p.awayProb - 1) < 0.001 &&
-          typeof p.isKeyPlay === 'boolean' &&
-          (!i || p.t >= c.points[i - 1].t)
-      ) ||
-      c.points.at(-1).t <= c.points[0].t
+      (!verifiedStatic &&
+        (!c.points.every(
+          (p, i) =>
+            p &&
+            num(p.t) &&
+            num(p.homeScore) &&
+            num(p.awayScore) &&
+            num(p.homeProb) &&
+            num(p.awayProb) &&
+            p.homeProb >= 0 &&
+            p.homeProb <= 1 &&
+            p.awayProb >= 0 &&
+            p.awayProb <= 1 &&
+            Math.abs(p.homeProb + p.awayProb - 1) < 0.001 &&
+            typeof p.isKeyPlay === 'boolean' &&
+            (!i || p.t >= c.points[i - 1].t)
+        ) ||
+          c.points.at(-1).t <= c.points[0].t))
     ) {
       console.warn('PBP_FIELD_INVALID: pbpCurve');
       return null;
@@ -406,7 +408,7 @@
         try {
           const infoUrl = new URL(infoPath, document.baseURI);
           infoUrl.search = dlParams.toString();
-          const r = await fetch(infoUrl.href, { cache: 'no-store' });
+          const r = await fetch(infoUrl.href, { cache: 'no-cache' });
           if (!r.ok) return;
           const info = await r.json();
           if (!info || typeof info.version !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(info.version))
@@ -433,7 +435,7 @@
     const ctl = new AbortController(),
       timer = setTimeout(() => ctl.abort(), 1800);
     try {
-      const r = await fetch(seedUrl, { cache: 'no-store', signal: ctl.signal });
+      const r = await fetch(seedUrl, { cache: 'no-cache', signal: ctl.signal });
       if (!r.ok) return data;
       const p = await r.json();
       if (

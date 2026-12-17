@@ -72,7 +72,28 @@ async function main() {
     const page = await browser.newPage();
     await page.setViewport({ width: CAPTURE_W, height: 900, deviceScaleFactor: SCALE });
     await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await new Promise((r) => setTimeout(r, 3000)); // 等页面脚本渲染组件
+    await page
+      .waitForFunction(
+        () =>
+          document.querySelectorAll('#matches .match-card').length > 0 ||
+          Boolean(document.querySelector('#matches .empty-state')),
+        { timeout: 15000 }
+      )
+      .catch(() => {});
+    await page.evaluate(async () => {
+      const pbp = /** @type {any} */ (globalThis).JFFLPbpChart;
+      const reg = /** @type {any} */ (globalThis).JFFLLeagueRegistry;
+      const active = reg && typeof reg.getActive === 'function' ? reg.getActive() : null;
+      if (pbp && typeof pbp.loadSnapshot === 'function') {
+        await Promise.race([
+          pbp.loadSnapshot({ dataDir: active?.dataDir }),
+          new Promise((r) => setTimeout(r, 15000)),
+        ]);
+      } else if (pbp && typeof pbp.ready === 'function') {
+        await Promise.race([pbp.ready(), new Promise((r) => setTimeout(r, 15000))]);
+      }
+      await new Promise((r) => setTimeout(r, 400)); // 让可选战报与异步 DOM 渲染稳定
+    });
 
     // 1. 构建长图容器：克隆页面真实组件，zoom 等比缩放到内容宽（CAPTURE_W - 2*MARGIN）
     const info = await page.evaluate(

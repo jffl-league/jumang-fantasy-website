@@ -228,32 +228,35 @@ function renderRanks() {
   const q = $('#team-search').value.trim().toLowerCase(),
     match = (t) =>
       (t.name + ' ' + t.abbrev + ' ' + manager(t) + ' ' + nickname(t)).toLowerCase().includes(q);
-  const rows = teams.filter(match);
   $('#standings-head').innerHTML = standingsHead();
   renderModelNote();
   $('#standings-rule').innerHTML = rules.hasSeparatePlayoffPeriods
     ? `🏁 <b>季后赛资格线</b>：前 ${league.playoffs?.teamCount ?? '—'} 名晋级<span class="context-muted">（常规赛 ${league.playoffs?.regularSeasonWeeks ?? '—'} 周，第 ${(league.playoffs?.regularSeasonWeeks ?? 0) + 1} 周开启季后赛）</span>`
     : `🏁 <b>优胜资格线</b>：前 ${league.playoffs?.teamCount ?? '—'} 名<span class="context-muted">（常规赛 ${league.playoffs?.regularSeasonWeeks ?? '—'} 周，常规赛结束即决出名次）</span>`;
-  $('#rankings').innerHTML = rows.map(standingsRow).join('');
-  $('#empty').hidden = !!rows.length;
-  const divisions = (league?.divisions || []).map((v) => ({
-    ...v,
-    teams: teams
-      .filter((t) => t.divisionId === v.id)
-      .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999)),
-  }));
-  const unassigned = teams.filter((t) => !divisions.some((v) => v.id === t.divisionId));
-  if (unassigned.length) divisions.push({ id: 'unknown', name: '分区待确认', teams: unassigned });
-  let visible = 0;
-  $('#division-rankings').innerHTML = divisions
-    .map((v) => {
-      const members = v.teams.filter(match);
-      if (!members.length) return '';
-      visible += members.length;
-      return `<article class="division-card" aria-labelledby="division-title-${v.id}"><div class="division-heading"><h3 id="division-title-${v.id}">${esc(v.name)}</h3><span>${q ? members.length + ' / ' : ''}${v.teams.length} 支球队</span></div><div class="division-table-scroll" tabindex="0" role="region" aria-label="${esc(v.name)}分区排名，可左右滚动"><table class="standings-table"><thead>${standingsHead()}</thead><tbody>${members.map(standingsRow).join('')}</tbody></table></div></article>`;
-    })
-    .join('');
-  $('#division-empty').hidden = visible > 0;
+  if (_standingsView === 'divisions') {
+    const divisions = (league?.divisions || []).map((v) => ({
+      ...v,
+      teams: teams
+        .filter((t) => t.divisionId === v.id)
+        .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999)),
+    }));
+    const unassigned = teams.filter((t) => !divisions.some((v) => v.id === t.divisionId));
+    if (unassigned.length) divisions.push({ id: 'unknown', name: '分区待确认', teams: unassigned });
+    let visible = 0;
+    $('#division-rankings').innerHTML = divisions
+      .map((v) => {
+        const members = v.teams.filter(match);
+        if (!members.length) return '';
+        visible += members.length;
+        return `<article class="division-card" aria-labelledby="division-title-${v.id}"><div class="division-heading"><h3 id="division-title-${v.id}">${esc(v.name)}</h3><span>${q ? members.length + ' / ' : ''}${v.teams.length} 支球队</span></div><div class="division-table-scroll" tabindex="0" role="region" aria-label="${esc(v.name)}分区排名，可左右滚动"><table class="standings-table"><thead>${standingsHead()}</thead><tbody>${members.map(standingsRow).join('')}</tbody></table></div></article>`;
+      })
+      .join('');
+    $('#division-empty').hidden = visible > 0;
+  } else {
+    const rows = teams.filter(match);
+    $('#rankings').innerHTML = rows.map(standingsRow).join('');
+    $('#empty').hidden = !!rows.length;
+  }
   $('#ranking-note').textContent = '数据源头来自 ESPN。';
   document
     .querySelectorAll('#standings [data-team]')
@@ -427,6 +430,7 @@ function roster(t) {
     .join('')}</div>`;
 }
 function fitWideDetailBlocks() {
+  if (!$('#detail')?.open) return;
   const scroll = $('#detail-content .sd-scroll'),
     grid = scroll && scroll.querySelector('.sd-grid');
   if (!scroll || !grid) return;
@@ -559,22 +563,68 @@ function openTeam(id) {
 let leagueDataSource = 'static',
   byeTeams = new Set();
 const leagueCache = {};
+const byeWeeksCache = {};
 
-async function loadByeWeeks(entry) {
-  byeTeams = new Set();
+function edgeApiEnabled() {
+  try {
+    return (
+      Boolean(window.JFFL_ENABLE_EDGE_API) ||
+      new URLSearchParams(location.search).get('edgeApi') === '1'
+    );
+  } catch {
+    return Boolean(window.JFFL_ENABLE_EDGE_API);
+  }
+}
+
+function seedEnabled() {
+  try {
+    return edgeApiEnabled() || new URLSearchParams(location.search).get('pbpSeed') === '1';
+  } catch {
+    return edgeApiEnabled();
+  }
+}
+
+function debounce(fn, waitMs) {
+  let timer = null;
+  return (...args) => {
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      fn(...args);
+    }, waitMs);
+  };
+}
+
+function applyByeWeeks(data, week) {
+  const list = data?.weeks?.[String(week)];
+  byeTeams = new Set(Array.isArray(list) ? list : []);
+}
+
+async function fetchByeWeeksData(entry) {
+  const slug = entry?.slug || 'elite';
+  if (Object.prototype.hasOwnProperty.call(byeWeeksCache, slug)) {
+    return byeWeeksCache[slug];
+  }
   const urls = JFFLLeagueRegistry?.byeWeeksUrls
     ? JFFLLeagueRegistry.byeWeeksUrls(entry)
     : ['data/bye-weeks.json'];
   for (const url of urls) {
     try {
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetch(url, { cache: 'no-cache' });
       if (!response.ok) continue;
       const data = await response.json();
-      const list = data?.weeks?.[String(league?.week)];
-      byeTeams = new Set(Array.isArray(list) ? list : []);
-      return;
+      byeWeeksCache[slug] = data;
+      return data;
     } catch {}
   }
+  byeWeeksCache[slug] = null;
+  return null;
+}
+
+async function loadByeWeeks(entry) {
+  byeTeams = new Set();
+  const data = await fetchByeWeeksData(entry);
+  applyByeWeeks(data, league?.week);
 }
 async function loadSyncStatus(entry) {
   const host = $('#sync-health');
@@ -583,7 +633,7 @@ async function loadSyncStatus(entry) {
     ? JFFLLeagueRegistry.syncStatusUrl(entry)
     : 'data/sync-status.json';
   try {
-    const response = await fetch(statusUrl, { cache: 'no-store' });
+    const response = await fetch(statusUrl, { cache: 'no-cache' });
     if (!response.ok) {
       host.hidden = true;
       host.innerHTML = '';
@@ -603,21 +653,7 @@ async function loadSyncStatus(entry) {
     host.innerHTML = '';
   }
 }
-async function loadLeague(entry) {
-  const active = entry || JFFLLeagueRegistry?.getActive?.();
-  const slug = active?.slug || 'elite';
-  if (leagueCache[slug]) {
-    void JFFLPbpChart.loadSnapshot({ dataDir: active?.dataDir }).then(() => {
-      if (!league || JFFLLeagueRegistry?.getActive?.()?.slug !== slug) return;
-      JFFLFusion.report(JFFLPbpChart.displayData(league), { stamp, openMatch });
-      const current = $('#detail-content').dataset.openMatchId;
-      if ($('#detail').open && current && matches.some((m) => m.id === Number(current)))
-        openMatch(Number(current));
-    });
-    return leagueCache[slug];
-  }
-  // Optional PBP fetch starts alongside the existing league fallback chain.
-  // It never delays the ESPN snapshot or other page rendering.
+function runBackgroundPbpLoad(active, slug) {
   void JFFLPbpChart.loadSnapshot({ dataDir: active?.dataDir }).then(() => {
     if (!league || (JFFLLeagueRegistry?.getActive?.()?.slug || 'elite') !== slug) return;
     JFFLFusion.report(JFFLPbpChart.displayData(league), { stamp, openMatch });
@@ -625,11 +661,36 @@ async function loadLeague(entry) {
     if ($('#detail').open && current && matches.some((m) => m.id === Number(current)))
       openMatch(Number(current));
   });
+}
+function scheduleBackgroundPbpLoad(active, slug) {
+  let immediate = false;
+  try {
+    immediate = new URLSearchParams(location.search).get('longreport') === '1';
+  } catch {}
+  if (immediate) {
+    runBackgroundPbpLoad(active, slug);
+    return;
+  }
+  const start = () => runBackgroundPbpLoad(active, slug);
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(start, { timeout: 1200 });
+  } else {
+    setTimeout(start, 0);
+  }
+}
+async function loadLeague(entry) {
+  const active = entry || JFFLLeagueRegistry?.getActive?.();
+  const slug = active?.slug || 'elite';
+  if (leagueCache[slug]) {
+    scheduleBackgroundPbpLoad(active, slug);
+    return leagueCache[slug];
+  }
+  scheduleBackgroundPbpLoad(active, slug);
   const staticUrl = JFFLLeagueRegistry?.dataUrl
     ? JFFLLeagueRegistry.dataUrl(active, 'league.json')
     : 'data/league.json';
   const candidates =
-    !active || active.dataDir === 'data'
+    edgeApiEnabled() && (!active || active.dataDir === 'data')
       ? [
           ['/api/league', 'kv'],
           [staticUrl, 'static'],
@@ -639,7 +700,7 @@ async function loadLeague(entry) {
     const controller = new AbortController(),
       timer = setTimeout(() => controller.abort(), 6000);
     try {
-      const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+      const response = await fetch(url, { cache: 'no-cache', signal: controller.signal });
       if (!response.ok) continue;
       const data = await response.json();
       if (
@@ -653,7 +714,7 @@ async function loadLeague(entry) {
       leagueDataSource = ['static', 'kv', 'kv+pbp'].includes(response.headers.get('X-Data-Source'))
         ? response.headers.get('X-Data-Source')
         : source;
-      const seeded = await JFFLFusion.loadSeed(data);
+      const seeded = seedEnabled() ? await JFFLFusion.loadSeed(data) : data;
       leagueCache[slug] = seeded;
       return seeded;
     } catch {
@@ -725,7 +786,7 @@ function renderLeagueSwitch(manifest, activeSlug) {
     });
   });
 }
-async function renderLeagueData(entry, data) {
+async function renderLeagueData(entry, data, byeData) {
   league = data;
   teams = (league.teams || [])
     .slice()
@@ -733,7 +794,11 @@ async function renderLeagueData(entry, data) {
   league.teams = teams;
   matches = league.matchups;
   filter = 'all';
-  await loadByeWeeks(entry);
+  if (byeData !== undefined) {
+    applyByeWeeks(byeData, league?.week);
+  } else {
+    await loadByeWeeks(entry);
+  }
   applyLeagueBrand(entry, league);
   $('#week-title').innerHTML =
     `WEEK ${league.week} <span>${matches.every((m) => m.playoffTierType === 'NONE') ? '常规赛' : '季后赛'}</span>`;
@@ -776,8 +841,11 @@ async function switchLeague(slug) {
   JFFLLeagueRegistry.updateUrl(nextEntry.slug);
   renderLeagueSwitch(JFFLLeagueRegistry.getManifest(), nextEntry.slug);
   try {
-    const data = await loadLeague(nextEntry);
-    await renderLeagueData(nextEntry, data);
+    const [data, byeData] = await Promise.all([
+      loadLeague(nextEntry),
+      fetchByeWeeksData(nextEntry),
+    ]);
+    await renderLeagueData(nextEntry, data, byeData);
   } catch {
     $('#data-banner').textContent = `${nextEntry.name || nextEntry.slug} 数据暂时无法加载。`;
     $('#matches').innerHTML = '<p class="empty-state">数据加载失败。</p>';
@@ -791,14 +859,17 @@ async function init() {
     if (state.manifest && state.active) {
       renderLeagueSwitch(state.manifest, state.active.slug);
     }
-    const data = await loadLeague(state.active);
-    await renderLeagueData(state.active, data);
+    const [data, byeData] = await Promise.all([
+      loadLeague(state.active),
+      fetchByeWeeksData(state.active),
+    ]);
+    await renderLeagueData(state.active, data, byeData);
   } catch {
     $('#data-banner').textContent = '联盟数据暂时无法加载，请刷新页面重试。';
     $('#matches').innerHTML = '<p class="empty-state">数据加载失败。</p>';
   }
 }
-$('#team-search').addEventListener('input', renderRanks);
+$('#team-search').addEventListener('input', debounce(renderRanks, 120));
 const dialog = $('#detail');
 $('#close-dialog').onclick = () => dialog.close();
 dialog.addEventListener('click', (e) => {
@@ -816,4 +887,15 @@ document
         document.querySelectorAll('nav a').forEach((n) => n.classList.toggle('active', n === a)))
   );
 init();
-window.addEventListener('resize', fitWideDetailBlocks, { passive: true });
+let _resizeRaf = null;
+window.addEventListener(
+  'resize',
+  () => {
+    if (_resizeRaf !== null) return;
+    _resizeRaf = requestAnimationFrame(() => {
+      _resizeRaf = null;
+      fitWideDetailBlocks();
+    });
+  },
+  { passive: true }
+);

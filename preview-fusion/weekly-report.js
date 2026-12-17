@@ -111,15 +111,16 @@
     const reportUrl = reg?.dataUrl
       ? reg.dataUrl(active, 'friend-report.json')
       : 'data/friend-report.json';
+    const edgeApi = Boolean(root.JFFL_ENABLE_EDGE_API);
     const urls =
-      !active || active.dataDir === 'data'
+      edgeApi && (!active || active.dataDir === 'data')
         ? [`/api/report?season=${season}&week=${week}`, reportUrl]
         : [reportUrl];
     for (const url of urls) {
       const ctl = new AbortController(),
         timer = setTimeout(() => ctl.abort(), 4000);
       try {
-        const r = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+        const r = await fetch(url, { cache: 'no-cache', signal: ctl.signal });
         if (!r.ok) continue;
         const p = await r.json();
         if (valid(p, season, week)) return p;

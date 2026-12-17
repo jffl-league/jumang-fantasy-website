@@ -221,3 +221,36 @@ npm run check:all
 ---
 
 ## 6. 待办事项
+
+### 阶段 A：架构重构与性能优化（图鉴前置地基）
+
+- [x] **Task 1：前端首屏与交互性能优化**
+  - 移除纯静态默认下无效 `/api/league`、`/api/report` 串行探测（保留 `JFFL_ENABLE_EDGE_API` / `?edgeApi=1` 开关兼容）与 `pbp-seed.json` 默认阻塞；
+  - `fetch` 由 `no-store` 改为 `no-cache` 恢复 HTTP 条件缓存，`league.json` 与 `bye-weeks.json` 并行拉取并按盟缓存；
+  - PBP 快照加载改为空闲后台调度（`longreport.cjs` 显式等待就绪），并缓存静态曲线适配结果与 `_verifiedStatic` 快速校验路径；
+  - PBP 曲线交互改用 `requestAnimationFrame` 节流、`getBoundingClientRect` 缓存及二分查找 `nearestPointIndex`；
+  - 积分榜搜索增加 120ms 防抖且仅渲染当前激活 Tab，`resize` 增加 `rAF` 节流，底部脚本统一添加 `defer`。
+- [ ] **Task 2：抽离多盟 JFFL 真实计分引擎 + 巨型 Python 模块拆分**
+  - 拆分 1,965 行巨型文件 `src/pbp/pbp_export.py` → 独立出 `src/scoring/`（解析 ESPN `scoringItems` 并按联盟导出 `preview-fusion/data/<slug>/scoring.json`）与 PBP 抽取/校准子模块；
+  - 顺带评估拆分 `src/models/odds.py`（573 行，种子边界/锁定 vs 模拟引擎）与 `src/league/builder.py`（514 行）。
+- [ ] **Task 3：引入轻量前端构建（Vite / esbuild 多页打包压缩）+ 多页站点壳层与门禁升级**
+  - 抽出 `preview-fusion/shared/` 公共导航、多盟切换、双皮肤与工具函数，拆分 `preview-fusion/app.js`（819 行）与 `preview-fusion/pbp-chart.js`（611 行）；
+  - 接入 `deploy-site.yml` 构建步（保持 `sync-data.yml` / `sync-and-deploy.yml` 对接腾讯云 SCF 定时触发的接口完全不变）；
+  - 扩展 `src/deploy/pack.py` 白名单、`preview-fusion/sw.js` 离线策略及 ESLint / Prettier / `jsconfig` 子目录检查。
+- [ ] **Task 4：扩展 nflverse 6 表数据源层 + 2026 常规赛数据完整性体检**
+  - 升级 `src/pbp/nflverse.py` 统一拉取缓存 `pbp`、`games`、`players`、`player_stats`、`pbp_participation`、`ftn_charting`；
+  - 新增 `python -m src.cli atlas inspect --season 2026` 覆盖率体检与缺表/缺字段优雅降级机制。
+
+### 阶段 B：JFFL 球员数据图鉴全量上线（2026 常规赛 + 多盟动态 JFFL 计分）
+
+- [ ] **Task 5：图鉴公共数据管道与分位评级引擎（`src/atlas/`）**
+  - 全联盟合格池筛选、周度原始原子计数导出（按位置分片，不灌入冗余逐档全量包）、同位置 7 档 `E–S+` / `BEST` 分位基准计算。
+- [ ] **Task 6：图鉴前端总览页与共享组件（`preview-fusion/atlas/`）**
+  - 主站导航接入、全库姓名搜索/位置/球队筛选、多盟 JFFL 计分动态切换与前端实时重算实际得分及上下限（P25 / P90）、通用双八维雷达图与 K 六卡组件。
+- [ ] **Task 7：进攻端 4 位置全量面板（QB / RB / WR / TE）**
+  - 补齐 RB / WR 从 nflverse 原始数据从零重建链路，完成红区漏斗、方向热图、路线与 YAC、盯人/区域覆盖矩阵。
+- [ ] **Task 8：防守端 IDP 3 位置 + 踢球手 K 全量面板（DL / LB / DB / K）**
+  - 兼容精英/新人盟（`DL / LB / DB`）与工资帽盟（`DT / DE / LB / CB / S`）细分位置筛选，完成冲传/传球区/球权事件与 K 门框分布。
+- [ ] **Task 9：全量 2026 数据对账校验、CC BY-SA 4.0 合规署名与上线验收**
+  - 周度统计核对、边界值测试、移动端交互验收与 EdgeOne 预览部署验证。
+- [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。

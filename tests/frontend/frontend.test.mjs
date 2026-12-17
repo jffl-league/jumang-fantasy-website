@@ -971,7 +971,7 @@ test('site icons, manifest, sw.js, and index.html PWA entry are wired and intact
     html,
     /<link rel="apple-touch-icon"[^>]+href="assets\/icons\/apple-touch-icon\.png"/
   );
-  assert.match(html, /<script src="pwa\.js\?v=[^"]+"><\/script>/);
+  assert.match(html, /<script\b[^>]*\bsrc="pwa\.js\?v=[^"]+"[^>]*><\/script>/);
   assert.match(html, /id="pwa-ios-dialog"/);
   const headHtml = html.split('</head>')[0];
   assert.match(headHtml, /beforeinstallprompt/);
@@ -1270,4 +1270,84 @@ test('build-long.cjs and fusion.js resolve defaultLeague dynamically without har
   assert.doesNotMatch(buildLongSrc, /LEAGUE_SLUG === 'elite'/);
   assert.match(fusionSrc, /defaultLeague/);
   assert.doesNotMatch(fusionSrc, /active\.slug !== 'elite'/);
+});
+
+test('pbp-chart nearestPointIndex performs exact and midpoint binary search over monotonic points', () => {
+  assert.equal(PbpChart.nearestPointIndex([], 0.5), 0);
+  assert.equal(PbpChart.nearestPointIndex([{ t: 0.2 }], 0.9), 0);
+
+  const pts = [{ t: 0 }, { t: 0.2 }, { t: 0.5 }, { t: 1.0 }];
+  assert.equal(PbpChart.nearestPointIndex(pts, -1), 0);
+  assert.equal(PbpChart.nearestPointIndex(pts, 0), 0);
+  assert.equal(PbpChart.nearestPointIndex(pts, 0.2), 1);
+  assert.equal(PbpChart.nearestPointIndex(pts, 0.1), 1); // exact midpoint picks later index (<= semantics)
+  assert.equal(PbpChart.nearestPointIndex(pts, 0.09), 0);
+  assert.equal(PbpChart.nearestPointIndex(pts, 0.74), 2);
+  assert.equal(PbpChart.nearestPointIndex(pts, 0.76), 3);
+  assert.equal(PbpChart.nearestPointIndex(pts, 2.5), 3);
+
+  const dense = Array.from({ length: 800 }, (_, i) => ({ t: i / 799 }));
+  assert.equal(PbpChart.nearestPointIndex(dense, 400 / 799), 400);
+  assert.equal(PbpChart.nearestPointIndex(dense, 0.5001), 400);
+});
+
+test('fusion safeCurve supports _verifiedStatic fast path while still validating windows', () => {
+  const verified = Fusion.safeCurve({
+    _verifiedStatic: true,
+    computedAt: '2026-12-11T07:00:00Z',
+    source: 'nflverse-ffl-fit-v1',
+    points: [
+      { t: 0, homeScore: 0, awayScore: 0, homeProb: 0.5, awayProb: 0.5 },
+      { t: 1, homeScore: 10, awayScore: 7, homeProb: 0.6, awayProb: 0.4 },
+    ],
+    windows: [{ label: 'bad', x0: 0.8, x1: 0.2 }],
+  });
+  assert.ok(verified);
+  assert.equal('windows' in verified, false);
+});
+
+test('frontend performance optimizations: static-first fetch, cache policy, deferred PBP, rAF, and script defer', () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(SITE_DIR, 'app.js'), 'utf8');
+  const pbpSrc = fs.readFileSync(path.join(SITE_DIR, 'pbp-chart.js'), 'utf8');
+  const weeklySrc = fs.readFileSync(path.join(SITE_DIR, 'weekly-report.js'), 'utf8');
+  const fusionSrc = fs.readFileSync(path.join(SITE_DIR, 'fusion.js'), 'utf8');
+  const registrySrc = fs.readFileSync(path.join(SITE_DIR, 'league-registry.js'), 'utf8');
+  const longReportSrc = fs.readFileSync(path.join(SITE_DIR, 'longreport.cjs'), 'utf8');
+
+  for (const [name, src] of [
+    ['app.js', appSrc],
+    ['pbp-chart.js', pbpSrc],
+    ['weekly-report.js', weeklySrc],
+    ['fusion.js', fusionSrc],
+    ['league-registry.js', registrySrc],
+  ]) {
+    assert.doesNotMatch(
+      src,
+      /cache:\s*['"]no-store['"]/,
+      `${name} must not bypass HTTP cache with no-store`
+    );
+    assert.match(src, /cache:\s*['"]no-cache['"]/, `${name} should use no-cache revalidation`);
+  }
+
+  assert.match(appSrc, /edgeApiEnabled\(\)\s*&&/);
+  assert.match(appSrc, /Promise\.all\(\[\s*loadLeague\(/);
+  assert.match(appSrc, /scheduleBackgroundPbpLoad/);
+  assert.match(appSrc, /debounce\(renderRanks,\s*120\)/);
+  assert.match(appSrc, /if\s*\(_standingsView === 'divisions'\)/);
+  assert.match(appSrc, /if\s*\(!\$\('#detail'\)\?\.open\)\s*return;/);
+  assert.match(appSrc, /requestAnimationFrame/);
+
+  assert.match(weeklySrc, /const edgeApi = Boolean\(root\.JFFL_ENABLE_EDGE_API\)/);
+  assert.match(pbpSrc, /nearestPointIndex\(points,\s*t\)/);
+  assert.match(pbpSrc, /requestAnimationFrame/);
+  assert.match(pbpSrc, /adaptedCurveCache/);
+  assert.match(longReportSrc, /loadSnapshot/);
+
+  const bodyHtml = html.split('</head>')[1] || '';
+  const bottomScripts = [...bodyHtml.matchAll(/<script\b([^>]*)src="[^"]+"([^>]*)><\/script>/g)];
+  assert.ok(bottomScripts.length >= 12, 'expected bottom script tags in index.html');
+  for (const match of bottomScripts) {
+    assert.match(match[0], /\bdefer\b/, `bottom script must include defer: ${match[0]}`);
+  }
 });
