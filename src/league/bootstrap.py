@@ -26,6 +26,7 @@ from src.league.manifest import write_leagues_manifest
 from src.league.report_full import rebuild_report_file
 from src.league.roster import build_roster, round2
 from src.models.odds import recompute as recompute_odds
+from src.scoring.rules import write_league_scoring
 
 
 def _build_divisions(payload: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
@@ -265,6 +266,13 @@ def init_league_from_payload(
             validate_json=True,
         )
 
+    scoring_summary = write_league_scoring(
+        ctx.data_dir,
+        payload,
+        slug=ctx.slug,
+        season=league.get("season"),
+        dry_run=False,
+    )
     manifest_res = write_leagues_manifest(root, dry_run=False)
 
     return {
@@ -279,6 +287,7 @@ def init_league_from_payload(
         "reportRebuild": report_rebuild,
         "reportSync": report_sync,
         "avatars": avatar_summary,
+        "scoring": scoring_summary,
         "manifest": manifest_res,
     }
 

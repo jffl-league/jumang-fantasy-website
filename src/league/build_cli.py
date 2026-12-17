@@ -24,6 +24,7 @@ from src.league.manifest import write_leagues_manifest
 from src.league.reconcile import assess_matchups, load_byes, release_summary
 from src.league.report_full import rebuild_report_file
 from src.models.odds import recompute as recompute_odds
+from src.scoring.rules import write_league_scoring
 
 
 def make_backup(league_file: Path, root: Path, backup_subdir: str = "_backup_sync") -> Path:
@@ -217,6 +218,15 @@ def main(argv=None) -> int:
             )
 
     if not substantive_changed(baseline, new):
+        if not args.dry_run and not (ctx.data_dir / "scoring.json").is_file():
+            write_league_scoring(
+                ctx.data_dir,
+                payload,
+                slug=ctx.slug,
+                season=new.get("season"),
+                dry_run=False,
+            )
+            write_leagues_manifest(root, dry_run=False)
         if not args.json_only:
             say("[BUILD] NO_CHANGE：ESPN 数据与当前基线实质一致，不写盘。")
         emit_sync(
@@ -268,6 +278,13 @@ def main(argv=None) -> int:
     try:
         backup_dir = make_backup(league_file, root, backup_rel)
         atomic_write(league_file, text, validate_json=True)
+        scoring_summary = write_league_scoring(
+            ctx.data_dir,
+            payload,
+            slug=ctx.slug,
+            season=new.get("season"),
+            dry_run=False,
+        )
         write_leagues_manifest(root, dry_run=False)
     except Exception as e:
         say("[BUILD] 写入失败，原文件保持不变：%s" % e)
@@ -287,6 +304,7 @@ def main(argv=None) -> int:
             "release": summary,
             "odds": odds_summary,
             "report": report_summary,
+            "scoring": scoring_summary,
             "backupDir": backup_dir.relative_to(root).as_posix(),
             **({"avatars": avatar_summary} if avatar_summary.get("downloaded") else {}),
         }

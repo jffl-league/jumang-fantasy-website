@@ -42,7 +42,8 @@ JFFL-Fantasy-Web/
 │   ├── espn/                    ESPN 抓取、检查点窗口、凭据体检与归档
 │   ├── league/                  league.json 冷启动初始化与构建、身份/阵容/比分/战报重建、比分对账与放行 CLI
 │   ├── models/                  季后赛概率与种子枚举模型
-│   ├── pbp/                     nflverse parquet 缓存、基线重建、PBP 刷新与确定性导出器（pbp_export.py）
+│   ├── scoring/                 多盟 JFFL 计分规则解析、scoring.json 导出与纯函数计分器
+│   ├── pbp/                     nflverse parquet 缓存、基线重建、抽取/文案/模拟评估器与 PBP 导出
 │   └── deploy/                  腾讯云 EdgeOne Makers 一键部署、zip 打包与凭据防泄露校验
 ├── tests/                       离线单元测试与回归套件（Python unittest + Node test）
 ├── espn_raw/                    ESPN 原始响应存档（最近一次）
@@ -230,9 +231,11 @@ npm run check:all
   - PBP 快照加载改为空闲后台调度（`longreport.cjs` 显式等待就绪），并缓存静态曲线适配结果与 `_verifiedStatic` 快速校验路径；
   - PBP 曲线交互改用 `requestAnimationFrame` 节流、`getBoundingClientRect` 缓存及二分查找 `nearestPointIndex`；
   - 积分榜搜索增加 120ms 防抖且仅渲染当前激活 Tab，`resize` 增加 `rAF` 节流，底部脚本统一添加 `defer`。
-- [ ] **Task 2：抽离多盟 JFFL 真实计分引擎 + 巨型 Python 模块拆分**
-  - 拆分 1,965 行巨型文件 `src/pbp/pbp_export.py` → 独立出 `src/scoring/`（解析 ESPN `scoringItems` 并按联盟导出 `preview-fusion/data/<slug>/scoring.json`）与 PBP 抽取/校准子模块；
-  - 顺带评估拆分 `src/models/odds.py`（573 行，种子边界/锁定 vs 模拟引擎）与 `src/league/builder.py`（514 行）。
+- [x] **Task 2：抽离多盟 JFFL 真实计分引擎 + 巨型 Python 模块拆分**
+  - 拆分 1,965 行巨型文件 `src/pbp/pbp_export.py` → 独立出 `src/scoring/`（`constants.py` / `rules.py` / `calculator.py`，解析 ESPN `scoringItems`、按联盟导出 `preview-fusion/data/<slug>/scoring.json` 并提供多盟纯函数计分与 P25/P90 计算）与 `src/pbp/` 子模块（`extractor.py` / `labels.py` / `play_scoring.py` / `simulation.py` / `evaluator.py`，`pbp_export.py` 瘦身至 ~570 行并保留全量兼容导出）；
+  - 移除 `pyproject.toml` 对 `pbp_export.py` 的排除，实现全仓 Python Ruff + Pyright 零豁免检查，并新增 `tests/test_scoring.py`。
+- [ ] **Task 2b：拆分 `src/models/odds.py`（573 行）与 `src/league/builder.py`（514 行）为单一职责子模块**
+  - 将平分/严格战绩边界判定与枚举/蒙特卡洛模拟引擎拆离，将 `builder.py` 中赛制格式化/校验与核心球队对局构建拆离。
 - [ ] **Task 3：引入轻量前端构建（Vite / esbuild 多页打包压缩）+ 多页站点壳层与门禁升级**
   - 抽出 `preview-fusion/shared/` 公共导航、多盟切换、双皮肤与工具函数，拆分 `preview-fusion/app.js`（819 行）与 `preview-fusion/pbp-chart.js`（611 行）；
   - 接入 `deploy-site.yml` 构建步（保持 `sync-data.yml` / `sync-and-deploy.yml` 对接腾讯云 SCF 定时触发的接口完全不变）；
