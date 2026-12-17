@@ -5,8 +5,8 @@
   "season": 2026,
   "week": 15,
   "matchupPeriod": 15,
-  "syncedAt": "2026-12-17T02:51:10.348822+00:00",
-  "standingsUpdatedAt": 1797409904398,
+  "syncedAt": "2026-12-17T10:00:42.047355+00:00",
+  "standingsUpdatedAt": 1797496208604,
   "syncMode": "snapshot",
   "teams": [
     {
@@ -586,9 +586,9 @@
           "name": "Kaden Elliss",
           "position": "CB",
           "nflTeam": "NO",
-          "slotId": 10,
-          "slot": "LB",
-          "group": "starter",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
           "injuryStatus": "QUESTIONABLE",
           "points": null,
           "projected": 15.42522291,
@@ -740,9 +740,9 @@
           "name": "Quay Walker",
           "position": "CB",
           "nflTeam": "LV",
-          "slotId": 20,
-          "slot": "BE",
-          "group": "bench",
+          "slotId": 10,
+          "slot": "LB",
+          "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 14.30455842,
@@ -930,6 +930,34 @@
           "projected": 7.65788416,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4686906.png"
+        },
+        {
+          "id": 4428512,
+          "name": "Kedon Slovis",
+          "position": "QB",
+          "nflTeam": "ARI",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 22.02595865,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4428512.png"
+        },
+        {
+          "id": 4601080,
+          "name": "Raheim Sanders",
+          "position": "RB",
+          "nflTeam": "CLE",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 1.7648078,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4601080.png"
         }
       ],
       "divisionRecord": {
@@ -1180,9 +1208,9 @@
           "name": "Devaughn Vele",
           "position": "WR",
           "nflTeam": "NO",
-          "slotId": 23,
-          "slot": "FLEX",
-          "group": "starter",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 10.34426686,
@@ -1264,9 +1292,9 @@
           "name": "Sean Tucker",
           "position": "RB",
           "nflTeam": "TB",
-          "slotId": 20,
-          "slot": "BE",
-          "group": "bench",
+          "slotId": 23,
+          "slot": "FLEX",
+          "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 19.90739516,
@@ -1384,6 +1412,20 @@
           "projected": 16.93056731,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/5085888.png"
+        },
+        {
+          "id": 4426339,
+          "name": "Spencer Rattler",
+          "position": "QB",
+          "nflTeam": "NO",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 21.98818734,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4426339.png"
         }
       ],
       "divisionRecord": {
@@ -1894,6 +1936,20 @@
           "projected": 9.47207447,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4568024.png"
+        },
+        {
+          "id": 4912274,
+          "name": "Sione Vaki",
+          "position": "RB",
+          "nflTeam": "DET",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
+          "injuryStatus": "QUESTIONABLE",
+          "points": null,
+          "projected": 3.71120457,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4912274.png"
         }
       ],
       "divisionRecord": {
@@ -2732,6 +2788,20 @@
           "projected": 11.10331638,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/2973405.png"
+        },
+        {
+          "id": 2573401,
+          "name": "Tyler Higbee",
+          "position": "TE",
+          "nflTeam": "LAR",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 11.25474837,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/2573401.png"
         }
       ],
       "divisionRecord": {
@@ -3178,9 +3248,9 @@
           "name": "Dre Greenlaw",
           "position": "CB",
           "nflTeam": "SF",
-          "slotId": 15,
-          "slot": "DP",
-          "group": "starter",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
           "injuryStatus": "QUESTIONABLE",
           "points": null,
           "projected": 16.84011851,
@@ -3262,14 +3332,42 @@
           "name": "Minkah Fitzpatrick",
           "position": null,
           "nflTeam": "NYJ",
-          "slotId": 14,
-          "slot": "DB",
-          "group": "starter",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 15.18952236,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3925345.png"
+        },
+        {
+          "id": 3129310,
+          "name": "Drue Tranquill",
+          "position": "CB",
+          "nflTeam": "KC",
+          "slotId": 15,
+          "slot": "DP",
+          "group": "starter",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 16.80145771,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3129310.png"
+        },
+        {
+          "id": 3915535,
+          "name": "Denzel Ward",
+          "position": "S",
+          "nflTeam": "CLE",
+          "slotId": 14,
+          "slot": "DB",
+          "group": "starter",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 15.04503566,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3915535.png"
         }
       ],
       "divisionRecord": {
@@ -5116,9 +5214,9 @@
           "name": "Elijah Ponder",
           "position": "LB",
           "nflTeam": "NE",
-          "slotId": 11,
-          "slot": "DL",
-          "group": "starter",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 9.02328009,
@@ -5474,6 +5572,20 @@
           "projected": 16.87764235,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16004.png"
+        },
+        {
+          "id": 4565190,
+          "name": "Dallas Turner",
+          "position": "LB",
+          "nflTeam": "MIN",
+          "slotId": 11,
+          "slot": "DL",
+          "group": "starter",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 10.55772591,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4565190.png"
         }
       ],
       "divisionRecord": {
@@ -7148,12 +7260,12 @@
         "home": {
           "teamId": 11,
           "points": 0,
-          "projected": 284.44,
+          "projected": 294,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": null,
-            "previous": null,
-            "baselineAt": null
+            "delta": 9.56,
+            "previous": 284.44,
+            "baselineAt": "2026-12-17T02:51:10.348822+00:00"
           }
         },
         "away": {
@@ -7169,9 +7281,9 @@
         }
       },
       "winProbability": {
-        "home": 0.62,
-        "away": 0.38,
-        "at": "2026-12-16T07:30:08.233169+00:00",
+        "home": 0.64,
+        "away": 0.36,
+        "at": "2026-12-17T10:00:42.051548+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -7184,30 +7296,30 @@
         "home": {
           "teamId": 10,
           "points": 0,
-          "projected": 261.11,
+          "projected": 259.99,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -0.32,
-            "previous": 261.43,
+            "delta": -1.12,
+            "previous": 261.11,
             "baselineAt": "2026-12-16T07:30:08.227778+00:00"
           }
         },
         "away": {
           "teamId": 14,
           "points": 0,
-          "projected": 258.44,
+          "projected": 258.26,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 1.12,
-            "previous": 257.32,
+            "delta": -0.18,
+            "previous": 258.44,
             "baselineAt": "2026-12-16T07:30:08.227778+00:00"
           }
         }
       },
       "winProbability": {
-        "home": 0.51,
-        "away": 0.49,
-        "at": "2026-12-16T07:30:08.233169+00:00",
+        "home": 0.5,
+        "away": 0.5,
+        "at": "2026-12-17T10:00:42.051548+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -7256,11 +7368,11 @@
         "home": {
           "teamId": 15,
           "points": 0,
-          "projected": 249.67,
+          "projected": 251.2,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 2.13,
-            "previous": 247.54,
+            "delta": 1.53,
+            "previous": 249.67,
             "baselineAt": "2026-12-16T07:30:08.227778+00:00"
           }
         },
@@ -7618,7 +7730,7 @@
     "name": "巨蟒fantasy精英盟"
   },
   "lastSync": {
-    "syncedAt": "2026-12-17T02:51:10.348822+00:00",
-    "checkpoint": null
+    "syncedAt": "2026-12-17T10:00:42.047355+00:00",
+    "checkpoint": "A"
   }
 }

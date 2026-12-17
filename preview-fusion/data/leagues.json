@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "defaultLeague": "elite",
-  "generatedAt": "2026-12-16T23:06:44+00:00",
+  "generatedAt": "2026-12-17T10:00:48+00:00",
   "leagues": [
     {
       "slug": "elite",
@@ -14,6 +14,7 @@
       "longReport": "周报长图.png",
       "buildInfo": "build-info.json",
       "syncStatus": "data/sync-status.json",
+      "scoring": "data/scoring.json",
       "brand": {
         "title": "巨蟒橄榄球范特西联盟",
         "code": "JFFL",
@@ -68,7 +69,8 @@
       "capabilities": {
         "pbp": true,
         "report": true,
-        "longReport": true
+        "longReport": true,
+        "scoring": true
       }
     },
     {
@@ -82,6 +84,7 @@
       "longReport": "data/rookie/周报长图.png",
       "buildInfo": "data/rookie/build-info.json",
       "syncStatus": "data/rookie/sync-status.json",
+      "scoring": "data/rookie/scoring.json",
       "brand": {
         "title": "巨蟒橄榄球范特西新人盟",
         "code": "JFFL-R",
@@ -132,7 +135,8 @@
       "capabilities": {
         "pbp": false,
         "report": true,
-        "longReport": false
+        "longReport": false,
+        "scoring": true
       }
     },
     {
@@ -146,6 +150,7 @@
       "longReport": "data/salarycap/周报长图.png",
       "buildInfo": "data/salarycap/build-info.json",
       "syncStatus": "data/salarycap/sync-status.json",
+      "scoring": "data/salarycap/scoring.json",
       "brand": {
         "title": "巨蟒橄榄球范特西工资帽盟",
         "code": "JFFL-CAP",
@@ -195,7 +200,8 @@
       "capabilities": {
         "pbp": false,
         "report": true,
-        "longReport": false
+        "longReport": false,
+        "scoring": true
       }
     }
   ]

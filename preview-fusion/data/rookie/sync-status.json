@@ -1,40 +1,40 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-17T10:51:16+08:00",
-  "lastSuccessAt": "2026-12-17T10:51:16+08:00",
+  "updatedAt": "2026-12-17T18:00:47+08:00",
+  "lastSuccessAt": "2026-12-17T18:00:47+08:00",
   "latest": {
-    "runId": "49962621890",
+    "runId": "50026477497",
     "trigger": "workflow_dispatch",
-    "startedAt": "2026-12-17T10:51:13+08:00",
-    "finishedAt": "2026-12-17T10:51:16+08:00",
-    "durationSec": 2.71,
+    "startedAt": "2026-12-17T18:00:44+08:00",
+    "finishedAt": "2026-12-17T18:00:47+08:00",
+    "durationSec": 2.88,
     "status": "SYNCED",
     "exitCode": 0,
     "changed": true,
     "deployed": false,
-    "checkpoint": "F",
-    "targetAt": "2026-12-15T20:00+08:00",
-    "scheduleDriftMin": 2331.2,
-    "inWindow": false,
+    "checkpoint": "A",
+    "targetAt": "2026-12-17T18:00+08:00",
+    "scheduleDriftMin": 0.7,
+    "inWindow": true,
     "failedStage": null,
     "deployUrl": null,
     "steps": {
       "fetch": {
         "status": "FETCHED",
         "exitCode": 0,
-        "durationSec": 0.72,
+        "durationSec": 1.0,
         "week": 15
       },
       "build": {
         "status": "BUILT",
         "exitCode": 0,
-        "durationSec": 0.36,
+        "durationSec": 0.33,
         "week": 15
       },
       "pbp": {
         "status": "SKIP_NO_GAMES",
         "exitCode": 0,
-        "durationSec": 1.63,
+        "durationSec": 1.56,
         "week": 15
       },
       "long": {
@@ -44,6 +44,47 @@
     }
   },
   "history": [
+    {
+      "runId": "50026477497",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-17T18:00:44+08:00",
+      "finishedAt": "2026-12-17T18:00:47+08:00",
+      "durationSec": 2.88,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "A",
+      "targetAt": "2026-12-17T18:00+08:00",
+      "scheduleDriftMin": 0.7,
+      "inWindow": true,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 1.0,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.33,
+          "week": 15
+        },
+        "pbp": {
+          "status": "SKIP_NO_GAMES",
+          "exitCode": 0,
+          "durationSec": 1.56,
+          "week": 15
+        },
+        "long": {
+          "status": "SKIPPED_NO_PBP",
+          "exitCode": 0
+        }
+      }
+    },
     {
       "runId": "49962621890",
       "trigger": "workflow_dispatch",

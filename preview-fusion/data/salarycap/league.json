@@ -5,8 +5,8 @@
   "season": 2026,
   "week": 15,
   "matchupPeriod": 15,
-  "syncedAt": "2026-12-17T02:51:16.844943+00:00",
-  "standingsUpdatedAt": 1797411449056,
+  "syncedAt": "2026-12-17T10:00:48.143545+00:00",
+  "standingsUpdatedAt": 1797497617887,
   "syncMode": "snapshot",
   "teams": [
     {
@@ -344,7 +344,7 @@
       "ties": 0,
       "winRate": 0.8571428571428571,
       "pointsFor": 3623.89,
-      "pointsAgainst": 2898.62,
+      "pointsAgainst": 2899.67,
       "divisionRecord": {
         "wins": 12,
         "losses": 2,
@@ -1942,6 +1942,20 @@
           "projected": 1.7648078,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4601080.png"
+        },
+        {
+          "id": 4429025,
+          "name": "Quentin Johnston",
+          "position": "WR",
+          "nflTeam": "LAC",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 11.72500736,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4429025.png"
         }
       ],
       "streak": {
@@ -2295,7 +2309,7 @@
       "losses": 8,
       "ties": 0,
       "winRate": 0.42857142857142855,
-      "pointsFor": 3193.09,
+      "pointsFor": 3194.14,
       "pointsAgainst": 3218.97,
       "divisionRecord": {
         "wins": 6,
@@ -2609,7 +2623,7 @@
       "ties": 0,
       "winRate": 0.42857142857142855,
       "pointsFor": 3179.1,
-      "pointsAgainst": 3193.56,
+      "pointsAgainst": 3194.61,
       "divisionRecord": {
         "wins": 6,
         "losses": 8,
@@ -2663,9 +2677,9 @@
           "name": "Bucky Irving",
           "position": "RB",
           "nflTeam": "TB",
-          "slotId": 2,
-          "slot": "RB",
-          "group": "starter",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
           "injuryStatus": "QUESTIONABLE",
           "points": null,
           "projected": 0,
@@ -2761,9 +2775,9 @@
           "name": "Tyler Allgeier",
           "position": "RB",
           "nflTeam": "ARI",
-          "slotId": 20,
-          "slot": "BE",
-          "group": "bench",
+          "slotId": 2,
+          "slot": "RB",
+          "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 15.44911733,
@@ -2921,7 +2935,7 @@
       "losses": 9,
       "ties": 0,
       "winRate": 0.35714285714285715,
-      "pointsFor": 3040.67,
+      "pointsFor": 3039.62,
       "pointsAgainst": 3073.82,
       "divisionRecord": {
         "wins": 5,
@@ -3263,7 +3277,7 @@
       "ties": 0,
       "winRate": 0.2857142857142857,
       "pointsFor": 2928.52,
-      "pointsAgainst": 3100.14,
+      "pointsAgainst": 3099.09,
       "divisionRecord": {
         "wins": 4,
         "losses": 10,
@@ -3589,7 +3603,7 @@
       "losses": 10,
       "ties": 0,
       "winRate": 0.2857142857142857,
-      "pointsFor": 2767.74,
+      "pointsFor": 2768.79,
       "pointsAgainst": 3224.29,
       "divisionRecord": {
         "wins": 4,
@@ -3931,7 +3945,7 @@
       "ties": 0,
       "winRate": 0.2857142857142857,
       "pointsFor": 2746.73,
-      "pointsAgainst": 3258.7,
+      "pointsAgainst": 3257.65,
       "divisionRecord": {
         "wins": 4,
         "losses": 10,
@@ -4257,7 +4271,7 @@
       "losses": 11,
       "ties": 0,
       "winRate": 0.21428571428571427,
-      "pointsFor": 2699.56,
+      "pointsFor": 2698.51,
       "pointsAgainst": 3209.35,
       "divisionRecord": {
         "wins": 3,
@@ -4731,19 +4745,19 @@
         "away": {
           "teamId": 13,
           "points": 0,
-          "projected": 219.24,
+          "projected": 234.69,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": null,
-            "previous": null,
-            "baselineAt": null
+            "delta": 15.45,
+            "previous": 219.24,
+            "baselineAt": "2026-12-17T02:51:16.844943+00:00"
           }
         }
       },
       "winProbability": {
-        "home": 0.54,
-        "away": 0.46,
-        "at": "2026-12-16T22:15:42.433378+00:00",
+        "home": 0.5,
+        "away": 0.5,
+        "at": "2026-12-17T10:00:48.145988+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -5074,7 +5088,7 @@
   },
   "oddsModel": {
     "version": "jffl-outcome-v2",
-    "inputHash": "065e35b26aa22c967d65f3e34c1e48a7208019b1f3e87077e24a62f23be8e974",
+    "inputHash": "f7e528ab89cad3e9f5491f9e31749aad659e0fd34a04d5af38142329530f9dc2",
     "computedAt": "2026-12-16T22:15:42.434813+00:00",
     "sourceAsOf": "2026-12-16T22:15:42.433378+00:00",
     "simulations": 1,
@@ -5094,7 +5108,7 @@
     "name": "巨蟒工资帽盟"
   },
   "lastSync": {
-    "syncedAt": "2026-12-17T02:51:16.844943+00:00",
-    "checkpoint": null
+    "syncedAt": "2026-12-17T10:00:48.143545+00:00",
+    "checkpoint": "A"
   }
 }
