@@ -46,6 +46,7 @@ JFFL-Fantasy-Web/
 │   ├── models/                  季后赛概率与种子枚举模型（standings / clinch / odds）
 │   ├── scoring/                 多盟 JFFL 计分规则解析、scoring.json 导出与纯函数计分器
 │   ├── pbp/                     nflverse parquet 缓存、基线重建、抽取/文案/模拟评估器与 PBP 导出
+│   ├── atlas/                   球员数据图鉴数据源体检、覆盖率评估与 8 位置数据管道（inspect）
 │   └── deploy/                  腾讯云 EdgeOne Makers 一键部署、zip 打包与凭据防泄露校验
 ├── tests/                       离线单元测试与回归套件（Python unittest + Node test）
 ├── espn_raw/                    ESPN 原始响应存档（最近一次）
@@ -116,6 +117,7 @@ npm install
 .venv/bin/python -m src.cli fetch --root . --season 2026 --week 14
 .venv/bin/python -m src.cli build --root . --checkpoint <A|B|C|D|E|F>
 .venv/bin/python -m src.cli pbp --root . --season 2026 --week 14
+.venv/bin/python -m src.cli atlas inspect --season 2026 --offline
 .venv/bin/python -m src.cli bootstrap --root . --league <slug> --dry-run
 
 # 4. 重建周报长图（干跑校验 / 正式生成；支持 --league=<slug>）
@@ -245,9 +247,9 @@ npm run check:all
   - 接入 `vite.config.mjs`（多页 `dist/` + `bundles/` 内容哈希与压缩，保留 `preview-fusion/` 源码与 `build-long.cjs` 本地直跑兼容）及 `preview-fusion/entries/main.js`；
   - 抽出 `preview-fusion/shared/`（`utils.js` / `site-nav.js`），拆分 `preview-fusion/app.js`（→ `standings.js` / `match-detail.js` / 精简 `app.js`）与 `preview-fusion/pbp-chart.js`（→ `pbp-legacy.js` / `pbp-svg.js` / 精简 `pbp-chart.js`）；
   - 升级 `preview-fusion/sw.js`（`jffl-pwa-v2`，`bundles/` Cache-First、`/atlas/data/` SWR、动态 `/data/` Network-First）、`src/deploy/pack.py` / `edgeone.py` `--site-dir` 与 Vite `dist/` 打包过滤（排除 `*.cjs`）、`deploy-site.yml` Vite 构建步（`sync-data.yml` 与腾讯云 SCF 定时触发完全不变），并扩展 ESLint / Prettier / 单元测试。
-- [ ] **Task 4：扩展 nflverse 6 表数据源层 + 2026 常规赛数据完整性体检**
-  - 升级 `src/pbp/nflverse.py` 统一拉取缓存 `pbp`、`games`、`players`、`player_stats`、`pbp_participation`、`ftn_charting`；
-  - 新增 `python -m src.cli atlas inspect --season 2026` 覆盖率体检与缺表/缺字段优雅降级机制。
+- [x] **Task 4：扩展 nflverse 6+1 表数据源层 + 2026 常规赛数据完整性体检**
+  - 升级 [src/pbp/nflverse.py](src/pbp/nflverse.py)，兼容保留原有 3 表默认行为的同时支持图鉴 `pbp`、`games`、`players`、`player_stats`（`stats_player_week_{season}`）、`pbp_participation`、`ftn_charting` 与 `snap_counts` 缓存，以及 `--offline` 离线与 HTTP 404 优雅降级；
+  - 新增 `src/atlas/`（`inspect.py` / `cli.py`）与 `python -m src.cli atlas inspect --season 2026`，完成 2026 常规赛 14 周覆盖率校验（确认 `pbp`/`games`/`players`/`player_stats`/`ftn_charting`/`snap_counts` 全面就绪，`pbp_participation_2026` 上游未发布自动降级为 `pbp + ftn_charting + snap_counts` 联合统计）及离线单测 `tests/test_atlas_inspect.py`。
 
 ### 阶段 B：JFFL 球员数据图鉴全量上线（2026 常规赛 + 多盟动态 JFFL 计分）
 

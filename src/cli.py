@@ -53,6 +53,7 @@ COMMANDS: dict[str, tuple[str, SubcommandHandler]] = {
     ),
     "odds": ("独立重算季后赛资格、分区锁定与种子模拟模型", _lazy_handler("src.models.odds")),
     "pbp": ("刷新 nflverse parquet 缓存与逐档胜率曲线快照", _lazy_handler("src.pbp.refresh")),
+    "atlas": ("球员数据图鉴数据源体检与构建（inspect）", _lazy_handler("src.atlas.cli")),
     "check": ("放行体检与离线逻辑自检（--self-test）", _lazy_handler("src.league.release_cli")),
     "pack": ("生成腾讯云静态部署 zip 并执行凭据防泄露校验", _pack_handler),
     "deploy": ("一键部署静态站到腾讯云 EdgeOne Makers", _lazy_handler("src.deploy.edgeone")),

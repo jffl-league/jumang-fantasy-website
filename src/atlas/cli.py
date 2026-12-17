@@ -1,0 +1,64 @@
+"""JFFL 球员数据图鉴命令行入口：`python -m src.cli atlas <inspect ...>`。"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from src.atlas.inspect import format_inspect_report, inspect_season
+from src.common.config import REPO_ROOT, load_league_config
+from src.common.io import configure_utf8_stdout
+from src.common.protocol import say
+
+
+def _resolve_default_season(root: Path) -> int:
+    try:
+        cfg = load_league_config(root)
+        val = cfg.get("season")
+        if isinstance(val, int) and val > 2000:
+            return val
+    except Exception:
+        pass
+    return 2026
+
+
+def _run_inspect(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve() if args.root else REPO_ROOT
+    season = int(args.season) if args.season is not None else _resolve_default_season(root)
+    report = inspect_season(root, season, offline=args.offline, force=args.force)
+
+    payload = json.dumps(report, ensure_ascii=False, sort_keys=True)
+    if args.json_only:
+        print(payload)
+    else:
+        say(format_inspect_report(report))
+        print(f"ATLAS_INSPECT_RESULT {payload}")
+    return 0 if report["readyForAtlas"] else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    configure_utf8_stdout()
+    ap = argparse.ArgumentParser(
+        prog="python -m src.cli atlas", description="JFFL 球员数据图鉴工具"
+    )
+    sub = ap.add_subparsers(dest="subcommand")
+
+    p_inspect = sub.add_parser("inspect", help="拉取/校验 nflverse 6+1 表与常规赛数据完整性")
+    p_inspect.add_argument("--season", type=int, help="NFL 赛季年份（默认读取 config/league.json）")
+    p_inspect.add_argument("--root", help="项目根目录（默认仓库根目录）")
+    p_inspect.add_argument("--offline", action="store_true", help="仅读取本地 _pbp_cache/，不联网")
+    p_inspect.add_argument("--force", action="store_true", help="强制重新检查远端资源")
+    p_inspect.add_argument("--json-only", action="store_true", help="仅输出结构化 JSON")
+
+    args = ap.parse_args(argv)
+    if args.subcommand == "inspect":
+        return _run_inspect(args)
+
+    ap.print_help(sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
