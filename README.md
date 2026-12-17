@@ -30,6 +30,7 @@ JFFL-Fantasy-Web/
 │   │   ├── sync-status.json     可选只读同步健康状态快照（由 --write-status 生成）
 │   │   ├── rookie/              新人盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
 │   │   └── salarycap/           工资帽盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
+│   ├── atlas/data/              球员图鉴 2026 常规赛 8 位置分片与索引（atlas-index.json + players-*.json）
 │   ├── build-long.cjs           周报长图增量构建入口（支持 --league=<slug>）
 │   ├── longreport.cjs           长图 DOM 渲染模板
 │   └── 周报长图.png             精英盟成品长图
@@ -38,7 +39,7 @@ JFFL-Fantasy-Web/
 │   ├── leagues/                 单盟差异覆写配置（elite.json / rookie.json / salarycap.json）
 │   └── league.json              联盟索引与向后兼容入口
 ├── src/                         按单一职责拆分的 Python 核心模块
-│   ├── cli.py                   统一命令行入口（python -m src.cli <discover|add-league|bootstrap|init|fetch|build|odds|pbp|check|pack|deploy|sync|logs>）
+│   ├── cli.py                   统一命令行入口（python -m src.cli <discover|add-league|bootstrap|init|fetch|build|odds|pbp|atlas|check|pack|deploy|sync|logs>）
 │   ├── sync.py                  全流程串联编排（fetch → build → pbp → long → deploy）
 │   ├── common/                  共享常量、配置/.env、原子 IO、脱敏协议、诊断摘要与结构化日志
 │   ├── espn/                    ESPN 抓取、检查点窗口、凭据体检与归档
@@ -46,7 +47,7 @@ JFFL-Fantasy-Web/
 │   ├── models/                  季后赛概率与种子枚举模型（standings / clinch / odds）
 │   ├── scoring/                 多盟 JFFL 计分规则解析、scoring.json 导出与纯函数计分器
 │   ├── pbp/                     nflverse parquet 缓存、基线重建、抽取/文案/模拟评估器与 PBP 导出
-│   ├── atlas/                   球员数据图鉴数据源体检、覆盖率评估与 8 位置数据管道（inspect）
+│   ├── atlas/                   球员数据图鉴管道（inspect 体检 / ratings 7 档评级 / positions / aggregators / builder）
 │   └── deploy/                  腾讯云 EdgeOne Makers 一键部署、zip 打包与凭据防泄露校验
 ├── tests/                       离线单元测试与回归套件（Python unittest + Node test）
 ├── espn_raw/                    ESPN 原始响应存档（最近一次）
@@ -118,6 +119,7 @@ npm install
 .venv/bin/python -m src.cli build --root . --checkpoint <A|B|C|D|E|F>
 .venv/bin/python -m src.cli pbp --root . --season 2026 --week 14
 .venv/bin/python -m src.cli atlas inspect --season 2026 --offline
+.venv/bin/python -m src.cli atlas build --season 2026 --offline
 .venv/bin/python -m src.cli bootstrap --root . --league <slug> --dry-run
 
 # 4. 重建周报长图（干跑校验 / 正式生成；支持 --league=<slug>）
@@ -253,8 +255,9 @@ npm run check:all
 
 ### 阶段 B：JFFL 球员数据图鉴全量上线（2026 常规赛 + 多盟动态 JFFL 计分）
 
-- [ ] **Task 5：图鉴公共数据管道与分位评级引擎（`src/atlas/`）**
-  - 全联盟合格池筛选、周度原始原子计数导出（按位置分片，不灌入冗余逐档全量包）、同位置 7 档 `E–S+` / `BEST` 分位基准计算。
+- [x] **Task 5：图鉴公共数据管道与分位评级引擎（`src/atlas/`）**
+  - 完成 `ratings.py`（7 档 `E–S+` / `N/A` / `BEST` 百分位与越界基准，含 `>=50` 人 `S+` 门槛与反向指标支持）、`positions.py`（8 位置归并 `QB/RB/WR/TE/DL/LB/DB/K`、合格池门槛及与 `scoring.calculator` 对齐的周度原子计数）、`aggregators.py`（DuckDB 逐档/FTN/Snap/赛程聚合）与 `builder.py`；
+  - 实测离线导出 2026 W1–W14 全盟 **858** 名合格球员至 `preview-fusion/atlas/data/`（`atlas-index.json` + 8 个 `players-<pos>.json` 紧凑分片，单包 ~177 KB–1.06 MB），并写入多盟 JFFL 得分与实际上下限（P25 / P50 / P90）及 `tests/test_atlas_pipeline.py` 离线回归测试。
 - [ ] **Task 6：图鉴前端总览页与共享组件（`preview-fusion/atlas/`）**
   - 主站导航接入、全库姓名搜索/位置/球队筛选、多盟 JFFL 计分动态切换与前端实时重算实际得分及上下限（P25 / P90）、通用双八维雷达图与 K 六卡组件。
 - [ ] **Task 7：进攻端 4 位置全量面板（QB / RB / WR / TE）**
