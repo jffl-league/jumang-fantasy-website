@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-17T10:51:18+08:00",
+  "lastSuccessAt": "2026-12-17T10:51:18+08:00",
+  "latest": {
+    "runId": "49962621890",
+    "trigger": "workflow_dispatch",
+    "startedAt": "2026-12-17T10:51:16+08:00",
+    "finishedAt": "2026-12-17T10:51:18+08:00",
+    "durationSec": 2.53,
+    "status": "SYNCED",
+    "exitCode": 0,
+    "changed": true,
+    "deployed": false,
+    "checkpoint": "F",
+    "targetAt": "2026-12-15T20:00+08:00",
+    "scheduleDriftMin": 2331.3,
+    "inWindow": false,
+    "failedStage": null,
+    "deployUrl": null,
+    "steps": {
+      "fetch": {
+        "status": "FETCHED",
+        "exitCode": 0,
+        "durationSec": 0.6,
+        "week": 15
+      },
+      "build": {
+        "status": "BUILT",
+        "exitCode": 0,
+        "durationSec": 0.27,
+        "week": 15
+      },
+      "pbp": {
+        "status": "SKIP_NO_GAMES",
+        "exitCode": 0,
+        "durationSec": 1.66,
+        "week": 15
+      },
+      "long": {
+        "status": "SKIPPED_NO_PBP",
+        "exitCode": 0
+      }
+    }
+  },
+  "history": [
+    {
+      "runId": "49962621890",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-17T10:51:16+08:00",
+      "finishedAt": "2026-12-17T10:51:18+08:00",
+      "durationSec": 2.53,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "F",
+      "targetAt": "2026-12-15T20:00+08:00",
+      "scheduleDriftMin": 2331.3,
+      "inWindow": false,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 0.6,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.27,
+          "week": 15
+        },
+        "pbp": {
+          "status": "SKIP_NO_GAMES",
+          "exitCode": 0,
+          "durationSec": 1.66,
+          "week": 15
+        },
+        "long": {
+          "status": "SKIPPED_NO_PBP",
+          "exitCode": 0
+        }
+      }
+    }
+  ]
+}
