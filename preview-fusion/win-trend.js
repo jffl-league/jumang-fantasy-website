@@ -187,4 +187,5 @@ const JFFLWinTrend = (() => {
   }
   return { render, bind, slots, geometry, paths, valid, chartTime };
 })();
+if (typeof globalThis !== 'undefined') globalThis.JFFLWinTrend = JFFLWinTrend;
 if (typeof module !== 'undefined') module.exports = JFFLWinTrend;

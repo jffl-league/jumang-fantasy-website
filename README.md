@@ -13,10 +13,12 @@ JFFL-Fantasy-Web/
 │   ├── deploy-site.yml          静态站轻量部署（合入 prod 自动发布、同步后接力上线、手动发布）
 │   ├── sync-data.yml            6 检查点云端定时数据同步、长图渲染与 prod 数据回写
 │   └── sync-and-deploy.yml      一站式手动入口（复用 sync-data → deploy-site，兼容原 SCF 调用）
-├── preview-fusion/              静态站（部署根目录）
-│   ├── index.html               页面入口（双皮肤：荣耀版 / 经典版）
+├── preview-fusion/              静态站源码（经 Vite 构建至 dist/ 发布）
+│   ├── index.html               主页面入口（双皮肤：荣耀版 / 经典版）
+│   ├── entries/                 Vite MPA ESM 入口（main.js 等）
+│   ├── shared/                  多页共享工具与导航壳层（utils.js / site-nav.js）
 │   ├── favicon.ico / manifest.json / sw.js / pwa.js  多端网站图标与 PWA 安装/缓存入口
-│   ├── *.js / *.css             前端逻辑与样式
+│   ├── *.js / *.css             模块化前端逻辑（app / standings / match-detail / pbp-chart / pbp-legacy / pbp-svg 等）与样式
 │   ├── assets/                  Logo、多尺寸图标（icons/）、队标、手册 PDF、二维码
 │   ├── data/                    已生成的联盟数据（站点直接读取）
 │   │   ├── leagues.json         多盟注册清单（供顶部联盟切换器读取）
@@ -47,6 +49,8 @@ JFFL-Fantasy-Web/
 │   └── deploy/                  腾讯云 EdgeOne Makers 一键部署、zip 打包与凭据防泄露校验
 ├── tests/                       离线单元测试与回归套件（Python unittest + Node test）
 ├── espn_raw/                    ESPN 原始响应存档（最近一次）
+├── dist/                        Vite MPA 生产构建产物（bundles/ 哈希资源 + 运行时数据，不入库）
+├── vite.config.mjs              Vite 多页构建与静态资产复制配置
 ├── AGENTS.md                    跨平台开发与 Agent 工程约束
 ├── pyproject.toml               Python 项目元数据、Ruff 与 Pyright 配置
 ├── eslint.config.mjs            JS / CJS 静态检查规则（ESLint Flat Config）
@@ -237,10 +241,10 @@ npm run check:all
 - [x] **Task 2b：拆分 `src/models/odds.py`（573 行）与 `src/league/builder.py`（514 行）为单一职责子模块**
   - `src/models/` 拆分为 `standings.py`（排序/剩赛/种子评估）、`clinch.py`（ESPN 模拟提取与严格数学边界判定）与 `odds.py`（主模拟入口与全量兼容导出）；
   - `src/league/` 将 `builder.py` 拆分为 `format_rules.py`（赛制与季后赛结构）、`matchups.py`（对局、实时胜率与预计分同步）与 `builder.py`（球队组装、总装与结构校验）。
-- [ ] **Task 3：引入轻量前端构建（Vite / esbuild 多页打包压缩）+ 多页站点壳层与门禁升级**
-  - 抽出 `preview-fusion/shared/` 公共导航、多盟切换、双皮肤与工具函数，拆分 `preview-fusion/app.js`（819 行）与 `preview-fusion/pbp-chart.js`（611 行）；
-  - 接入 `deploy-site.yml` 构建步（保持 `sync-data.yml` / `sync-and-deploy.yml` 对接腾讯云 SCF 定时触发的接口完全不变）；
-  - 扩展 `src/deploy/pack.py` 白名单、`preview-fusion/sw.js` 离线策略及 ESLint / Prettier / `jsconfig` 子目录检查。
+- [x] **Task 3：引入轻量前端构建（Vite MPA 多页打包压缩）+ 多页站点壳层与门禁升级**
+  - 接入 `vite.config.mjs`（多页 `dist/` + `bundles/` 内容哈希与压缩，保留 `preview-fusion/` 源码与 `build-long.cjs` 本地直跑兼容）及 `preview-fusion/entries/main.js`；
+  - 抽出 `preview-fusion/shared/`（`utils.js` / `site-nav.js`），拆分 `preview-fusion/app.js`（→ `standings.js` / `match-detail.js` / 精简 `app.js`）与 `preview-fusion/pbp-chart.js`（→ `pbp-legacy.js` / `pbp-svg.js` / 精简 `pbp-chart.js`）；
+  - 升级 `preview-fusion/sw.js`（`jffl-pwa-v2`，`bundles/` Cache-First、`/atlas/data/` SWR、动态 `/data/` Network-First）、`src/deploy/pack.py` / `edgeone.py` `--site-dir` 与 Vite `dist/` 打包过滤（排除 `*.cjs`）、`deploy-site.yml` Vite 构建步（`sync-data.yml` 与腾讯云 SCF 定时触发完全不变），并扩展 ESLint / Prettier / 单元测试。
 - [ ] **Task 4：扩展 nflverse 6 表数据源层 + 2026 常规赛数据完整性体检**
   - 升级 `src/pbp/nflverse.py` 统一拉取缓存 `pbp`、`games`、`players`、`player_stats`、`pbp_participation`、`ftn_charting`；
   - 新增 `python -m src.cli atlas inspect --season 2026` 覆盖率体检与缺表/缺字段优雅降级机制。

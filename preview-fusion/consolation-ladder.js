@@ -406,4 +406,5 @@ const JFFLConsolationLadder = (() => {
 
   return { buildPlan };
 })();
+if (typeof globalThis !== 'undefined') globalThis.JFFLConsolationLadder = JFFLConsolationLadder;
 if (typeof module !== 'undefined') module.exports = JFFLConsolationLadder;

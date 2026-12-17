@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'jffl-pwa-';
-const CACHE_NAME = 'jffl-pwa-v1';
+const CACHE_NAME = 'jffl-pwa-v2';
 const CORE_SHELL = [
   './',
   './index.html',
@@ -11,22 +11,48 @@ const CORE_SHELL = [
   './assets/icons/icon-512.png',
 ];
 
-function isNavigationOrDynamicData(request, url) {
-  if (request.mode === 'navigate') return true;
+function decodePathname(url) {
   let pathname = url.pathname;
   try {
     pathname = decodeURIComponent(pathname);
   } catch (_err) {
     /* keep raw pathname */
   }
+  return pathname;
+}
+
+function isImmutableBundle(url) {
+  return decodePathname(url).includes('/bundles/');
+}
+
+function isAtlasStaticData(url) {
+  const pathname = decodePathname(url);
+  return pathname.includes('/atlas/data/') && pathname.endsWith('.json');
+}
+
+function isNavigationOrDynamicData(request, url) {
+  if (request.mode === 'navigate') return true;
+  const pathname = decodePathname(url);
   if (pathname === '/' || pathname.endsWith('/') || pathname.endsWith('/index.html')) return true;
+  if (pathname.includes('/atlas/data/')) return false;
   if (pathname.includes('/data/') || pathname.endsWith('/build-info.json')) return true;
   if (pathname.endsWith('.json')) return true;
   if (pathname.endsWith('/周报长图.png')) return true;
   return false;
 }
 
-async function networkFirst(request) {
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response && response.ok && response.type === 'basic') {
+    cache.put(request, response.clone()).catch(() => {});
+  }
+  return response;
+}
+
+async function networkFirst(request, url) {
   const cache = await caches.open(CACHE_NAME);
   try {
     const response = await fetch(request);
@@ -37,7 +63,8 @@ async function networkFirst(request) {
   } catch (err) {
     const cached = await cache.match(request);
     if (cached) return cached;
-    if (request.mode === 'navigate') {
+    const pathname = url ? decodePathname(url) : '';
+    if (request.mode === 'navigate' && !pathname.includes('/atlas/')) {
       const fallback = (await cache.match('./index.html')) || (await cache.match('./'));
       if (fallback) return fallback;
     }
@@ -94,8 +121,18 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.toLowerCase().endsWith('.pdf')) return;
 
+  if (isImmutableBundle(url)) {
+    event.respondWith(cacheFirst(request));
+    return;
+  }
+
+  if (isAtlasStaticData(url)) {
+    event.respondWith(staleWhileRevalidate(request));
+    return;
+  }
+
   if (isNavigationOrDynamicData(request, url)) {
-    event.respondWith(networkFirst(request));
+    event.respondWith(networkFirst(request, url));
     return;
   }
 

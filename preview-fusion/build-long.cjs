@@ -80,10 +80,18 @@ const DATA_FILES = [
 // 否则数据未变时版本号不变，浏览器会缓存旧长图。
 const ASSET_FILES = [
   'index.html',
+  'entries/main.js',
+  'shared/utils.js',
+  'shared/site-nav.js',
   'league-registry.js',
   'fusion.js',
   'weekly-report.js',
+  'pbp-legacy.js',
+  'pbp-svg.js',
   'pbp-chart.js',
+  'standings.js',
+  'match-detail.js',
+  'app.js',
   'skin-friend.css',
   'skin-classic.css',
   'style.css',

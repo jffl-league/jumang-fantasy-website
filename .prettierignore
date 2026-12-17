@@ -1,9 +1,8 @@
+dist/
 node_modules/
 .venv/
 venv/
 _reference/
-_pbp_cache/
 preview-fusion/assets/
 preview-fusion/data/
 preview-fusion/_build-history/
-package-lock.json

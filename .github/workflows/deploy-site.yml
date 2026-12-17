@@ -8,6 +8,8 @@ on:
       - "preview-fusion/**"
       - "config/league.json"
       - "src/deploy/**"
+      - "vite.config.mjs"
+      - "package.json"
   workflow_run:
     workflows:
       - "Sync ESPN Data"
@@ -128,6 +130,13 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: "22"
+          cache: "npm"
+
+      - name: Build static web bundle (Vite MPA)
+        if: ${{ steps.gate.outputs.should_run == 'true' }}
+        run: |
+          npm ci
+          npm run build:web
 
       - name: Deploy static site to EdgeOne Makers
         if: ${{ steps.gate.outputs.should_run == 'true' }}
@@ -136,7 +145,7 @@ jobs:
           DEPLOY_ENV: ${{ steps.gate.outputs.deploy_env }}
           DRY_RUN: ${{ steps.gate.outputs.dry_run }}
         run: |
-          args=(--root . --env "${DEPLOY_ENV:-production}")
+          args=(--root . --site-dir dist --env "${DEPLOY_ENV:-production}")
           if [[ "$DRY_RUN" == "true" ]]; then
             args+=(--dry-run)
           fi
