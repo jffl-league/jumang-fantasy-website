@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from src.league.builder import sync_win_probability
+from src.league.matchups import build_side_projection
 from src.league.roster import build_roster, round2
 
 
@@ -113,15 +114,6 @@ def rebuild_rosters_authoritative(
     }
 
 
-def _extract_projected(side_src: dict[str, Any]) -> float:
-    proj = side_src.get("totalProjectedPointsLive")
-    if not isinstance(proj, (int, float)) or isinstance(proj, bool):
-        proj = side_src.get("totalProjectedPoints")
-    if isinstance(proj, (int, float)) and not isinstance(proj, bool):
-        return float(round2(proj))
-    return 0.0
-
-
 def rebuild_matchups_authoritative(
     matchups: list[dict[str, Any]],
     payload: dict[str, Any],
@@ -149,31 +141,33 @@ def rebuild_matchups_authoritative(
             out.append(match)
             continue
 
+        winner = src.get("winner") or "UNDECIDED"
+        is_final = winner in ("HOME", "AWAY", "TIE")
         sides_dst = match.setdefault("sides", {})
         for side_name in ("home", "away"):
             side_src = src.get(side_name)
             if not isinstance(side_src, dict) or side_src.get("teamId") is None:
                 sides_dst[side_name] = None
                 continue
-            pts = (side_src.get("pointsByScoringPeriod") or {}).get(str(week))
-            proj = _extract_projected(side_src)
-            existing = sides_dst.get(side_name)
-            proj_change = (
-                existing.get("projectionChange")
-                if isinstance(existing, dict) and isinstance(existing.get("projectionChange"), dict)
-                else {"delta": None, "previous": None, "baselineAt": None}
+            pts_raw = (side_src.get("pointsByScoringPeriod") or {}).get(str(week))
+            pts = (
+                round2(pts_raw)
+                if isinstance(pts_raw, (int, float)) and not isinstance(pts_raw, bool)
+                else 0.0
+            )
+            proj, proj_change = build_side_projection(
+                side_src, pts, is_final, existing=sides_dst.get(side_name)
             )
             sides_dst[side_name] = {
                 "teamId": side_src.get("teamId"),
-                "points": round2(pts) if isinstance(pts, (int, float)) else 0.0,
+                "points": pts,
                 "projected": proj,
                 "adjustment": side_src.get("adjustment") or 0.0,
                 "projectionChange": proj_change,
             }
 
-        winner = src.get("winner") or "UNDECIDED"
         match["winner"] = winner
-        match["status"] = "final" if winner in ("HOME", "AWAY", "TIE") else "progress"
+        match["status"] = "final" if is_final else "progress"
         if src.get("playoffTierType"):
             match["playoffTierType"] = src["playoffTierType"]
         sync_win_probability(match, src, now)

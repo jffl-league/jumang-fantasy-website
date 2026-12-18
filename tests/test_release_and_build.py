@@ -2,11 +2,12 @@ import copy
 import json
 import tempfile
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 
 from src.espn.checkpoints import resolve_week
 from src.league import release_cli as rc
-from src.league.builder import build_league, sync_projection, validate
+from src.league.builder import build_league, rebuild_matchup, sync_projection, validate
 from src.league.diff import diff_report, substantive_changed
 from src.league.friend_report import sync_friend_report
 from src.league.reconcile import assess_matchups, load_byes
@@ -845,6 +846,64 @@ class TestReleaseAndBuild(unittest.TestCase):
         # RB High (22.0) pairs first against Home RB1 (20.0) -> AWY (+2.0)
         self.assertIn("RB High", duels_md)
         self.assertIn("(+2.0)", duels_md)
+
+    def test_sync_projection_live_uses_pregame_baseline_and_repairs_stale_delta(self) -> None:
+        # Scenario: mid-game snapshot was 269.31 (producing stale -7.67 vs 261.64),
+        # while pregame totalProjectedPoints was 258.28 -> true change is +3.36.
+        side_dst = {
+            "points": 49.05,
+            "projected": 261.64,
+            "projectionChange": {
+                "delta": -7.67,
+                "previous": 269.31,
+                "baselineAt": "2026-12-16T07:30:08Z",
+            },
+        }
+        side_src = {
+            "totalProjectedPoints": 258.28,
+            "totalProjectedPointsLive": 261.64,
+        }
+        sync_projection(side_dst, side_src, {}, "2026-12-18T03:55:00Z", is_final=False)
+        self.assertEqual(side_dst["projected"], 261.64)
+        self.assertEqual(
+            side_dst["projectionChange"],
+            {"delta": 3.36, "previous": 258.28, "baselineAt": None},
+        )
+        # Subsequent identical sync does not mutate (NO_CHANGE idempotent)
+        snapshot = copy.deepcopy(side_dst)
+        sync_projection(side_dst, side_src, {}, "2026-12-18T04:55:00Z", is_final=False)
+        self.assertEqual(side_dst, snapshot)
+
+    def test_rebuild_matchup_populates_projection_change_from_pregame(self) -> None:
+        src = {
+            "id": 116,
+            "winner": "UNDECIDED",
+            "playoffTierType": "WINNERS_BRACKET",
+            "away": {
+                "teamId": 14,
+                "pointsByScoringPeriod": {"15": 49.05},
+                "totalProjectedPoints": 258.28,
+                "totalProjectedPointsLive": 261.64,
+                "winProbability": 0.47,
+            },
+            "home": {
+                "teamId": 10,
+                "pointsByScoringPeriod": {"15": 41.14},
+                "totalProjectedPoints": 260.34,
+                "totalProjectedPointsLive": 272.07,
+                "winProbability": 0.53,
+            },
+        }
+        rebuilt = rebuild_matchup(src, 15, datetime.now(UTC))
+        self.assertEqual(rebuilt["sides"]["away"]["projected"], 261.64)
+        self.assertEqual(
+            rebuilt["sides"]["away"]["projectionChange"],
+            {"delta": 3.36, "previous": 258.28, "baselineAt": None},
+        )
+        self.assertEqual(
+            rebuilt["sides"]["home"]["projectionChange"],
+            {"delta": 11.73, "previous": 260.34, "baselineAt": None},
+        )
 
 
 if __name__ == "__main__":

@@ -499,6 +499,32 @@ test('match-card renders BYE playoff matchups and tier labels safely', () => {
     ctx
   );
   assert.match(loserHtml, /W15 · 保级赛/);
+
+  const pregameHtml = MatchCard.render(
+    {
+      id: 116,
+      winner: 'UNDECIDED',
+      status: 'progress',
+      playoffTierType: 'WINNERS_BRACKET',
+      sides: {
+        home: {
+          teamId: 1,
+          points: 41.14,
+          projected: 272.07,
+          projectionChange: { delta: 11.73, previous: 260.34, baselineAt: null },
+        },
+        away: {
+          teamId: 8,
+          points: 49.05,
+          projected: 261.64,
+          projectionChange: { delta: 3.36, previous: 258.28, baselineAt: null },
+        },
+      },
+    },
+    ctx
+  );
+  assert.match(pregameHtml, /对比本周赛前预计 258\.28/);
+  assert.match(pregameHtml, /▲ \+3\.36/);
 });
 
 test('consolation-ladder builds decoupled #8-BYE staggered bracket with exact-pair guard', () => {
