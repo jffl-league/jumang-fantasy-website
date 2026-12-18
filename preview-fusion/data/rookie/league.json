@@ -5,7 +5,7 @@
   "season": 2026,
   "week": 15,
   "matchupPeriod": 15,
-  "syncedAt": "2026-12-18T03:55:49.130878+00:00",
+  "syncedAt": "2026-12-18T04:55:38.335983+00:00",
   "standingsUpdatedAt": 1797497964820,
   "syncMode": "snapshot",
   "teams": [
@@ -43,12 +43,12 @@
           "slot": "RB",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": 36.86,
+          "points": 41.14,
           "projected": 29.40564178,
           "scoringContributions": {
-            "53": 6,
-            "24": 7.4,
-            "42": 17.46,
+            "53": 7,
+            "24": 7.8,
+            "42": 20.34,
             "43": 6
           },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3117251.png"
@@ -487,15 +487,15 @@
           "slot": "QB",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": 35.48,
+          "points": 37.56,
           "projected": 37.18904494,
           "scoringContributions": {
             "64": -1.5,
-            "3": 24.88,
+            "3": 26.16,
             "68": -2,
             "20": -3.5,
             "4": 18,
-            "24": 1.6,
+            "24": 2.4,
             "72": -2
           },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4361741.png"
@@ -3002,10 +3002,13 @@
           "slot": "RB",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": 0,
+          "points": 2.74,
           "projected": 5.27149143,
           "scoringContributions": {
-            "114": 0
+            "114": 0,
+            "53": 1,
+            "24": 1.2,
+            "42": 0.54
           },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4596334.png"
         },
@@ -3307,11 +3310,11 @@
           "slot": "FLEX",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": 11.56,
+          "points": 17.16,
           "projected": 12.44197827,
           "scoringContributions": {
-            "53": 4,
-            "42": 7.56
+            "53": 6,
+            "42": 11.16
           },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4429025.png"
         },
@@ -3539,13 +3542,13 @@
           "slot": "WR",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": 3.76,
+          "points": 4.94,
           "projected": 17.51708657,
           "scoringContributions": {
             "68": -2,
-            "53": 2,
+            "53": 3,
             "72": -2,
-            "42": 5.76
+            "42": 5.94
           },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4612826.png"
         },
@@ -4743,12 +4746,13 @@
           "slot": "BE",
           "group": "bench",
           "injuryStatus": "ACTIVE",
-          "points": 25,
+          "points": 39.56,
           "projected": 20.87814218,
           "scoringContributions": {
             "64": -3,
-            "3": 18.72,
-            "4": 6,
+            "19": 4,
+            "3": 23.28,
+            "4": 12,
             "24": 1.28,
             "108": 1.5,
             "109": 0.5
@@ -5739,13 +5743,13 @@
           "slot": "D/ST",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": 23.1,
+          "points": 15.1,
           "projected": 20.17391624,
           "scoringContributions": {
             "128": 0,
             "96": 4,
             "129": 0,
-            "130": 5,
+            "130": 0,
             "99": 4,
             "132": 0,
             "133": 0,
@@ -5762,7 +5766,7 @@
             "89": 0,
             "90": 0,
             "123": 0,
-            "91": 3,
+            "91": 0,
             "124": 0,
             "92": 0
           },
@@ -6240,12 +6244,12 @@
           "slot": "DL",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": 5.05,
+          "points": 7.05,
           "projected": 9.86124712,
           "scoringContributions": {
             "107": 0.55,
-            "108": 3,
-            "109": 1.5
+            "108": 4.5,
+            "109": 2
           },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4431442.png"
         },
@@ -6295,12 +6299,12 @@
       "sides": {
         "home": {
           "teamId": 11,
-          "points": 35.48,
-          "projected": 278.28,
+          "points": 37.56,
+          "projected": 274.12,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 4.53,
-            "previous": 273.75,
+            "delta": -4.16,
+            "previous": 278.28,
             "baselineAt": "2026-12-16T00:38:41.871766+00:00"
           }
         },
@@ -6317,9 +6321,9 @@
         }
       },
       "winProbability": {
-        "home": 0.62,
-        "away": 0.38,
-        "at": "2026-12-18T03:55:49.135181+00:00",
+        "home": 0.61,
+        "away": 0.39,
+        "at": "2026-12-18T04:55:38.339422+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -6332,22 +6336,22 @@
         "home": {
           "teamId": 5,
           "points": 10.1,
-          "projected": 236.54,
+          "projected": 233.71,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -2.85,
-            "previous": 239.39,
+            "delta": -2.83,
+            "previous": 236.54,
             "baselineAt": "2026-12-16T00:38:41.871766+00:00"
           }
         },
         "away": {
           "teamId": 1,
           "points": 9.5,
-          "projected": 269.64,
+          "projected": 266.21,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -5.35,
-            "previous": 274.99,
+            "delta": -3.43,
+            "previous": 269.64,
             "baselineAt": "2026-12-16T07:30:11.859727+00:00"
           }
         }
@@ -6368,22 +6372,22 @@
         "home": {
           "teamId": 2,
           "points": 19,
-          "projected": 231.15,
+          "projected": 229.55,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -7.58,
-            "previous": 238.73,
+            "delta": -1.6,
+            "previous": 231.15,
             "baselineAt": "2026-12-16T07:30:11.859727+00:00"
           }
         },
         "away": {
           "teamId": 12,
           "points": 4.34,
-          "projected": 252.4,
+          "projected": 250.72,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -3.99,
-            "previous": 256.39,
+            "delta": -1.68,
+            "previous": 252.4,
             "baselineAt": "2026-12-16T07:30:11.859727+00:00"
           }
         }
@@ -6414,20 +6418,20 @@
         },
         "away": {
           "teamId": 9,
-          "points": 23.1,
-          "projected": 202.82,
+          "points": 15.1,
+          "projected": 195.31,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -7.8,
-            "previous": 210.62,
+            "delta": -7.51,
+            "previous": 202.82,
             "baselineAt": "2026-12-17T10:00:45.605141+00:00"
           }
         }
       },
       "winProbability": {
-        "home": 0.44,
-        "away": 0.56,
-        "at": "2026-12-18T03:55:49.135181+00:00",
+        "home": 0.47,
+        "away": 0.53,
+        "at": "2026-12-18T04:55:38.339422+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -6440,22 +6444,22 @@
         "home": {
           "teamId": 13,
           "points": 40.92,
-          "projected": 289.99,
+          "projected": 283.5,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 8.76,
-            "previous": 281.23,
+            "delta": -6.49,
+            "previous": 289.99,
             "baselineAt": "2026-12-16T00:38:41.871766+00:00"
           }
         },
         "away": {
           "teamId": 7,
           "points": 20.55,
-          "projected": 279.57,
+          "projected": 276.94,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 7.54,
-            "previous": 272.03,
+            "delta": -2.63,
+            "previous": 279.57,
             "baselineAt": "2026-12-16T07:30:11.859727+00:00"
           }
         }
@@ -6486,20 +6490,20 @@
         },
         "away": {
           "teamId": 6,
-          "points": 17.58,
-          "projected": 243.1,
+          "points": 18.76,
+          "projected": 238.14,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -10.86,
-            "previous": 253.96,
+            "delta": -4.96,
+            "previous": 243.1,
             "baselineAt": "2026-12-16T07:30:11.859727+00:00"
           }
         }
       },
       "winProbability": {
-        "home": 0.54,
-        "away": 0.46,
-        "at": "2026-12-18T03:55:49.135181+00:00",
+        "home": 0.55,
+        "away": 0.45,
+        "at": "2026-12-18T04:55:38.339422+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -6511,31 +6515,31 @@
       "sides": {
         "home": {
           "teamId": 3,
-          "points": 0,
-          "projected": 212.54,
+          "points": 2.74,
+          "projected": 214.39,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -4.36,
-            "previous": 216.9,
+            "delta": 1.85,
+            "previous": 212.54,
             "baselineAt": "2026-12-17T10:00:45.605141+00:00"
           }
         },
         "away": {
           "teamId": 16,
-          "points": 36.86,
-          "projected": 279.74,
+          "points": 41.14,
+          "projected": 279.08,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 12.44,
-            "previous": 267.3,
+            "delta": -0.66,
+            "previous": 279.74,
             "baselineAt": "2026-12-17T16:27:14.643521+00:00"
           }
         }
       },
       "winProbability": {
-        "home": 0.33,
-        "away": 0.67,
-        "at": "2026-12-18T03:55:49.135181+00:00",
+        "home": 0.34,
+        "away": 0.66,
+        "at": "2026-12-18T04:55:38.339422+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -6547,31 +6551,31 @@
       "sides": {
         "home": {
           "teamId": 14,
-          "points": 17.81,
-          "projected": 244.51,
+          "points": 19.81,
+          "projected": 241.96,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -4.79,
-            "previous": 249.3,
+            "delta": -2.55,
+            "previous": 244.51,
             "baselineAt": "2026-12-16T07:30:11.859727+00:00"
           }
         },
         "away": {
           "teamId": 10,
-          "points": 11.56,
-          "projected": 232.84,
+          "points": 17.16,
+          "projected": 236.35,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 1.23,
-            "previous": 231.61,
+            "delta": 3.51,
+            "previous": 232.84,
             "baselineAt": "2026-12-16T07:30:11.859727+00:00"
           }
         }
       },
       "winProbability": {
-        "home": 0.53,
-        "away": 0.47,
-        "at": "2026-12-18T03:55:49.135181+00:00",
+        "home": 0.51,
+        "away": 0.49,
+        "at": "2026-12-18T04:55:38.339422+00:00",
         "source": "ESPN winProbability"
       }
     }
@@ -6711,7 +6715,7 @@
     "name": "巨蟒Fantasy新人盟"
   },
   "lastSync": {
-    "syncedAt": "2026-12-18T03:55:49.130878+00:00",
+    "syncedAt": "2026-12-18T04:55:38.335983+00:00",
     "checkpoint": "B"
   }
 }
