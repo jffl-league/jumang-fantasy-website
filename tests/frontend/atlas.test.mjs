@@ -15,6 +15,7 @@ const ATLAS_DATA = path.join(ATLAS_DIR, 'data');
 const Scoring = require('../../preview-fusion/atlas/scoring.js');
 const Radar = require('../../preview-fusion/atlas/radar.js');
 const KCards = require('../../preview-fusion/atlas/k-cards.js');
+const OffensePanels = require('../../preview-fusion/atlas/panels-offense.js');
 const AtlasApp = require('../../preview-fusion/atlas/app.js');
 
 test('Atlas JS scoring engine matches Python backend shards across leagues within 0.02', () => {
@@ -220,4 +221,34 @@ test('Atlas roster filter, weekly bar strip, and MPA HTML integration are wired 
   assert.match(mainHtml, /href="atlas\/">球员图鉴<\/a>/);
   assert.match(atlasHtml, /src="\.\.\/entries\/atlas\.js"/);
   assert.match(atlasHtml, /CC BY 4\.0/);
+});
+
+test('Offense panels render interactive QB/RB/WR/TE views on real 2026 shards', () => {
+  const qbShard = JSON.parse(fs.readFileSync(path.join(ATLAS_DATA, 'players-qb.json'), 'utf8'));
+  const rbShard = JSON.parse(fs.readFileSync(path.join(ATLAS_DATA, 'players-rb.json'), 'utf8'));
+  const wrShard = JSON.parse(fs.readFileSync(path.join(ATLAS_DATA, 'players-wr.json'), 'utf8'));
+  const teShard = JSON.parse(fs.readFileSync(path.join(ATLAS_DATA, 'players-te.json'), 'utf8'));
+
+  const qb = qbShard.players[0];
+  const qbHtml = OffensePanels.renderOffensePanelMarkup(qb, { metric: 'epa' });
+  assert.match(qbHtml, /15 区域传球落点热图/);
+  assert.match(qbHtml, /30\+ 码/);
+  assert.match(qbHtml, /假跑真传 Play Action/);
+  assert.match(qbHtml, /头号接球手连线/);
+
+  const rb = rbShard.players[0];
+  const rbHtml = OffensePanels.renderOffensePanelMarkup(rb, { metric: 'ypc' });
+  assert.match(rbHtml, /七方向冲球通道热图/);
+  assert.match(rbHtml, /左外端 LE/);
+  assert.match(rbHtml, /轻箱 ≤6 人/);
+  assert.match(rbHtml, /重箱 8\+ 人/);
+  assert.match(rbHtml, /门线 ≤5 码/);
+
+  for (const rec of [wrShard.players[0], teShard.players[0]]) {
+    const recHtml = OffensePanels.renderOffensePanelMarkup(rec, { metric: 'tar' });
+    assert.match(recHtml, /15 区域接球目标热图/);
+    assert.match(recHtml, /超预期 YAC/);
+    assert.match(recHtml, /FTN 漏接率/);
+    assert.match(recHtml, /pbp_participation/);
+  }
 });

@@ -75,6 +75,7 @@ export default [
         JFFLAtlasScoring: 'writable',
         JFFLAtlasRadar: 'writable',
         JFFLAtlasKCards: 'writable',
+        JFFLAtlasOffensePanels: 'writable',
         JFFLAtlasApp: 'writable',
         JFFLSkin: 'readonly',
         JFFLSkinSet: 'readonly',

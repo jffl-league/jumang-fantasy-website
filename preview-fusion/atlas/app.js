@@ -20,6 +20,9 @@
     root.JFFLAtlasRadar || (typeof require === 'function' ? require('./radar.js') : null);
   const kCardsMod =
     root.JFFLAtlasKCards || (typeof require === 'function' ? require('./k-cards.js') : null);
+  const offenseMod =
+    root.JFFLAtlasOffensePanels ||
+    (typeof require === 'function' ? require('./panels-offense.js') : null);
 
   const $ = (s) => (typeof document !== 'undefined' ? document.querySelector(s) : null);
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
@@ -397,6 +400,12 @@
             ? kCardsMod.renderKickerCardsMarkup(player, axes, overrides)
             : radarMod.renderDualRadarMarkup(player, axes, overrides);
 
+        const offHtml =
+          offenseMod && ['QB', 'RB', 'WR', 'TE'].includes(summary.pos)
+            ? offenseMod.renderOffensePanelMarkup(player)
+            : '';
+        const panelBody = offHtml || renderPanelPreviewMarkup(player);
+
         host.innerHTML =
           `<div class="atlas-profile-head">` +
           `<div class="atlas-profile-id"><span class="avatar atlas-avatar-lg">${imgHtml}</span>` +
@@ -414,10 +423,16 @@
             player.rawPosition || player.position
           ) +
           ratingMarkup +
-          `<div id="atlas-position-panel">${renderPanelPreviewMarkup(player)}</div>`;
+          `<div id="atlas-position-panel">${panelBody}</div>`;
 
         if (summary.pos !== 'K') {
           radarMod.bindRadarInteractions(host, player, axes, overrides);
+        }
+        const panelHost = host.querySelector('#atlas-position-panel');
+        if (offHtml && panelHost && offenseMod) {
+          offenseMod.bindOffensePanelInteractions(panelHost, player, {
+            onJumpPlayer: (rid) => void selectPlayer(rid),
+          });
         }
         images();
       } catch (_err) {

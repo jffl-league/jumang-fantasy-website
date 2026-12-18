@@ -30,7 +30,7 @@ JFFL-Fantasy-Web/
 │   │   ├── sync-status.json     可选只读同步健康状态快照（由 --write-status 生成）
 │   │   ├── rookie/              新人盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
 │   │   └── salarycap/           工资帽盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
-│   ├── atlas/                   球员数据图鉴多页前端（index.html / atlas.css / scoring.js / radar.js / k-cards.js / app.js）
+│   ├── atlas/                   球员数据图鉴多页前端（index.html / atlas.css / scoring.js / radar.js / k-cards.js / panels-offense.js / app.js）
 │   │   └── data/                球员图鉴 2026 常规赛 8 位置分片与索引（atlas-index.json + players-*.json）
 │   ├── build-long.cjs           周报长图增量构建入口（支持 --league=<slug>）
 │   ├── longreport.cjs           长图 DOM 渲染模板
@@ -263,8 +263,8 @@ npm run check:all
   - 主站导航接入「球员图鉴」入口并新增 Vite MPA 入口 [preview-fusion/atlas/index.html](preview-fusion/atlas/index.html) 与 [preview-fusion/entries/atlas.js](preview-fusion/entries/atlas.js)，全面继承荣耀版 / 经典版双皮肤；
   - 新增前端计分镜像与动态评级重算引擎 [preview-fusion/atlas/scoring.js](preview-fusion/atlas/scoring.js)（支持 `精英盟` / `新人盟` / `工资帽盟` 实时重算实际得分及 P25/P90 并同步更新雷达下限/上限评级），以及全库姓名/8 位置（+工资帽 `DT/DE/LB/CB/S` 细分）/球队筛选总览页 [preview-fusion/atlas/app.js](preview-fusion/atlas/app.js)；
   - 完成通用双八维雷达图 [preview-fusion/atlas/radar.js](preview-fusion/atlas/radar.js)（`S+` 边界越界、`BEST` 标记、`N/A` 虚线桥接与交互查验）、K 六卡组件 [preview-fusion/atlas/k-cards.js](preview-fusion/atlas/k-cards.js) 及离线回归测试 `tests/frontend/atlas.test.mjs`。
-- [ ] **Task 7：进攻端 4 位置全量面板（QB / RB / WR / TE）**
-  - 补齐 RB / WR 从 nflverse 原始数据从零重建链路，完成红区漏斗、方向热图、路线与 YAC、盯人/区域覆盖矩阵。
+- [x] **Task 7：进攻端 4 位置全量面板（QB / RB / WR / TE）**
+  - 完成 [preview-fusion/atlas/panels-offense.js](preview-fusion/atlas/panels-offense.js)：QB 15 区域传球落点热图（尝试/完成率/码数/EPA/CPOE 切换）+ FTN 口袋/假跑/突袭拆解 + 头号接球手跳转、RB 七方向冲球通道 + 轻/重箱对抗与红区门线漏斗、WR/TE 15 区域目标热图 + YAC 超预期/漏接率/对抗接球与 `pbp_participation` 优雅降级说明，并纳入 `tests/frontend/atlas.test.mjs` 回归覆盖。
 - [ ] **Task 8：防守端 IDP 3 位置 + 踢球手 K 全量面板（DL / LB / DB / K）**
   - 兼容精英/新人盟（`DL / LB / DB`）与工资帽盟（`DT / DE / LB / CB / S`）细分位置筛选，完成冲传/传球区/球权事件与 K 门框分布。
 - [ ] **Task 9：全量 2026 数据对账校验、CC BY-SA 4.0 合规署名与上线验收**

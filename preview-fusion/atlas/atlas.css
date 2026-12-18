@@ -483,6 +483,213 @@ header nav a {
   font-size: 14px;
 }
 
+.atlas-off-section {
+  background: var(--atlas-ring-even);
+  border: 1px solid var(--atlas-card-border);
+  border-radius: 12px;
+  padding: 12px;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.atlas-metric-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.atlas-metric-pill {
+  background: var(--atlas-card-bg);
+  color: inherit;
+  border: 1px solid var(--atlas-card-border);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.atlas-metric-pill.active {
+  border-color: var(--accent, #51dec7);
+  background: #51dec71f;
+  font-weight: 700;
+}
+
+.atlas-zone-grid {
+  display: grid;
+  grid-template-columns: 74px repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.atlas-zone-corner,
+.atlas-zone-colh,
+.atlas-zone-rowh {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--muted, #9aa8bd);
+  padding: 4px;
+}
+
+.atlas-zone-cell {
+  border: 1px solid var(--atlas-card-border);
+  border-radius: 8px;
+  padding: 8px 6px;
+  color: inherit;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.atlas-zone-cell strong {
+  font-size: 14px;
+}
+
+.atlas-zone-cell small,
+.atlas-lane-cell small {
+  font-size: 10px;
+  color: var(--muted, #9aa8bd);
+}
+
+.atlas-zone-readout {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--atlas-card-bg);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--white, #eef3f8);
+}
+
+.atlas-lane-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.atlas-lane-cell {
+  border: 1px solid var(--atlas-card-border);
+  border-radius: 8px;
+  padding: 8px 4px;
+  color: inherit;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.atlas-lane-cell span {
+  font-size: 10px;
+  color: var(--muted, #9aa8bd);
+}
+
+.atlas-lane-cell strong {
+  font-size: 14px;
+}
+
+.atlas-split-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.atlas-split-card {
+  background: var(--atlas-card-bg);
+  border: 1px solid var(--atlas-card-border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.atlas-split-card span,
+.atlas-split-card small {
+  font-size: 11px;
+  color: var(--muted, #9aa8bd);
+}
+
+.atlas-split-card strong {
+  font-size: 15px;
+}
+
+.atlas-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.atlas-box-compare,
+.atlas-funnel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.atlas-box-row,
+.atlas-funnel > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.atlas-funnel > div {
+  background: var(--atlas-card-bg);
+  border: 1px solid var(--atlas-card-border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  margin-bottom: 0;
+}
+
+.atlas-mini-table-wrap {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.atlas-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.atlas-mini-table th,
+.atlas-mini-table td {
+  padding: 7px 8px;
+  text-align: left;
+  border-bottom: 1px solid #ffffff12;
+}
+
+.atlas-link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent, #51dec7);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.atlas-degraded-note {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent, #ffca72);
+  background: #ffffff08;
+  font-size: 12px;
+  color: var(--muted, #b4c2d4);
+}
+
 @media (max-width: 1060px) {
   .atlas-workspace {
     grid-template-columns: 1fr;
@@ -492,8 +699,13 @@ header nav a {
 @media (max-width: 720px) {
   .atlas-radars,
   .atlas-k-grid,
-  .atlas-mini-grid {
+  .atlas-mini-grid,
+  .atlas-split-grid,
+  .atlas-two-col {
     grid-template-columns: 1fr;
+  }
+  .atlas-lane-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .atlas-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
