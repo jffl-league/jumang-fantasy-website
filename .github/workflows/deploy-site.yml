@@ -75,13 +75,13 @@ jobs:
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_REF: ${{ inputs.ref }}
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if [[ "$EVENT_NAME" == "workflow_run" ]]; then
             rm -rf /tmp/handoff
-            if ! gh run download "$SOURCE_RUN_ID" --name sync-deploy-handoff --dir /tmp/handoff; then
-              echo "No sync-deploy-handoff artifact found for run $SOURCE_RUN_ID; skipping deploy."
-              echo "should_run=false" >> "$GITHUB_OUTPUT"
-              exit 0
+            if ! gh run download "$SOURCE_RUN_ID" --repo "$GH_REPO" --name sync-deploy-handoff --dir /tmp/handoff; then
+              echo "::error::Failed to download sync-deploy-handoff artifact for run $SOURCE_RUN_ID."
+              exit 1
             fi
             decision="$(python3 - <<'PY'
           import json
