@@ -25,6 +25,10 @@ const LeagueRegistry = require('../../preview-fusion/league-registry.js');
 const Pwa = require('../../preview-fusion/pwa.js');
 const Utils = require('../../preview-fusion/shared/utils.js');
 const SiteNav = require('../../preview-fusion/shared/site-nav.js');
+globalThis.JFFLUtils = Utils;
+const Standings = require('../../preview-fusion/standings.js');
+globalThis.JFFLStandings = Standings;
+const MatchDetail = require('../../preview-fusion/match-detail.js');
 require('../../preview-fusion/pbp-chart.js');
 const PbpChart = globalThis.JFFLPbpChart;
 
@@ -1382,4 +1386,224 @@ test('shared/utils and shared/site-nav expose reusable helpers for MPA pages', (
   const items = SiteNav.buildSiteNavItems({ basePath: '../', includeAtlas: true });
   assert.equal(items.length, 5);
   assert.equal(items[4].href, '../atlas/');
+});
+
+test('match-detail slotDuel computes cents-rounded diffs, mixed actual/projected, and slot ordering', () => {
+  const prevLeague = globalThis.league;
+  const prevBye = globalThis.byeTeams;
+  globalThis.byeTeams = new Set(['DAL']);
+  globalThis.league = {
+    teams: Array.from({ length: 16 }, (_, i) => ({ id: i + 1 })),
+    rules: {
+      rosterSlots: ['QB', 'RB', 'RB', 'K'],
+    },
+  };
+  try {
+    const away = {
+      id: 1,
+      abbrev: 'AWY',
+      name: 'Away',
+      roster: [
+        {
+          group: 'starter',
+          slot: 'QB',
+          name: 'Cam Ward',
+          nflTeam: 'TEN',
+          position: 'QB',
+          points: null,
+          projected: 27.85682475,
+          scoringContributions: {},
+        },
+        {
+          group: 'starter',
+          slot: 'RB',
+          name: 'RB Two',
+          nflTeam: 'BUF',
+          position: 'RB',
+          points: 30.0,
+          projected: 15.0,
+          scoringContributions: {},
+        },
+        {
+          group: 'starter',
+          slot: 'RB',
+          name: 'RB One',
+          nflTeam: 'DET',
+          position: 'RB',
+          points: null,
+          projected: 25.0,
+          scoringContributions: {},
+        },
+      ],
+    };
+    const home = {
+      id: 2,
+      abbrev: 'HME',
+      name: 'Home',
+      roster: [
+        {
+          group: 'starter',
+          slot: 'QB',
+          name: 'Dak Prescott',
+          nflTeam: 'DAL',
+          position: 'QB',
+          points: null,
+          projected: 26.93183353,
+          scoringContributions: {},
+        },
+        {
+          group: 'starter',
+          slot: 'RB',
+          name: 'Home RB',
+          nflTeam: 'KC',
+          position: 'RB',
+          points: null,
+          projected: 18.0,
+          scoringContributions: {},
+        },
+        {
+          group: 'starter',
+          slot: 'K',
+          name: 'Home K',
+          nflTeam: 'BAL',
+          position: 'K',
+          points: 11.5,
+          projected: 9.0,
+          scoringContributions: {},
+        },
+      ],
+    };
+    const html = MatchDetail.slotDuel(home, away);
+    // 27.86 vs 26.93 -> +0.93 (not +0.92)
+    assert.match(html, /<em>\+0\.93<\/em><span class="sd-verdict-tag">预计<\/span>/);
+    // RB One (25.00 projected) pairs first against Home RB (18.00 projected) -> +7.00 预计
+    assert.match(html, /<em>\+7\.00<\/em><span class="sd-verdict-tag">预计<\/span>/);
+    // RB Two (30.00 actual) vs empty Home RB slot (0.00) -> +30.00 预计
+    assert.match(html, /<em>\+30\.00<\/em><span class="sd-verdict-tag">预计<\/span>/);
+    // Empty Away K slot (0.00) vs Home K (11.50 actual) -> +11.50 预计
+    assert.match(html, /<em>\+11\.50<\/em><span class="sd-verdict-tag">预计<\/span>/);
+
+    // Mixed actual vs projected in same slot: 30.00 actual vs 18.00 projected -> AWY +12.00 预计
+    const mixedAway = {
+      id: 1,
+      abbrev: 'AWY',
+      name: 'Away',
+      roster: [
+        {
+          group: 'starter',
+          slot: 'QB',
+          name: 'QB A',
+          nflTeam: 'TEN',
+          position: 'QB',
+          points: 30.0,
+          projected: 15.0,
+          scoringContributions: {},
+        },
+      ],
+    };
+    const mixedHome = {
+      id: 2,
+      abbrev: 'HME',
+      name: 'Home',
+      roster: [
+        {
+          group: 'starter',
+          slot: 'QB',
+          name: 'QB H',
+          nflTeam: 'KC',
+          position: 'QB',
+          points: null,
+          projected: 18.0,
+          scoringContributions: {},
+        },
+      ],
+    };
+    globalThis.league.rules.rosterSlots = ['QB'];
+    const mixedHtml = MatchDetail.slotDuel(mixedHome, mixedAway);
+    assert.match(
+      mixedHtml,
+      /<b>AWY<\/b><em>\+12\.00<\/em><span class="sd-verdict-tag">预计<\/span>/
+    );
+  } finally {
+    globalThis.league = prevLeague;
+    globalThis.byeTeams = prevBye;
+  }
+});
+
+test('match-detail orderStarters aligns slots for 15-slot and 14-slot leagues and roster avoids dangling separators', () => {
+  const scrambled15 = [
+    { group: 'starter', slot: 'K', name: 'K1', projected: 9 },
+    { group: 'starter', slot: 'DB', name: 'DB_low', projected: 10 },
+    { group: 'starter', slot: 'FLEX', name: 'FLX', projected: 15 },
+    { group: 'starter', slot: 'QB', name: 'QB1', projected: 28 },
+    { group: 'starter', slot: 'DB', name: 'DB_high', projected: 16 },
+    { group: 'starter', slot: 'TE', name: 'TE1', projected: 12 },
+  ];
+  const slots15 = [
+    'QB',
+    'RB',
+    'RB',
+    'WR',
+    'WR',
+    'TE',
+    'FLEX',
+    'LB',
+    'DL',
+    'DL',
+    'DB',
+    'DB',
+    'DP',
+    'D/ST',
+    'K',
+  ];
+  assert.deepEqual(
+    MatchDetail.orderStarters(scrambled15, slots15).map((p) => p.name),
+    ['QB1', 'TE1', 'FLX', 'DB_high', 'DB_low', 'K1']
+  );
+
+  const slots14 = [
+    'QB',
+    'RB',
+    'RB',
+    'WR',
+    'WR',
+    'TE',
+    'FLEX',
+    'DT',
+    'DE',
+    'LB',
+    'CB',
+    'S',
+    'D/ST',
+    'K',
+  ];
+  const scrambled14 = [
+    { group: 'starter', slot: 'S', name: 'S1', projected: 14 },
+    { group: 'starter', slot: 'CB', name: 'CB1', projected: 13 },
+    { group: 'starter', slot: 'QB', name: 'QB1', projected: 26 },
+  ];
+  assert.deepEqual(
+    MatchDetail.orderStarters(scrambled14, slots14).map((p) => p.name),
+    ['QB1', 'CB1', 'S1']
+  );
+
+  const rosterHtml = MatchDetail.roster({
+    name: 'Test Team',
+    managers: [{ name: 'Mgr' }],
+    roster: [
+      {
+        group: 'bench',
+        slot: 'BE',
+        name: 'NoPos Player',
+        nflTeam: null,
+        position: null,
+        points: null,
+        projected: null,
+        scoringContributions: null,
+      },
+    ],
+  });
+  assert.match(rosterHtml, /<small>FA<\/small>/);
+  assert.doesNotMatch(rosterHtml, /FA · /);
+  assert.doesNotMatch(rosterHtml, /null/);
 });

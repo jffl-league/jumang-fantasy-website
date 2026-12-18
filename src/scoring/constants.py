@@ -65,11 +65,11 @@ DEFAULT_POSITION_MAP: dict[int, str] = {
     3: "WR",
     4: "TE",
     5: "K",
-    8: "DT",
-    9: "DE",
-    10: "LB",
-    11: "CB",
-    12: "S",
+    9: "DT",
+    10: "DE",
+    11: "LB",
+    12: "CB",
+    13: "S",
     16: "D/ST",
 }
 

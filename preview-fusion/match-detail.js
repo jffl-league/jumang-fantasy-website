@@ -92,20 +92,24 @@
     209: '防守 1 分安全分',
   };
 
+  const validNum = (n) => typeof n === 'number' && Number.isFinite(n);
+  const cents = (n) => Math.round(Number(n.toFixed(2)) * 100);
+  const projRank = (p) => (validNum(p?.projected) ? p.projected : -Infinity);
+  const byProjDesc = (a, b) =>
+    projRank(b) - projRank(a) || String(a?.name || '').localeCompare(String(b?.name || ''));
+
   function playerPerformance(p) {
-    const valid = (n) => typeof n === 'number' && Number.isFinite(n);
-    if (!valid(p.points))
-      return valid(p.projected)
+    if (!validNum(p.points))
+      return validNum(p.projected)
         ? {
             tone: 'projected',
             label: '预计',
             description: `比赛尚未开始，显示 ESPN 预计分 ${p.projected.toFixed(2)}，并非已完赛成绩；赛后同步后自动替换为实际得分`,
           }
         : { tone: 'neutral', label: '', description: '实际得分尚未提供' };
-    if (!valid(p.projected))
+    if (!validNum(p.projected))
       return { tone: 'neutral', label: '', description: '预计得分尚未提供，暂不比较' };
-    const cents = (n) => Math.round(Number(n.toFixed(2)) * 100),
-      delta = (cents(p.points) - cents(p.projected)) / 100;
+    const delta = (cents(p.points) - cents(p.projected)) / 100;
     return delta > 0
       ? {
           tone: 'up',
@@ -122,7 +126,7 @@
   }
 
   const shownPoints = (p) =>
-    !Number.isFinite(p.points) && Number.isFinite(p.projected) ? p.projected : p.points;
+    !validNum(p.points) && validNum(p.projected) ? p.projected : p.points;
 
   function performanceClass(p) {
     const perf = playerPerformance(p);
@@ -138,24 +142,38 @@
   function player(p) {
     const performance = playerPerformance(p);
     const injury = injuries[p.injuryStatus] ?? p.injuryStatus;
-    const parts = Object.entries(p.scoringContributions).filter(([, v]) => v !== 0);
+    const bye = p.nflTeam && (root.byeTeams instanceof Set ? root.byeTeams.has(p.nflTeam) : false);
+    const meta = [p.nflTeam || 'FA', p.position].filter(Boolean).join(' · ');
+    const parts = Object.entries(p.scoringContributions || {}).filter(([, v]) => v !== 0);
     const pending = performance.tone === 'projected';
     const value = shownPoints(p);
     const breakdown = pending
       ? '颜色规则：绿色 ▲ 表示实际得分高于预计，红色 ▼ 表示低于预计，与预计持平不着色。'
-      : p.points === null
+      : p.points === null || p.points === undefined
         ? 'ESPN 尚未提供该球员本赛周的实际得分。'
         : `本周得分：${fixed(p.points)}${parts.length ? '<ul>' + parts.map(([k, v]) => `<li>${esc(stats[k] || '统计项 ' + k)}：${fixed(v)} 分</li>`).join('') + '</ul>' : ''}`;
-    return `<details class="player-row"><summary><span class="slot">${esc(p.slot)}</span>${avatar(p.photo, p.name, 'player-photo')}<span class="player-name"><b>${esc(p.name)}</b><small>${esc(p.nflTeam)} · ${esc(p.position)}${injury ? ` <em>${esc(injury)}</em>` : ''}</small></span><span class="player-number">${fixed(p.projected)}</span><strong class="player-number player-actual performance-${performance.tone}" title="${esc(performance.description)}" aria-label="${pending ? '预计得分' : '实际得分'} ${fixed(value)}；${esc(performance.description)}"><span>${fixed(value)}</span>${performance.label ? `<small class="player-performance">${esc(performance.label)}</small>` : ''}</strong></summary><div class="player-breakdown"><div class="performance-${performance.tone}">${esc(performance.description)}。${pending ? '' : `比较基准：本次 ESPN 快照的球员预计得分 ${fixed(p.projected)}。`}</div>${breakdown}<span>按联盟自定义规则，直接使用 ESPN 计分结果。</span></div></details>`;
+    return `<details class="player-row"><summary><span class="slot">${esc(p.slot)}</span>${avatar(p.photo, p.name, 'player-photo')}<span class="player-name"><b>${esc(p.name)}</b><small>${esc(meta)}${bye ? ' <em>轮空</em>' : ''}${injury ? ` <em>${esc(injury)}</em>` : ''}</small></span><span class="player-number">${fixed(p.projected)}</span><strong class="player-number player-actual performance-${performance.tone}" title="${esc(performance.description)}" aria-label="${pending ? '预计得分' : '实际得分'} ${fixed(value)}；${esc(performance.description)}"><span>${fixed(value)}</span>${performance.label ? `<small class="player-performance">${esc(performance.label)}</small>` : ''}</strong></summary><div class="player-breakdown"><div class="performance-${performance.tone}">${esc(performance.description)}。${pending ? '' : `比较基准：本次 ESPN 快照的球员预计得分 ${fixed(p.projected)}。`}</div>${breakdown}<span>按联盟自定义规则，直接使用 ESPN 计分结果。</span></div></details>`;
   }
 
-  function orderStarters(players) {
-    const flex = players.filter((p) => p.slot === 'FLEX' || p.slotId === 23);
-    if (!flex.length) return players;
-    const rest = players.filter((p) => p.slot !== 'FLEX' && p.slotId !== 23);
-    let after = rest.map((p) => p.slot === 'TE' || p.slotId === 6).lastIndexOf(true);
-    if (after < 0) after = rest.map((p) => ['QB', 'RB', 'WR'].includes(p.slot)).lastIndexOf(true);
-    return [...rest.slice(0, after + 1), ...flex, ...rest.slice(after + 1)];
+  function orderStarters(players, rosterSlots) {
+    const slots =
+      Array.isArray(rosterSlots) && rosterSlots.length
+        ? rosterSlots
+        : root.JFFLStandings?.resolveLeagueRules?.(root.league)?.rosterSlots || [];
+    if (!slots.length) return [...players].sort(byProjDesc);
+    const pool = {};
+    for (const p of players) {
+      const s = String(p?.slot || '');
+      (pool[s] = pool[s] || []).push(p);
+    }
+    for (const list of Object.values(pool)) list.sort(byProjDesc);
+    const ordered = [];
+    for (const s of slots) {
+      const hit = pool[s]?.shift();
+      if (hit) ordered.push(hit);
+    }
+    const leftovers = Object.values(pool).flat().sort(byProjDesc);
+    return [...ordered, ...leftovers];
   }
 
   function roster(t) {
@@ -166,10 +184,10 @@
       'ir',
     ]
       .map((g) => {
-        const a = t.roster.filter((p) => p.group === g);
-        return a.length
-          ? `<div class="roster-group-title"><b>${{ starter: '首发阵容', bench: '替补席', ir: '伤病储备' }[g]} · ${a.length}</b><span>预计</span><span>得分/预计</span></div>${(g === 'starter' ? orderStarters(a) : a).map(player).join('')}`
-          : '';
+        const a = (t.roster || []).filter((p) => p.group === g);
+        if (!a.length) return '';
+        const list = g === 'starter' ? orderStarters(a) : [...a].sort(byProjDesc);
+        return `<div class="roster-group-title"><b>${{ starter: '首发阵容', bench: '替补席', ir: '伤病储备' }[g]} · ${a.length}</b><span>预计</span><span>得分/预计</span></div>${list.map(player).join('')}`;
       })
       .join('')}</div>`;
   }
@@ -204,7 +222,6 @@
   }
 
   function slotDuel(h, a) {
-    const valid = (n) => typeof n === 'number' && Number.isFinite(n);
     const photo = (p) => (p ? avatar(p.photo, p.name, 'player-photo') : '');
     const byeSet = root.byeTeams || new Set();
     const statusTag = (p) => {
@@ -229,7 +246,7 @@
     };
     const nameCell = (p, away) =>
       p
-        ? `<div class="sd-name${away ? ' away' : ''}"><b>${esc(p.name)}</b><small>${esc(p.nflTeam)} · ${esc(p.position)}${statusTag(p)}</small></div>`
+        ? `<div class="sd-name${away ? ' away' : ''}"><b>${esc(p.name)}</b><small>${esc([p.nflTeam || 'FA', p.position].filter(Boolean).join(' · '))}${statusTag(p)}</small></div>`
         : '<div class="sd-name sd-empty">—</div>';
     const ptsCell = (p) =>
       p
@@ -241,35 +258,48 @@
       `<div class="sd-verdict">${teamMark(t)}<b>${esc(shortName(t))}</b>${tag === '暂领先' ? `<span class="sd-verdict-tag">暂领先</span>` : `<em>+${d.toFixed(2)}</em>${tag ? `<span class="sd-verdict-tag">${tag}</span>` : ''}`}</div>`;
     const verdict = (ap, hp) => {
       if (!h || !a) return '<div class="sd-verdict sd-verdict-wait">轮空</div>';
-      const av = ap?.points,
-        hv = hp?.points,
-        pv = ap?.projected,
-        qv = hp?.projected;
-      const da = valid(av) && valid(hv) ? Math.abs(av - hv) : null;
-      const dp = valid(pv) && valid(qv) ? Math.abs(pv - qv) : null;
-      if (da !== null) {
-        if (da < 0.005) return '<div class="sd-verdict sd-verdict-tie">平手 (TIE)</div>';
-        return verdictMark(av > hv ? a : h, da, '');
+      if (!ap && !hp) return '<div class="sd-verdict sd-verdict-wait">待计分</div>';
+      const aHasActual = validNum(ap?.points);
+      const hHasActual = validNum(hp?.points);
+      const aVal = aHasActual ? ap.points : validNum(ap?.projected) ? ap.projected : !ap ? 0 : null;
+      const hVal = hHasActual ? hp.points : validNum(hp?.projected) ? hp.projected : !hp ? 0 : null;
+      if (validNum(aVal) && validNum(hVal)) {
+        const diffCents = cents(aVal) - cents(hVal);
+        const bothActual = aHasActual && hHasActual;
+        if (diffCents === 0) {
+          return `<div class="sd-verdict sd-verdict-tie">${bothActual ? '平手 (TIE)' : '预计平手'}</div>`;
+        }
+        return verdictMark(
+          diffCents > 0 ? a : h,
+          Math.abs(diffCents) / 100,
+          bothActual ? '' : '预计'
+        );
       }
-      if (dp !== null) {
-        if (dp < 0.005) return '<div class="sd-verdict sd-verdict-tie">预计平手</div>';
-        return verdictMark(pv > qv ? a : h, dp, '预计');
+      if (validNum(aVal) || validNum(hVal)) {
+        return verdictMark(validNum(aVal) ? a : h, validNum(aVal) ? aVal : hVal, '暂领先');
       }
-      if (valid(av) || valid(hv))
-        return verdictMark(valid(av) ? a : h, valid(av) ? av : hv, '暂领先');
       return '<div class="sd-verdict sd-verdict-wait">待计分</div>';
     };
     const slots = root.JFFLStandings.resolveLeagueRules(root.league).rosterSlots;
-    const seen = {},
-      rows = slots
-        .map((s) => {
-          const i = seen[s] || 0;
-          seen[s] = i + 1;
-          const hp = (h?.roster || []).filter((p) => p.group === 'starter' && p.slot === s)[i],
-            ap = (a?.roster || []).filter((p) => p.group === 'starter' && p.slot === s)[i];
-          return `<div class="sd-row"><div class="sd-photo">${photo(ap)}</div>${nameCell(ap, true)}${ptsCell(ap)}<div class="sd-slot">${esc(s)}</div>${verdict(ap, hp)}${ptsCell(hp)}${nameCell(hp, false)}<div class="sd-photo">${photo(hp)}</div></div>`;
-        })
-        .join('');
+    const groupBySlot = (team) => {
+      const pool = {};
+      for (const p of team?.roster || []) {
+        if (p.group !== 'starter') continue;
+        const key = String(p.slot || '');
+        (pool[key] = pool[key] || []).push(p);
+      }
+      for (const list of Object.values(pool)) list.sort(byProjDesc);
+      return pool;
+    };
+    const hPool = groupBySlot(h);
+    const aPool = groupBySlot(a);
+    const rows = slots
+      .map((s) => {
+        const hp = hPool[s]?.shift() || null;
+        const ap = aPool[s]?.shift() || null;
+        return `<div class="sd-row"><div class="sd-photo">${photo(ap)}</div>${nameCell(ap, true)}${ptsCell(ap)}<div class="sd-slot">${esc(s)}</div>${verdict(ap, hp)}${ptsCell(hp)}${nameCell(hp, false)}<div class="sd-photo">${photo(hp)}</div></div>`;
+      })
+      .join('');
     const plainRow = (ap, hp) =>
       `<div class="sd-row sd-plain"><div class="sd-photo">${photo(ap)}</div>${nameCell(ap, true)}${ptsCell(ap)}<div class="sd-slot-plain"></div><div class="sd-verdict-plain"></div>${ptsCell(hp)}${nameCell(hp, false)}<div class="sd-photo">${photo(hp)}</div></div>`;
     const groupRows = (label, group) => {
@@ -310,6 +340,7 @@
     const st = root.JFFLStandings;
     delete $('#detail-content').dataset.openMatchId;
     const t = byIdFn(id);
+    if (!t) return;
     show(
       `<div class="team-profile"><h2>${esc(t.name)}</h2><p>经理：${esc(managerFn(t))}</p><p>ESPN 昵称：${esc(nicknameFn(t) || '未提供')}</p><p>排名 ${t.rank ?? '—'} · ${t.wins} 胜 ${t.losses} 负 ${t.ties} 平</p><p>总得分 ${fixed(t.pointsFor)} · 总失分 ${fixed(t.pointsAgainst)}</p>${leagueData.oddsModel?.status === 'ready' ? `<div class="team-model-summary"><b>JFFL 模型估计</b><p>晋级概率 ${esc(st.oddsLabel(t.playoffOdds))} · 分区冠军 ${esc(st.oddsLabel(t.divisionTitleOdds))}</p><p>最可能战绩 ${st.recordText(t.projectedRecord)} · 平均预期胜场 ${fixed(t.expectedWins)}</p><small>基于 ${stamp(leagueData.oddsModel.sourceAsOf)} 的快照；不代表锁定或出局。</small></div>` : ''}</div><p class="section-note">第 ${leagueData.week} 周 · ${stamp(leagueData.syncedAt)}（北京时间）</p>${roster(t)}`,
       'TEAM & ROSTER · ESPN'
@@ -320,7 +351,9 @@
     playerPerformance,
     shownPoints,
     performanceClass,
+    player,
     orderStarters,
+    roster,
     fitWideDetailBlocks,
     slotDuel,
     openMatch,
