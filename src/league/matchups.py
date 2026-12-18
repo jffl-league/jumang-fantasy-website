@@ -70,42 +70,67 @@ def rebuild_matchup(src, week, now):
     return match
 
 
+def _pos_num(v: object) -> float | None:
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+        return float(v)
+    return None
+
+
 def sync_projection(side_dst, side_src, match, baseline_synced_at, is_final):
     """刷新本周预计分，并按对局状态给出正确的比较口径。"""
-    proj = side_src.get("totalProjectedPointsLive")
-    if not isinstance(proj, (int, float)):
-        proj = side_src.get("totalProjectedPoints")
-    if not isinstance(proj, (int, float)) or proj <= 0:
-        return
     old = side_dst.get("projected")
     prev_change = side_dst.get("projectionChange") or {}
     wt = match.get("winTrend") or {}
 
     if is_final:
+        # 完赛后优先取赛前总预计分，回退已记录基线或实时预计分，再按两位小数差值结算。
+        proj = (
+            _pos_num(side_src.get("totalProjectedPoints"))
+            or _pos_num(old)
+            or _pos_num(side_src.get("totalProjectedPointsLive"))
+        )
         final_pts = side_dst.get("points")
-        if not isinstance(final_pts, (int, float)):
+        if proj is None or not isinstance(final_pts, (int, float)) or isinstance(final_pts, bool):
             return
-        side_dst["projected"] = round2(proj)
+        proj_r = round2(proj)
+        final_r = round2(final_pts)
+        side_dst["projected"] = proj_r
         side_dst["projectionChange"] = {
-            "delta": round2(final_pts - proj),
-            "previous": round2(proj),
+            "delta": round2(final_r - proj_r),
+            "previous": proj_r,
             "baselineAt": (
                 wt.get("latestObservedAt") or prev_change.get("baselineAt") or baseline_synced_at
             ),
         }
         return
 
-    # 未结束的对局才比较两次检查点之间的预计分；微小波动不重建。
-    if isinstance(old, (int, float)) and abs(proj - old) < PROJ_EPSILON:
+    proj = _pos_num(side_src.get("totalProjectedPointsLive")) or _pos_num(
+        side_src.get("totalProjectedPoints")
+    )
+    if proj is None:
         return
-    previous = old if isinstance(old, (int, float)) else prev_change.get("previous")
-    side_dst["projected"] = round2(proj)
-    if not isinstance(previous, (int, float)):
+
+    # 未结束的对局才比较两次检查点之间的预计分；微小波动不重建。
+    if (
+        isinstance(old, (int, float))
+        and not isinstance(old, bool)
+        and abs(proj - old) < PROJ_EPSILON
+    ):
+        return
+    previous = (
+        old
+        if isinstance(old, (int, float)) and not isinstance(old, bool)
+        else prev_change.get("previous")
+    )
+    proj_r = round2(proj)
+    side_dst["projected"] = proj_r
+    if not isinstance(previous, (int, float)) or isinstance(previous, bool):
         side_dst["projectionChange"] = {"delta": None, "previous": None, "baselineAt": None}
         return
+    prev_r = round2(previous)
     side_dst["projectionChange"] = {
-        "delta": round2(proj - previous),
-        "previous": round2(previous),
+        "delta": round2(proj_r - prev_r),
+        "previous": prev_r,
         "baselineAt": (
             wt.get("latestObservedAt") or prev_change.get("baselineAt") or baseline_synced_at
         ),

@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import copy
+from typing import Any
 
 from src.common.constants import (
     BENCH_SLOTS,
     INJURY_MAP,
     IR_SLOTS,
-    POSITION_MAP,
     PRO_TEAM,
     PROJ_EPSILON,
     SLOT_MAP,
+    resolve_player_position,
 )
 
 
@@ -41,13 +41,34 @@ def canon(value):
     return value
 
 
-def pick_stat(player, week, source):
+def has_week_activity(stat: dict[str, Any] | None) -> bool:
+    """判定 ESPN 周统计块是否反映真实出场/计分活动，而非未开赛的 0.0 占位块。"""
+    if not isinstance(stat, dict):
+        return False
+    raw_st = stat.get("stats")
+    app_st = stat.get("appliedStats")
+    ext_id = str(stat.get("externalId") or "")
+    applied = stat.get("appliedTotal")
+    return bool(
+        raw_st
+        or app_st
+        or ext_id.startswith("401")
+        or (
+            isinstance(applied, (int, float))
+            and not isinstance(applied, bool)
+            and float(applied) != 0.0
+        )
+    )
+
+
+def pick_stat(player, week, source, *, season=None):
     """取指定来源（0=实际 / 1=预测）的单周分块。"""
     for st in player.get("stats") or []:
         if (
             st.get("scoringPeriodId") == week
             and st.get("statSourceId") == source
             and st.get("statSplitTypeId") == 1
+            and (season is None or st.get("seasonId") in (season, None))
         ):
             return st
     return None
@@ -85,7 +106,7 @@ def build_roster_entry(pid, entry, player, base, week, cross_week=False):
     slot_id = entry.get("lineupSlotId")
     base = base or {}
 
-    if actual:
+    if actual and has_week_activity(actual):
         points = round2(actual.get("appliedTotal"))
         contributions = (
             clean_contributions(actual.get("appliedStats"))
@@ -93,20 +114,25 @@ def build_roster_entry(pid, entry, player, base, week, cross_week=False):
             or {}
         )
     else:
-        # 没有本周实际分块时，实际分必须是 null（未开赛 / 尚无实际数据）。
+        # 没有本周有效实际活动时，实际分必须是 null（未开赛 / 尚无实际数据）。
         points = None
         contributions = {}
 
     if proj and proj.get("appliedTotal") is not None:
         projected = round10(proj.get("appliedTotal"))
         old = base.get("projected")
-        # 预测分只有微小波动时沿用基线，避免每次抓取都触发重建
+        # 同周预测分只有微小波动时沿用基线，避免每次抓取都触发重建
         if (
-            isinstance(projected, (int, float))
+            not cross_week
+            and isinstance(projected, (int, float))
+            and not isinstance(projected, bool)
             and isinstance(old, (int, float))
+            and not isinstance(old, bool)
             and abs(projected - old) < PROJ_EPSILON
         ):
             projected = old
+    elif cross_week:
+        projected = None
     else:
         projected = base.get("projected")
 
@@ -116,11 +142,23 @@ def build_roster_entry(pid, entry, player, base, week, cross_week=False):
         or base.get("injuryStatus")
     )
 
+    pro_tid = player.get("proTeamId")
+    if isinstance(pro_tid, int) and not isinstance(pro_tid, bool) and pro_tid in PRO_TEAM:
+        nfl_team = PRO_TEAM[pro_tid]
+    elif pro_tid is None:
+        nfl_team = base.get("nflTeam") or "FA"
+    else:
+        nfl_team = "FA"
+
     return {
         "id": pid,
         "name": player.get("fullName") or base.get("name"),
-        "position": POSITION_MAP.get(player.get("defaultPositionId"), base.get("position")),
-        "nflTeam": PRO_TEAM.get(player.get("proTeamId"), base.get("nflTeam")),
+        "position": resolve_player_position(
+            player.get("defaultPositionId"),
+            player.get("eligibleSlots"),
+            fallback=base.get("position"),
+        ),
+        "nflTeam": nfl_team,
         "slotId": slot_id,
         "slot": SLOT_MAP.get(slot_id, base.get("slot")),
         "group": group_of(slot_id),
@@ -135,7 +173,7 @@ def build_roster_entry(pid, entry, player, base, week, cross_week=False):
 
 
 def build_roster(espn_team, baseline_team, week, cross_week=False):
-    """保持基线 roster 顺序（前端与长图依赖该顺序），ESPN 新球员追加到末尾。"""
+    """保持基线现有在册球员顺序（前端与长图依赖），剔除已离队球员，新球员追加到末尾。"""
     entries = (espn_team.get("roster") or {}).get("entries") or []
     parsed = []
     for entry in entries:
@@ -143,27 +181,19 @@ def build_roster(espn_team, baseline_team, week, cross_week=False):
         pid = player.get("id") or entry.get("playerId")
         if pid is not None:
             parsed.append((pid, entry, player))
+    if not parsed:
+        return []
     by_id = {pid: (entry, player) for pid, entry, player in parsed}
 
     out = []
     seen = set()
     for base in baseline_team.get("roster") or []:
         pid = base.get("id")
-        if pid is None or pid in seen:
+        if pid is None or pid in seen or pid not in by_id:
             continue
         seen.add(pid)
-        if pid in by_id:
-            entry, player = by_id[pid]
-            out.append(build_roster_entry(pid, entry, player, base, week, cross_week))
-        else:
-            kept = copy.deepcopy(base)
-            kept["points"] = None
-            kept["scoringContributions"] = {}
-            if group_of(kept.get("slotId")) == "starter":
-                kept["slotId"] = 20
-                kept["slot"] = SLOT_MAP.get(20, "BENCH")
-                kept["group"] = "bench"
-            out.append(kept)
+        entry, player = by_id[pid]
+        out.append(build_roster_entry(pid, entry, player, base, week, cross_week))
     for pid, entry, player in parsed:
         if pid in seen:
             continue

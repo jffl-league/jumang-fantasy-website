@@ -55,12 +55,18 @@ def _short_badge(team: dict[str, Any] | None) -> str:
     return f"{prefix}**{abbr}**"
 
 
-def _fmt_num(val: Any) -> str:
+def _round1(val: Any) -> float:
     return (
-        f"{float(val):.1f}"
-        if isinstance(val, (int, float)) and not isinstance(val, bool)
-        else "0.0"
+        round(float(val), 1) if isinstance(val, (int, float)) and not isinstance(val, bool) else 0.0
     )
+
+
+def _diff1(a: float, b: float) -> float:
+    return (round(_round1(a) * 10) - round(_round1(b) * 10)) / 10.0
+
+
+def _fmt_num(val: Any) -> str:
+    return f"{_round1(val):.1f}"
 
 
 def render_standings_section(
@@ -139,15 +145,19 @@ def render_matchups_section(league: dict[str, Any]) -> list[str]:
             continue
         at = by_id.get(away.get("teamId"))
         ht = by_id.get(home.get("teamId"))
-        ap, aproj = float(away.get("points") or 0), float(away.get("projected") or 0)
-        hp, hproj = float(home.get("points") or 0), float(home.get("projected") or 0)
+        ap, aproj1 = float(away.get("points") or 0), _round1(away.get("projected"))
+        hp, hproj1 = float(home.get("points") or 0), _round1(home.get("projected"))
         wp = (m.get("winProbability") or {}).get("home")
         wp_txt = f"{float(wp) * 100:.1f}%" if isinstance(wp, (int, float)) else "—"
-        diff = abs(hproj - aproj)
-        fav = _short_badge(ht if hproj >= aproj else at)
+        diff_signed = _diff1(hproj1, aproj1)
+        if diff_signed == 0.0:
+            forecast_txt = "平手 (TIE)"
+        else:
+            fav = _short_badge(ht if diff_signed > 0 else at)
+            forecast_txt = f"{fav} (+{abs(diff_signed):.1f}分)"
         lines.append(
-            f"| {_badge(at)} | **{_fmt_num(ap)}** ({_fmt_num(aproj)}) | "
-            f"{_badge(ht)} | **{_fmt_num(hp)}** ({_fmt_num(hproj)}) | {wp_txt} | {fav} (+{diff:.1f}分) |"
+            f"| {_badge(at)} | **{_fmt_num(ap)}** ({aproj1:.1f}) | "
+            f"{_badge(ht)} | **{_fmt_num(hp)}** ({hproj1:.1f}) | {wp_txt} | {forecast_txt} |"
         )
     lines.append("")
     return lines
@@ -157,19 +167,22 @@ def _slot_starters(
     team: dict[str, Any] | None, slots: tuple[str, ...]
 ) -> list[dict[str, Any] | None]:
     starters = [p for p in ((team or {}).get("roster") or []) if p.get("group") == "starter"]
-    used: set[int] = set()
-    picked: list[dict[str, Any] | None] = []
-    for slot in slots:
-        hit_idx = next(
-            (i for i, p in enumerate(starters) if i not in used and p.get("slot") == slot),
-            None,
+    pool: dict[str, list[dict[str, Any]]] = {}
+    for p in starters:
+        slot_key = str(p.get("slot") or "")
+        pool.setdefault(slot_key, []).append(p)
+    for plist in pool.values():
+        plist.sort(
+            key=lambda x: (
+                float(x["projected"])
+                if isinstance(x.get("projected"), (int, float))
+                and not isinstance(x.get("projected"), bool)
+                else float("-inf"),
+                str(x.get("name") or ""),
+            ),
+            reverse=True,
         )
-        if hit_idx is not None:
-            used.add(hit_idx)
-            picked.append(starters[hit_idx])
-        else:
-            picked.append(None)
-    return picked
+    return [pool[slot].pop(0) if pool.get(slot) else None for slot in slots]
 
 
 def render_duels_section(league: dict[str, Any], cfg: dict[str, Any] | None = None) -> list[str]:
@@ -199,27 +212,40 @@ def render_duels_section(league: dict[str, Any], cfg: dict[str, Any] | None = No
         for slot, ap, hp in zip(slots, a_list, h_list, strict=True):
             aname = f"**{ap.get('name')}** ({ap.get('position', '')})" if ap else "—"
             hname = f"**{hp.get('name')}** ({hp.get('position', '')})" if hp else "—"
-            av = (
+            av_raw = (
                 ap.get("points")
-                if ap and isinstance(ap.get("points"), (int, float))
+                if ap
+                and isinstance(ap.get("points"), (int, float))
+                and not isinstance(ap.get("points"), bool)
                 else (ap.get("projected") if ap else None)
             )
-            hv = (
+            hv_raw = (
                 hp.get("points")
-                if hp and isinstance(hp.get("points"), (int, float))
+                if hp
+                and isinstance(hp.get("points"), (int, float))
+                and not isinstance(hp.get("points"), bool)
                 else (hp.get("projected") if hp else None)
             )
-            if isinstance(av, (int, float)) and isinstance(hv, (int, float)):
-                if abs(av - hv) < 0.01:
+            av_ok = isinstance(av_raw, (int, float)) and not isinstance(av_raw, bool)
+            hv_ok = isinstance(hv_raw, (int, float)) and not isinstance(hv_raw, bool)
+            if (
+                (av_ok or ap is None)
+                and (hv_ok or hp is None)
+                and (ap is not None or hp is not None)
+            ):
+                av1 = _round1(av_raw) if ap is not None else 0.0
+                hv1 = _round1(hv_raw) if hp is not None else 0.0
+                diff_signed = _diff1(av1, hv1)
+                if diff_signed == 0.0:
                     verdict = "平手 (TIE)"
-                elif av > hv:
-                    verdict = f"{_short_badge(at)} (+{av - hv:.1f})"
+                elif diff_signed > 0:
+                    verdict = f"{_short_badge(at)} (+{diff_signed:.1f})"
                 else:
-                    verdict = f"{_short_badge(ht)} (+{hv - av:.1f})"
+                    verdict = f"{_short_badge(ht)} (+{abs(diff_signed):.1f})"
             else:
                 verdict = "待定"
             lines.append(
-                f"| {aname} | **{_fmt_num(av or 0)}** | **{slot}** | {verdict} | **{_fmt_num(hv or 0)}** | {hname} |"
+                f"| {aname} | **{_fmt_num(av_raw)}** | **{slot}** | {verdict} | **{_fmt_num(hv_raw)}** | {hname} |"
             )
         lines.append("")
     return lines

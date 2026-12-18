@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import timedelta, timezone
+from typing import Any
 
 # 北京时间固定 UTC+8（中国无夏令时），避免依赖系统 tzdata
 BJT = timezone(timedelta(hours=8))
@@ -13,11 +15,11 @@ POSITION_MAP: dict[int, str] = {
     3: "WR",
     4: "TE",
     5: "K",
-    8: "DT",
-    9: "DE",
-    10: "LB",
-    11: "CB",
-    12: "S",
+    9: "DT",
+    10: "DE",
+    11: "LB",
+    12: "CB",
+    13: "S",
     16: "D/ST",
 }
 
@@ -75,10 +77,51 @@ NON_SCORING_SLOTS: set[int] = BENCH_SLOTS | IR_SLOTS
 
 # ESPN 用 NORMAL 表示无伤病，league.json 用 ACTIVE
 INJURY_MAP: dict[str, str] = {"NORMAL": "ACTIVE"}
+INACTIVE_INJURY_STATUSES: frozenset[str] = frozenset(
+    {"OUT", "INJURY_RESERVE", "IR", "SUSPENSION", "DOUBTFUL"}
+)
 PROJ_EPSILON = 0.05  # 预测分微小波动不值得重建整张长图
 RECON_TOLERANCE = 0.05  # 比分与首发合计的对账容差（ESPN appliedTotal 为两位小数）
 BYE_FILE = "bye-weeks.json"
 IGNORE_FIELDS: set[str] = {"syncedAt", "lastSync", "standingsUpdatedAt"}
+
+_ELIGIBLE_SLOT_POSITION_PRIORITY: tuple[tuple[int, str], ...] = (
+    (0, "QB"),
+    (2, "RB"),
+    (4, "WR"),
+    (6, "TE"),
+    (17, "K"),
+    (16, "D/ST"),
+    (10, "LB"),
+    (9, "DE"),
+    (8, "DT"),
+    (11, "DL"),
+    (12, "CB"),
+    (13, "S"),
+    (14, "DB"),
+    (15, "DP"),
+)
+
+
+def resolve_player_position(
+    pos_id: Any,
+    eligible_slots: Sequence[int] | None = None,
+    fallback: str | None = None,
+) -> str | None:
+    """Resolve natural player position via `eligibleSlots` priority then `POSITION_MAP`."""
+    if eligible_slots:
+        for slot_id, label in _ELIGIBLE_SLOT_POSITION_PRIORITY:
+            if slot_id in eligible_slots:
+                return label
+    if isinstance(pos_id, int) and not isinstance(pos_id, bool):
+        return POSITION_MAP.get(pos_id, fallback)
+    try:
+        if pos_id is not None and not isinstance(pos_id, bool):
+            return POSITION_MAP.get(int(pos_id), fallback)
+    except (ValueError, TypeError):
+        pass
+    return fallback
+
 
 PRO_TEAM: dict[int, str] = {
     1: "ATL",

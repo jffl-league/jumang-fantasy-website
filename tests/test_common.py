@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from src.common.config import REPO_ROOT, load_league_config
-from src.common.constants import PBP_SLOT_MAP, SLOT_MAP
+from src.common.constants import PBP_SLOT_MAP, POSITION_MAP, SLOT_MAP, resolve_player_position
 from src.common.io import atomic_write, sha256_file
 from src.common.protocol import redact
 
@@ -41,6 +41,21 @@ class TestCommonModules(unittest.TestCase):
 
     def test_redact_masks_secrets(self) -> None:
         self.assertEqual(redact("token=abc xyz", "abc", ""), "token=[REDACTED] xyz")
+
+    def test_position_map_and_resolve_player_position_idp(self) -> None:
+        self.assertEqual(
+            {k: POSITION_MAP[k] for k in (9, 10, 11, 12, 13)},
+            {9: "DT", 10: "DE", 11: "LB", 12: "CB", 13: "S"},
+        )
+        # eligibleSlots takes precedence over defaultPositionId
+        self.assertEqual(resolve_player_position(13, [13, 14, 15, 20, 21]), "S")
+        self.assertEqual(resolve_player_position(12, [12, 14, 15]), "CB")
+        self.assertEqual(resolve_player_position(11, [10, 15]), "LB")
+        self.assertEqual(resolve_player_position(10, [9, 11, 15]), "DE")
+        self.assertEqual(resolve_player_position(9, [8, 11, 15]), "DT")
+        # Fallback to POSITION_MAP when eligibleSlots is absent
+        self.assertEqual(resolve_player_position(13, None), "S")
+        self.assertEqual(resolve_player_position(True, None, fallback="QB"), "QB")
 
 
 if __name__ == "__main__":

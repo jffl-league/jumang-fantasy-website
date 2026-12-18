@@ -6,10 +6,12 @@ from pathlib import Path
 
 from src.espn.checkpoints import resolve_week
 from src.league import release_cli as rc
-from src.league.builder import build_league, validate
+from src.league.builder import build_league, sync_projection, validate
 from src.league.diff import diff_report, substantive_changed
 from src.league.friend_report import sync_friend_report
 from src.league.reconcile import assess_matchups, load_byes
+from src.league.report_full import render_duels_section, render_matchups_section
+from src.league.roster import build_roster
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "preview-fusion" / "data"
@@ -503,6 +505,346 @@ class TestReleaseAndBuild(unittest.TestCase):
 
         builder_path = Path(builder.__file__)
         self.assertLess(len(builder_path.read_text(encoding="utf-8").splitlines()), 260)
+
+    def test_build_roster_drops_departed_handles_fa_and_unplayed_zero_block(self) -> None:
+        espn_team = {
+            "roster": {
+                "entries": [
+                    {
+                        "lineupSlotId": 20,
+                        "playerPoolEntry": {
+                            "player": {
+                                "id": 101,
+                                "fullName": "FA Safety",
+                                "defaultPositionId": 13,
+                                "eligibleSlots": [13, 14, 15, 20, 21],
+                                "proTeamId": 0,
+                                "stats": [
+                                    {
+                                        "scoringPeriodId": 15,
+                                        "statSourceId": 0,
+                                        "statSplitTypeId": 1,
+                                        "appliedTotal": 0.0,
+                                    }
+                                ],
+                            }
+                        },
+                    }
+                ]
+            }
+        }
+        baseline_team = {
+            "roster": [
+                {"id": 101, "name": "FA Safety", "projected": 12.34},
+                {"id": 999, "name": "Dropped Ghost", "slotId": 20, "group": "bench"},
+            ]
+        }
+        roster = build_roster(espn_team, baseline_team, 15, cross_week=True)
+        self.assertEqual([p["id"] for p in roster], [101])
+        self.assertEqual(roster[0]["position"], "S")
+        self.assertEqual(roster[0]["nflTeam"], "FA")
+        self.assertIsNone(roster[0]["points"])
+        self.assertIsNone(roster[0]["projected"])
+
+    def test_sync_projection_final_prefers_pregame_and_rounds_before_diff(self) -> None:
+        side_dst = {
+            "points": 200.144,
+            "projected": 180.0,
+            "projectionChange": {"delta": None, "previous": None, "baselineAt": None},
+        }
+        side_src = {
+            "totalProjectedPoints": 185.346,
+            "totalProjectedPointsLive": 200.144,
+        }
+        sync_projection(side_dst, side_src, {}, "2026-12-15T00:00:00Z", is_final=True)
+        self.assertEqual(side_dst["projected"], 185.35)
+        self.assertEqual(side_dst["projectionChange"]["previous"], 185.35)
+        # round2(200.144)=200.14, round2(185.346)=185.35 -> 200.14 - 185.35 = 14.79
+        self.assertEqual(side_dst["projectionChange"]["delta"], 14.79)
+
+    def test_sync_friend_report_filters_splits_dnp_low_proj_and_rounds_tenths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "preview-fusion" / "data"
+            data_dir.mkdir(parents=True)
+            (data_dir / "friend-report.json").write_text(
+                json.dumps(
+                    {
+                        "season": 2026,
+                        "week": 14,
+                        "markdown": "# Title\n\n## 3. Red\nold\n\n## 4. Duels\n",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            league = {
+                "season": 2026,
+                "week": 14,
+                "syncedAt": "2026-12-15T00:00:00Z",
+                "teams": [{"id": 1, "abbrev": "T1", "logo": "logo.png"}],
+            }
+
+            def _mk_player(pid, name, pos_id, stats, inj="NORMAL", eligible=None):
+                p = {
+                    "id": pid,
+                    "fullName": name,
+                    "defaultPositionId": pos_id,
+                    "injuryStatus": inj,
+                    "stats": stats,
+                }
+                if eligible is not None:
+                    p["eligibleSlots"] = eligible
+                return {"lineupSlotId": 0, "playerPoolEntry": {"player": p}}
+
+            entries = [
+                # Real Boom: +10.0
+                _mk_player(
+                    1,
+                    "Boom Hero",
+                    1,
+                    [
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 0,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 30.0,
+                            "stats": {"3": 300},
+                        },
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 1,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 20.0,
+                        },
+                    ],
+                ),
+                # Real Bust with tenths-rounding: -0.54 -> -0.5 vs 18.46 -> 18.5 => -19.0 (not -18.9)
+                _mk_player(
+                    2,
+                    "Bears D/ST",
+                    16,
+                    [
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 0,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": -0.54,
+                            "appliedStats": {"125": -3},
+                        },
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 1,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 18.46,
+                        },
+                    ],
+                ),
+                # DNP OUT with 0.0 actual -> must be excluded from Bust
+                _mk_player(
+                    3,
+                    "Injured Zero",
+                    3,
+                    [
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 0,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 0.0,
+                            "externalId": "401999",
+                        },
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 1,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 24.8,
+                        },
+                    ],
+                    inj="OUT",
+                ),
+                # Low projection (< 5.0) -> must be excluded
+                _mk_player(
+                    4,
+                    "Low Proj",
+                    2,
+                    [
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 0,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 15.0,
+                        },
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 1,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 4.9,
+                        },
+                    ],
+                ),
+                # Unplayed empty 0.0 placeholder (no stats/appliedStats/externalId) -> excluded
+                _mk_player(
+                    5,
+                    "Unplayed Zero",
+                    4,
+                    [
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 0,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 0.0,
+                        },
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 1,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 14.0,
+                        },
+                    ],
+                ),
+                # Wrong season & split=0 -> excluded
+                _mk_player(
+                    6,
+                    "Season Split",
+                    13,
+                    [
+                        {
+                            "seasonId": 2025,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 0,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 40.0,
+                        },
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 0,
+                            "statSplitTypeId": 0,
+                            "appliedTotal": 40.0,
+                        },
+                        {
+                            "seasonId": 2026,
+                            "scoringPeriodId": 14,
+                            "statSourceId": 1,
+                            "statSplitTypeId": 1,
+                            "appliedTotal": 10.0,
+                        },
+                    ],
+                ),
+            ]
+            # Add 6 more Boom players to verify default 6v6 limit
+            for idx in range(7, 13):
+                entries.append(
+                    _mk_player(
+                        idx,
+                        f"Extra Boom {idx}",
+                        13,
+                        [
+                            {
+                                "seasonId": 2026,
+                                "scoringPeriodId": 14,
+                                "statSourceId": 0,
+                                "statSplitTypeId": 1,
+                                "appliedTotal": 20.0 + idx,
+                            },
+                            {
+                                "seasonId": 2026,
+                                "scoringPeriodId": 14,
+                                "statSourceId": 1,
+                                "statSplitTypeId": 1,
+                                "appliedTotal": 10.0,
+                            },
+                        ],
+                    )
+                )
+            payload = {"teams": [{"id": 1, "abbrev": "T1", "roster": {"entries": entries}}]}
+            res = sync_friend_report(
+                payload,
+                league,
+                root / "espn_2026w14_x_20261215T000000Z.json",
+                root,
+                dry_run=False,
+            )
+            self.assertEqual(res["status"], "BUILT")
+            self.assertEqual(len(res["boom"]), 6)
+            self.assertEqual(res["bust"], ["Bears D/ST"])
+            md = (data_dir / "friend-report.json").read_text(encoding="utf-8")
+            self.assertIn("**-0.5**", md)
+            self.assertIn("-19.0", md)
+            self.assertNotIn("Injured Zero", md)
+            self.assertNotIn("Low Proj", md)
+            self.assertNotIn("Unplayed Zero", md)
+            self.assertNotIn("Season Split", md)
+
+    def test_report_full_rounds_to_displayed_tenths_and_sorts_slot_starters(self) -> None:
+        league = {
+            "teams": [
+                {
+                    "id": 1,
+                    "name": "AwayTeam",
+                    "abbrev": "AWY",
+                    "roster": [
+                        {
+                            "group": "starter",
+                            "slot": "RB",
+                            "name": "RB Low",
+                            "position": "RB",
+                            "points": None,
+                            "projected": 10.0,
+                        },
+                        {
+                            "group": "starter",
+                            "slot": "RB",
+                            "name": "RB High",
+                            "position": "RB",
+                            "points": None,
+                            "projected": 22.0,
+                        },
+                    ],
+                },
+                {
+                    "id": 2,
+                    "name": "HomeTeam",
+                    "abbrev": "HME",
+                    "roster": [
+                        {
+                            "group": "starter",
+                            "slot": "RB",
+                            "name": "Home RB1",
+                            "position": "RB",
+                            "points": None,
+                            "projected": 20.0,
+                        }
+                    ],
+                },
+            ],
+            "matchups": [
+                {
+                    "id": 1,
+                    "sides": {
+                        "away": {"teamId": 1, "points": 0.0, "projected": 245.03},
+                        "home": {"teamId": 2, "points": 0.0, "projected": 262.78},
+                    },
+                    "winProbability": {"home": 0.54},
+                }
+            ],
+        }
+        matrix_md = "\n".join(render_matchups_section(league))
+        # Displayed: 245.0 vs 262.8 -> diff must be +17.8分 (not +17.7分)
+        self.assertIn("(+17.8分)", matrix_md)
+        duels_md = "\n".join(render_duels_section(league, {"rosterSlots": ["RB", "RB"]}))
+        # RB High (22.0) pairs first against Home RB1 (20.0) -> AWY (+2.0)
+        self.assertIn("RB High", duels_md)
+        self.assertIn("(+2.0)", duels_md)
 
 
 if __name__ == "__main__":
