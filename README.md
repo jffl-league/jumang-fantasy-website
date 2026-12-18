@@ -15,7 +15,7 @@ JFFL-Fantasy-Web/
 │   └── sync-and-deploy.yml      一站式手动入口（复用 sync-data → deploy-site，兼容原 SCF 调用）
 ├── preview-fusion/              静态站源码（经 Vite 构建至 dist/ 发布）
 │   ├── index.html               主页面入口（双皮肤：荣耀版 / 经典版）
-│   ├── entries/                 Vite MPA ESM 入口（main.js 等）
+│   ├── entries/                 Vite MPA ESM 入口（main.js / atlas.js）
 │   ├── shared/                  多页共享工具与导航壳层（utils.js / site-nav.js）
 │   ├── favicon.ico / manifest.json / sw.js / pwa.js  多端网站图标与 PWA 安装/缓存入口
 │   ├── *.js / *.css             模块化前端逻辑（app / standings / match-detail / pbp-chart / pbp-legacy / pbp-svg 等）与样式
@@ -30,6 +30,8 @@ JFFL-Fantasy-Web/
 │   │   ├── sync-status.json     可选只读同步健康状态快照（由 --write-status 生成）
 │   │   ├── rookie/              新人盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
 │   │   └── salarycap/           工资帽盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
+│   ├── atlas/                   球员数据图鉴多页前端（index.html / atlas.css / scoring.js / radar.js / k-cards.js / panels-offense.js / panels-defense-k.js / app.js）
+│   │   └── data/                球员图鉴 2026 常规赛 8 位置分片与索引（atlas-index.json + players-*.json）
 │   ├── build-long.cjs           周报长图增量构建入口（支持 --league=<slug>）
 │   ├── longreport.cjs           长图 DOM 渲染模板
 │   └── 周报长图.png             精英盟成品长图
@@ -38,7 +40,7 @@ JFFL-Fantasy-Web/
 │   ├── leagues/                 单盟差异覆写配置（elite.json / rookie.json / salarycap.json）
 │   └── league.json              联盟索引与向后兼容入口
 ├── src/                         按单一职责拆分的 Python 核心模块
-│   ├── cli.py                   统一命令行入口（python -m src.cli <discover|add-league|bootstrap|init|fetch|build|odds|pbp|check|pack|deploy|sync|logs>）
+│   ├── cli.py                   统一命令行入口（python -m src.cli <discover|add-league|bootstrap|init|fetch|build|odds|pbp|atlas|check|pack|deploy|sync|logs>）
 │   ├── sync.py                  全流程串联编排（fetch → build → pbp → long → deploy）
 │   ├── common/                  共享常量、配置/.env、原子 IO、脱敏协议、诊断摘要与结构化日志
 │   ├── espn/                    ESPN 抓取、检查点窗口、凭据体检与归档
@@ -46,7 +48,7 @@ JFFL-Fantasy-Web/
 │   ├── models/                  季后赛概率与种子枚举模型（standings / clinch / odds）
 │   ├── scoring/                 多盟 JFFL 计分规则解析、scoring.json 导出与纯函数计分器
 │   ├── pbp/                     nflverse parquet 缓存、基线重建、抽取/文案/模拟评估器与 PBP 导出
-│   ├── atlas/                   球员数据图鉴数据源体检、覆盖率评估与 8 位置数据管道（inspect）
+│   ├── atlas/                   球员数据图鉴管道（inspect 体检 / ratings 7 档评级 / positions / aggregators / builder）
 │   └── deploy/                  腾讯云 EdgeOne Makers 一键部署、zip 打包与凭据防泄露校验
 ├── tests/                       离线单元测试与回归套件（Python unittest + Node test）
 ├── espn_raw/                    ESPN 原始响应存档（最近一次）
@@ -118,6 +120,7 @@ npm install
 .venv/bin/python -m src.cli build --root . --checkpoint <A|B|C|D|E|F>
 .venv/bin/python -m src.cli pbp --root . --season 2026 --week 14
 .venv/bin/python -m src.cli atlas inspect --season 2026 --offline
+.venv/bin/python -m src.cli atlas build --season 2026 --offline
 .venv/bin/python -m src.cli bootstrap --root . --league <slug> --dry-run
 
 # 4. 重建周报长图（干跑校验 / 正式生成；支持 --league=<slug>）
@@ -183,7 +186,8 @@ npm run check:all
 | 内容 | 来源 | 许可 / 权利 |
 | --- | --- | --- |
 | 赛程、比分、战绩、排名、球员资料与头像/队徽 | ESPN（ESPN Fantasy、ESPN CDN） | 专有数据源；权利归 ESPN 及相应权利人所有。本站仅作非商业性信息整理与展示。 |
-| 逐档比赛与胜率曲线（Play-by-Play / Win Probability） | nflverse-data 开放数据仓库 | 数据依 **CC BY 4.0** 使用：<https://github.com/nflverse/nflverse-data> |
+| 逐档比赛、胜率曲线、周统计与 Snap 出勤（PBP / stats_player / snap_counts） | nflverse-data 开放数据仓库 | 数据依 **CC BY 4.0** 使用：<https://github.com/nflverse/nflverse-data> |
+| FTN Charting 战术标注（Play Action / Box / 漏接 / 对抗） | FTN Data（经 nflverse 分发） | 数据依 **CC BY-SA 4.0** 署名使用：<https://creativecommons.org/licenses/by-sa/4.0/> |
 | nflverse 软件包 | nflverse 项目 | 源代码依 **MIT License** 开源：<https://github.com/nflverse/nflverse> |
 | 概率模型、胜率估计、图表与站内前端 | 本联盟自行开发 | 见下方「权利与免责」 |
 
@@ -253,14 +257,19 @@ npm run check:all
 
 ### 阶段 B：JFFL 球员数据图鉴全量上线（2026 常规赛 + 多盟动态 JFFL 计分）
 
-- [ ] **Task 5：图鉴公共数据管道与分位评级引擎（`src/atlas/`）**
-  - 全联盟合格池筛选、周度原始原子计数导出（按位置分片，不灌入冗余逐档全量包）、同位置 7 档 `E–S+` / `BEST` 分位基准计算。
-- [ ] **Task 6：图鉴前端总览页与共享组件（`preview-fusion/atlas/`）**
-  - 主站导航接入、全库姓名搜索/位置/球队筛选、多盟 JFFL 计分动态切换与前端实时重算实际得分及上下限（P25 / P90）、通用双八维雷达图与 K 六卡组件。
-- [ ] **Task 7：进攻端 4 位置全量面板（QB / RB / WR / TE）**
-  - 补齐 RB / WR 从 nflverse 原始数据从零重建链路，完成红区漏斗、方向热图、路线与 YAC、盯人/区域覆盖矩阵。
-- [ ] **Task 8：防守端 IDP 3 位置 + 踢球手 K 全量面板（DL / LB / DB / K）**
-  - 兼容精英/新人盟（`DL / LB / DB`）与工资帽盟（`DT / DE / LB / CB / S`）细分位置筛选，完成冲传/传球区/球权事件与 K 门框分布。
-- [ ] **Task 9：全量 2026 数据对账校验、CC BY-SA 4.0 合规署名与上线验收**
-  - 周度统计核对、边界值测试、移动端交互验收与 EdgeOne 预览部署验证。
+- [x] **Task 5：图鉴公共数据管道与分位评级引擎（`src/atlas/`）**
+  - 完成 `ratings.py`（7 档 `E–S+` / `N/A` / `BEST` 百分位与越界基准，含 `>=50` 人 `S+` 门槛与反向指标支持）、`positions.py`（8 位置归并 `QB/RB/WR/TE/DL/LB/DB/K`、合格池门槛及与 `scoring.calculator` 对齐的周度原子计数）、`aggregators.py`（DuckDB 逐档/FTN/Snap/赛程聚合）与 `builder.py`；
+  - 实测离线导出 2026 W1–W14 全盟 **858** 名合格球员至 `preview-fusion/atlas/data/`（`atlas-index.json` + 8 个 `players-<pos>.json` 紧凑分片，单包 ~177 KB–1.06 MB），并写入多盟 JFFL 得分与实际上下限（P25 / P50 / P90）及 `tests/test_atlas_pipeline.py` 离线回归测试。
+- [x] **Task 6：图鉴前端总览页与共享组件（`preview-fusion/atlas/`）**
+  - 主站导航接入「球员图鉴」入口并新增 Vite MPA 入口 [preview-fusion/atlas/index.html](preview-fusion/atlas/index.html) 与 [preview-fusion/entries/atlas.js](preview-fusion/entries/atlas.js)，全面继承荣耀版 / 经典版双皮肤；
+  - 新增前端计分镜像与动态评级重算引擎 [preview-fusion/atlas/scoring.js](preview-fusion/atlas/scoring.js)（支持 `精英盟` / `新人盟` / `工资帽盟` 实时重算实际得分及 P25/P90 并同步更新雷达下限/上限评级），以及全库姓名/8 位置（+工资帽 `DT/DE/LB/CB/S` 细分）/球队筛选总览页 [preview-fusion/atlas/app.js](preview-fusion/atlas/app.js)；
+  - 完成通用双八维雷达图 [preview-fusion/atlas/radar.js](preview-fusion/atlas/radar.js)（`S+` 边界越界、`BEST` 标记、`N/A` 虚线桥接与交互查验）、K 六卡组件 [preview-fusion/atlas/k-cards.js](preview-fusion/atlas/k-cards.js) 及离线回归测试 `tests/frontend/atlas.test.mjs`。
+- [x] **Task 7：进攻端 4 位置全量面板（QB / RB / WR / TE）**
+  - 完成 [preview-fusion/atlas/panels-offense.js](preview-fusion/atlas/panels-offense.js)：QB 15 区域传球落点热图（尝试/完成率/码数/EPA/CPOE 切换）+ FTN 口袋/假跑/突袭拆解 + 头号接球手跳转、RB 七方向冲球通道 + 轻/重箱对抗与红区门线漏斗、WR/TE 15 区域目标热图 + YAC 超预期/漏接率/对抗接球与 `pbp_participation` 优雅降级说明，并纳入 `tests/frontend/atlas.test.mjs` 回归覆盖。
+- [x] **Task 8：防守端 IDP 3 位置 + 踢球手 K 全量面板（DL / LB / DB / K）**
+  - 完成 [preview-fusion/atlas/panels-defense-k.js](preview-fusion/atlas/panels-defense-k.js)：IDP（`DL/LB/DB` 兼容工资帽细类 `DT/DE/LB/CB/S`）出勤 Snap 比例与百档产出、防跑/防传与三档事件分布、`pbp_participation` 阵型/对位降级说明，以及 K 交互式球门落点 SVG、五档射程命中率、Dome/室外对比与按盟规则实时计算单脚得分明细，并扩展 `tests/frontend/atlas.test.mjs`。
+- [x] **Task 9：全量 2026 数据对账校验、CC BY-SA 4.0 合规署名与上线验收**
+  - 完成 `tests/frontend/atlas.test.mjs` 对 2026 全部 8 位置 **858 名球员 × 全联盟规则** 的 Python ↔ JS 得分与 `P25`/`P50`/`P90` 全集对账校验（误差 `<= 0.02`）、`<8` 场 `N/A` 边界、`<50` 池封顶 `S` 门槛与零 `NaN`/`Infinity` 校验；
+  - 完善 [preview-fusion/atlas/index.html](preview-fusion/atlas/index.html) 与 [README.md](README.md) 的 **CC BY 4.0**（nflverse）+ **CC BY-SA 4.0**（FTN Charting）+ **MIT License** 合规署名及免责折叠声明；
+  - 通过本机无头 Chrome 桌面端（1366×900）+ 移动端（390×844）针对 `dist/` 打包产物的端到端验收（主站 → 图鉴、8 位置切换、多盟切换、双皮肤切换、零报错与零横向溢出），并通过 `npm run check:all` 与 `deploy --site-dir dist --dry-run`。
 - [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。
