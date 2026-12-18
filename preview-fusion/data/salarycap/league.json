@@ -5,7 +5,7 @@
   "season": 2026,
   "week": 15,
   "matchupPeriod": 15,
-  "syncedAt": "2026-12-17T16:27:17.522297+00:00",
+  "syncedAt": "2026-12-18T03:55:51.663788+00:00",
   "standingsUpdatedAt": 1797497617887,
   "syncMode": "snapshot",
   "teams": [
@@ -47,9 +47,14 @@
           "slot": "FLEX",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 36.86,
           "projected": 29.40564178,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "53": 6,
+            "24": 7.4,
+            "42": 17.46,
+            "43": 6
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3117251.png"
         },
         {
@@ -118,7 +123,7 @@
           "group": "bench",
           "injuryStatus": "QUESTIONABLE",
           "points": null,
-          "projected": 15.59546484,
+          "projected": 17.46211311,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/5083076.png"
         },
@@ -215,9 +220,12 @@
           "slot": "BE",
           "group": "bench",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 10.2,
           "projected": 8.74844407,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "24": 6.2,
+            "25": 4
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4696044.png"
         },
         {
@@ -285,9 +293,16 @@
           "slot": "BE",
           "group": "bench",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 25,
           "projected": 20.87814218,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "64": -3,
+            "3": 18.72,
+            "4": 6,
+            "24": 1.28,
+            "108": 1.5,
+            "109": 0.5
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4038941.png"
         },
         {
@@ -416,9 +431,17 @@
           "slot": "QB",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 35.48,
           "projected": 37.18904494,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "64": -1.5,
+            "3": 24.88,
+            "68": -2,
+            "20": -3.5,
+            "4": 18,
+            "24": 1.6,
+            "72": -2
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4361741.png"
         },
         {
@@ -612,9 +635,14 @@
           "slot": "DE",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 19,
           "projected": 9.59597002,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "96": 8,
+            "99": 5,
+            "108": 4.5,
+            "109": 1.5
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4040605.png"
         },
         {
@@ -756,7 +784,7 @@
           "slotId": 0,
           "slot": "QB",
           "group": "starter",
-          "injuryStatus": "ACTIVE",
+          "injuryStatus": "QUESTIONABLE",
           "points": null,
           "projected": 34.00156971,
           "scoringContributions": {},
@@ -771,9 +799,13 @@
           "slot": "TE",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 16.84,
           "projected": 18.91087056,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "53": 4,
+            "42": 6.84,
+            "43": 6
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3040151.png"
         },
         {
@@ -786,7 +818,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 19.54092913,
+          "projected": 19.66971125,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4241478.png"
         },
@@ -837,9 +869,9 @@
           "name": "Ravens D/ST",
           "position": "D/ST",
           "nflTeam": "BAL",
-          "slotId": 16,
-          "slot": "D/ST",
-          "group": "starter",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 17.17376794,
@@ -855,9 +887,14 @@
           "slot": "DT",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 10.55,
           "projected": 7.83864121,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "99": 7.5,
+            "107": 0.55,
+            "108": 1.5,
+            "109": 1
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/2971282.png"
         },
         {
@@ -949,9 +986,9 @@
           "name": "Chiefs D/ST",
           "position": "D/ST",
           "nflTeam": "KC",
-          "slotId": 20,
-          "slot": "BE",
-          "group": "bench",
+          "slotId": 16,
+          "slot": "D/ST",
+          "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 17.49002256,
@@ -1080,10 +1117,10 @@
           "name": "Parker Washington",
           "position": "WR",
           "nflTeam": "JAX",
-          "slotId": 21,
-          "slot": "IR",
-          "group": "ir",
-          "injuryStatus": "QUESTIONABLE",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 20.82644991,
           "scoringContributions": {},
@@ -1099,7 +1136,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 16.66121655,
+          "projected": 18.8424236,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4870653.png"
         },
@@ -1125,7 +1162,7 @@
           "slotId": 2,
           "slot": "RB",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 30.41333659,
           "scoringContributions": {},
@@ -1223,7 +1260,7 @@
           "slotId": 9,
           "slot": "DE",
           "group": "starter",
-          "injuryStatus": "ACTIVE",
+          "injuryStatus": "QUESTIONABLE",
           "points": null,
           "projected": 8.140052,
           "scoringContributions": {},
@@ -1582,7 +1619,7 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 10.44434918,
           "scoringContributions": {},
@@ -1909,9 +1946,9 @@
           "slotId": 21,
           "slot": "IR",
           "group": "ir",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "DOUBTFUL",
           "points": null,
-          "projected": 9.61547437,
+          "projected": 0,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/2576925.png"
         },
@@ -1967,7 +2004,7 @@
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 1.7648078,
+          "projected": 17.76715503,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4601080.png"
         },
@@ -1980,9 +2017,12 @@
           "slot": "BE",
           "group": "bench",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 11.56,
           "projected": 12.44197827,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "53": 4,
+            "42": 7.56
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4429025.png"
         }
       ],
@@ -2166,7 +2206,7 @@
           "slotId": 2,
           "slot": "RB",
           "group": "starter",
-          "injuryStatus": "ACTIVE",
+          "injuryStatus": "QUESTIONABLE",
           "points": null,
           "projected": 19.91264079,
           "scoringContributions": {},
@@ -2209,9 +2249,33 @@
           "slot": "D/ST",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 23.28,
           "projected": 19.97780537,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "128": 0,
+            "96": 4,
+            "129": 0,
+            "130": 5,
+            "99": 4,
+            "132": 0,
+            "133": 0,
+            "134": 0,
+            "135": 0,
+            "136": 0,
+            "106": 2,
+            "107": 0,
+            "108": 0,
+            "109": 0,
+            "113": 0,
+            "114": 5.4,
+            "115": -0.12,
+            "89": 0,
+            "90": 0,
+            "123": 0,
+            "91": 3,
+            "124": 0,
+            "92": 0
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16025.png"
         },
         {
@@ -2264,7 +2328,7 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 15.02679143,
           "scoringContributions": {},
@@ -2369,7 +2433,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 20.10709142,
+          "projected": 20.28826098,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4685472.png"
         },
@@ -2451,7 +2515,7 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 13.88379749,
           "scoringContributions": {},
@@ -2563,9 +2627,9 @@
           "slotId": 21,
           "slot": "IR",
           "group": "ir",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "OUT",
           "points": null,
-          "projected": 9.43366241,
+          "projected": 0,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3121023.png"
         },
@@ -2607,7 +2671,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 12.36334839,
+          "projected": 16.6521775,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/5081397.png"
         }
@@ -2722,7 +2786,7 @@
           "slotId": 0,
           "slot": "QB",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 30.05828368,
           "scoringContributions": {},
@@ -2765,9 +2829,13 @@
           "slot": "LB",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 9.5,
           "projected": 20.44298866,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "113": 3.5,
+            "108": 4.5,
+            "109": 1.5
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3138826.png"
         },
         {
@@ -2792,7 +2860,7 @@
           "slotId": 8,
           "slot": "DT",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 7.57269663,
           "scoringContributions": {},
@@ -2919,9 +2987,15 @@
           "slot": "S",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 20.55,
           "projected": 15.63207336,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "96": 8,
+            "113": 3.5,
+            "107": 0.55,
+            "108": 6,
+            "109": 2.5
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4693644.png"
         }
       ],
@@ -2995,7 +3069,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 29.79633119,
+          "projected": 29.1455019,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4242335.png"
         },
@@ -3077,7 +3151,7 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "ACTIVE",
+          "injuryStatus": "QUESTIONABLE",
           "points": null,
           "projected": 10.27577872,
           "scoringContributions": {},
@@ -3105,7 +3179,7 @@
           "slotId": 2,
           "slot": "RB",
           "group": "starter",
-          "injuryStatus": "ACTIVE",
+          "injuryStatus": "QUESTIONABLE",
           "points": null,
           "projected": 27.95695068,
           "scoringContributions": {},
@@ -3133,7 +3207,7 @@
           "slotId": 4,
           "slot": "WR",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 15.40242778,
           "scoringContributions": {},
@@ -3144,9 +3218,9 @@
           "name": "Dominic Zvada",
           "position": "K",
           "nflTeam": "NYG",
-          "slotId": 17,
-          "slot": "K",
-          "group": "starter",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 0,
@@ -3219,7 +3293,7 @@
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 25.82429318,
+          "projected": 25.87660486,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4432762.png"
         },
@@ -3264,6 +3338,20 @@
           "projected": 17.05605864,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16008.png"
+        },
+        {
+          "id": 5081335,
+          "name": "Drew Stevens",
+          "position": "K",
+          "nflTeam": "WSH",
+          "slotId": 17,
+          "slot": "K",
+          "group": "starter",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 10.33826453,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/5081335.png"
         }
       ],
       "streak": {
@@ -3348,7 +3436,7 @@
           "slotId": 2,
           "slot": "RB",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 20.03984691,
           "scoringContributions": {},
@@ -3448,7 +3536,7 @@
           "group": "bench",
           "injuryStatus": "QUESTIONABLE",
           "points": null,
-          "projected": 14.93427643,
+          "projected": 0,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4832800.png"
         },
@@ -3648,9 +3736,14 @@
           "slot": "WR",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 3.76,
           "projected": 17.51708657,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "68": -2,
+            "53": 2,
+            "72": -2,
+            "42": 5.76
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4612826.png"
         },
         {
@@ -3677,7 +3770,7 @@
           "group": "starter",
           "injuryStatus": "QUESTIONABLE",
           "points": null,
-          "projected": 19.73997409,
+          "projected": 0,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4685702.png"
         },
@@ -3859,7 +3952,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 17.52533685,
+          "projected": 17.68276311,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4695883.png"
         },
@@ -3901,7 +3994,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 16.08557101,
+          "projected": 16.03422751,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16003.png"
         },
@@ -3927,9 +4020,9 @@
           "slotId": 13,
           "slot": "S",
           "group": "starter",
-          "injuryStatus": "ACTIVE",
+          "injuryStatus": "QUESTIONABLE",
           "points": null,
-          "projected": 16.19524019,
+          "projected": 17.26386241,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4428522.png"
         },
@@ -4044,10 +4137,14 @@
           "slotId": 4,
           "slot": "WR",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
-          "points": null,
+          "injuryStatus": "ACTIVE",
+          "points": 13.82,
           "projected": 19.10307334,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "53": 4,
+            "24": 0.64,
+            "42": 9.18
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3126486.png"
         },
         {
@@ -4059,9 +4156,11 @@
           "slot": "FLEX",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 0,
           "projected": 5.27149143,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "114": 0
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4596334.png"
         },
         {
@@ -4171,9 +4270,15 @@
           "slot": "RB",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 12.76,
           "projected": 17.31256448,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "68": -2,
+            "53": 4,
+            "24": 8.8,
+            "72": -2,
+            "42": 3.96
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4685382.png"
         },
         {
@@ -4199,9 +4304,12 @@
           "slot": "K",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": -1,
           "projected": 8.24459631,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "85": -2,
+            "86": 1
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4362081.png"
         },
         {
@@ -4358,9 +4466,12 @@
           "slot": "WR",
           "group": "starter",
           "injuryStatus": "QUESTIONABLE",
-          "points": null,
+          "points": 24.08,
           "projected": 19.74251609,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "53": 5,
+            "42": 19.08
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/16737.png"
         },
         {
@@ -4512,9 +4623,12 @@
           "slot": "WR",
           "group": "starter",
           "injuryStatus": "ACTIVE",
-          "points": null,
+          "points": 4.34,
           "projected": 10.02194831,
-          "scoringContributions": {},
+          "scoringContributions": {
+            "53": 2,
+            "42": 2.34
+          },
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/15818.png"
         },
         {
@@ -4581,7 +4695,7 @@
           "slotId": 9,
           "slot": "DE",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 10.40322439,
           "scoringContributions": {},
@@ -4647,12 +4761,12 @@
       "sides": {
         "home": {
           "teamId": 12,
-          "points": 0,
-          "projected": 266.57,
+          "points": 36.86,
+          "projected": 279,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 0.06,
-            "previous": 266.51,
+            "delta": 12.43,
+            "previous": 266.57,
             "baselineAt": "2026-12-17T10:00:48.143545+00:00"
           }
         },
@@ -4668,12 +4782,12 @@
         "home": {
           "teamId": 1,
           "points": 0,
-          "projected": 268.47,
+          "projected": 270.65,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": null,
-            "previous": null,
-            "baselineAt": null
+            "delta": 2.18,
+            "previous": 268.47,
+            "baselineAt": "2026-12-17T16:27:17.522297+00:00"
           }
         },
         "away": {
@@ -4703,12 +4817,12 @@
       "sides": {
         "home": {
           "teamId": 6,
-          "points": 0,
-          "projected": 235.07,
+          "points": 27.39,
+          "projected": 240.68,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 0.07,
-            "previous": 235,
+            "delta": 5.61,
+            "previous": 235.07,
             "baselineAt": "2026-12-17T10:00:48.143545+00:00"
           }
         },
@@ -4725,9 +4839,9 @@
         }
       },
       "winProbability": {
-        "home": 0.48,
-        "away": 0.52,
-        "at": "2026-12-16T22:15:42.433378+00:00",
+        "home": 0.49,
+        "away": 0.51,
+        "at": "2026-12-18T03:55:51.666922+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -4739,31 +4853,31 @@
       "sides": {
         "home": {
           "teamId": 8,
-          "points": 0,
-          "projected": 264.76,
+          "points": 54.48,
+          "projected": 280.33,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 1.98,
-            "previous": 262.78,
+            "delta": 15.57,
+            "previous": 264.76,
             "baselineAt": "2026-12-17T10:00:48.143545+00:00"
           }
         },
         "away": {
           "teamId": 9,
-          "points": 0,
-          "projected": 244.96,
+          "points": 23.28,
+          "projected": 247.69,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -0.07,
-            "previous": 245.03,
+            "delta": 2.73,
+            "previous": 244.96,
             "baselineAt": "2026-12-17T10:00:48.143545+00:00"
           }
         }
       },
       "winProbability": {
-        "home": 0.55,
-        "away": 0.45,
-        "at": "2026-12-17T16:27:17.525420+00:00",
+        "home": 0.58,
+        "away": 0.42,
+        "at": "2026-12-18T03:55:51.666922+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -4776,17 +4890,17 @@
         "home": {
           "teamId": 3,
           "points": 0,
-          "projected": 233.91,
+          "projected": 238.43,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": null,
-            "previous": null,
-            "baselineAt": null
+            "delta": 4.52,
+            "previous": 233.91,
+            "baselineAt": "2026-12-17T16:27:17.522297+00:00"
           }
         },
         "away": {
           "teamId": 13,
-          "points": 0,
+          "points": 30.05,
           "projected": 234.75,
           "adjustment": 0.0,
           "projectionChange": {
@@ -4797,9 +4911,9 @@
         }
       },
       "winProbability": {
-        "home": 0.5,
-        "away": 0.5,
-        "at": "2026-12-17T10:00:48.145988+00:00",
+        "home": 0.51,
+        "away": 0.49,
+        "at": "2026-12-18T03:55:51.666922+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -4812,11 +4926,11 @@
         "home": {
           "teamId": 11,
           "points": 0,
-          "projected": 229,
+          "projected": 238.68,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -6.53,
-            "previous": 235.53,
+            "delta": 9.68,
+            "previous": 229,
             "baselineAt": "2026-12-17T10:00:48.143545+00:00"
           }
         },
@@ -4833,9 +4947,9 @@
         }
       },
       "winProbability": {
-        "home": 0.49,
-        "away": 0.51,
-        "at": "2026-12-17T16:27:17.525420+00:00",
+        "home": 0.52,
+        "away": 0.48,
+        "at": "2026-12-18T03:55:51.666922+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -4847,31 +4961,31 @@
       "sides": {
         "home": {
           "teamId": 2,
-          "points": 0,
-          "projected": 237.76,
+          "points": 3.76,
+          "projected": 208.4,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 5.54,
-            "previous": 232.22,
+            "delta": -29.36,
+            "previous": 237.76,
             "baselineAt": "2026-12-17T10:00:48.143545+00:00"
           }
         },
         "away": {
           "teamId": 14,
-          "points": 0,
-          "projected": 204.55,
+          "points": 25.58,
+          "projected": 188.58,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 2.46,
-            "previous": 202.09,
+            "delta": -15.97,
+            "previous": 204.55,
             "baselineAt": "2026-12-17T10:00:48.143545+00:00"
           }
         }
       },
       "winProbability": {
-        "home": 0.59,
-        "away": 0.41,
-        "at": "2026-12-17T16:27:17.525420+00:00",
+        "home": 0.56,
+        "away": 0.44,
+        "at": "2026-12-18T03:55:51.666922+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -4883,13 +4997,13 @@
       "sides": {
         "home": {
           "teamId": 4,
-          "points": 0,
-          "projected": 194.09,
+          "points": 28.42,
+          "projected": 197.75,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": null,
-            "previous": null,
-            "baselineAt": null
+            "delta": 3.66,
+            "previous": 194.09,
+            "baselineAt": "2026-12-17T16:27:17.522297+00:00"
           }
         },
         "away": null
@@ -4970,7 +5084,7 @@
         "sides": {
           "home": {
             "teamId": 12,
-            "points": 0
+            "points": 36.86
           },
           "away": null
         }
@@ -4999,7 +5113,7 @@
         "sides": {
           "home": {
             "teamId": 6,
-            "points": 0
+            "points": 27.39
           },
           "away": {
             "teamId": 5,
@@ -5015,11 +5129,11 @@
         "sides": {
           "home": {
             "teamId": 8,
-            "points": 0
+            "points": 54.48
           },
           "away": {
             "teamId": 9,
-            "points": 0
+            "points": 23.28
           }
         }
       }
@@ -5037,7 +5151,7 @@
           },
           "away": {
             "teamId": 13,
-            "points": 0
+            "points": 30.05
           }
         }
       },
@@ -5065,11 +5179,11 @@
         "sides": {
           "home": {
             "teamId": 2,
-            "points": 0
+            "points": 3.76
           },
           "away": {
             "teamId": 14,
-            "points": 0
+            "points": 25.58
           }
         }
       },
@@ -5081,7 +5195,7 @@
         "sides": {
           "home": {
             "teamId": 4,
-            "points": 0
+            "points": 28.42
           },
           "away": null
         }
@@ -5150,7 +5264,7 @@
     "name": "巨蟒工资帽盟"
   },
   "lastSync": {
-    "syncedAt": "2026-12-17T16:27:17.522297+00:00",
-    "checkpoint": "A"
+    "syncedAt": "2026-12-18T03:55:51.663788+00:00",
+    "checkpoint": "B"
   }
 }
