@@ -6,9 +6,10 @@ import hashlib
 import json
 from pathlib import Path
 
-from src.common.constants import PBP_POSITION_MAP, PBP_SLOT_MAP
+from src.common.constants import PBP_SLOT_MAP, resolve_player_position
 from src.common.io import read_json
 from src.common.protocol import say
+from src.league.roster import has_week_activity
 
 
 def inherit_events(result: dict, data_dir: Path) -> dict:
@@ -108,11 +109,25 @@ def rebuild_baseline(raw: dict, base: dict, season: int, week: int):
             pid = pl.get("id")
             if pid is None:
                 continue
-            stats = {}
+            proj_val = None
+            actual_stat = None
             for x in pl.get("stats") or []:
-                if x.get("scoringPeriodId") == week and x.get("statSplitTypeId") == 1:
-                    stats[x.get("statSourceId")] = x.get("appliedTotal")
-            pv, av = stats.get(1), stats.get(0)
+                if (
+                    x.get("scoringPeriodId") == week
+                    and x.get("statSplitTypeId") == 1
+                    and x.get("seasonId") in (season, None)
+                ):
+                    sid = x.get("statSourceId")
+                    if sid == 1:
+                        proj_val = x.get("appliedTotal")
+                    elif sid == 0:
+                        actual_stat = x
+            pv = proj_val
+            av = (
+                actual_stat.get("appliedTotal")
+                if actual_stat is not None and has_week_activity(actual_stat)
+                else None
+            )
             sl = e.get("lineupSlotId")
             grp = "ir" if sl == 21 else ("bench" if sl == 20 else "starter")
             pro_id = pl.get("proTeamId")
@@ -126,9 +141,10 @@ def rebuild_baseline(raw: dict, base: dict, season: int, week: int):
                     "name": pl.get("fullName"),
                     "slot": PBP_SLOT_MAP.get(sl, "FLEX"),
                     "slotId": sl,
-                    "position": PBP_POSITION_MAP.get(pos_id, "FLEX")
-                    if isinstance(pos_id, int)
-                    else "FLEX",
+                    "position": resolve_player_position(
+                        pos_id, pl.get("eligibleSlots"), fallback="FLEX"
+                    )
+                    or "FLEX",
                     "nflTeam": nfl,
                     "proTeamId": pl.get("proTeamId"),
                     "group": grp,

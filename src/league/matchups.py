@@ -6,7 +6,7 @@ import copy
 from datetime import UTC, datetime
 
 from src.common.constants import PROJ_EPSILON
-from src.league.roster import round2
+from src.league.roster import extract_side_points, round2
 
 
 def sync_win_probability(match, src, now):
@@ -37,13 +37,55 @@ def sync_win_probability(match, src, now):
     }
 
 
+def _pos_num(v: object) -> float | None:
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+        return float(v)
+    return None
+
+
+def build_side_projection(side_src, pts, is_final, existing=None):
+    """按赛前总预计分（totalProjectedPoints）基准构建预计分与涨跌。"""
+    live_proj = _pos_num(side_src.get("totalProjectedPointsLive"))
+    pregame_proj = _pos_num(side_src.get("totalProjectedPoints"))
+
+    if (
+        is_final
+        and pregame_proj is not None
+        and isinstance(pts, (int, float))
+        and not isinstance(pts, bool)
+    ):
+        projected = round2(pregame_proj)
+        return projected, {
+            "delta": round2(round2(pts) - projected),
+            "previous": projected,
+            "baselineAt": None,
+        }
+    if live_proj is not None and pregame_proj is not None:
+        projected = round2(live_proj)
+        pregame_r = round2(pregame_proj)
+        return projected, {
+            "delta": round2(projected - pregame_r),
+            "previous": pregame_r,
+            "baselineAt": None,
+        }
+    proj = live_proj or pregame_proj
+    projected = round2(proj) if proj is not None else 0.0
+    existing_chg = (
+        existing.get("projectionChange")
+        if isinstance(existing, dict) and isinstance(existing.get("projectionChange"), dict)
+        else {"delta": None, "previous": None, "baselineAt": None}
+    )
+    return projected, existing_chg
+
+
 def rebuild_matchup(src, week, now):
     """跨周时从 ESPN schedule 造一条全新的 matchup。"""
     winner = src.get("winner") or "UNDECIDED"
+    is_final = winner in ("HOME", "AWAY", "TIE")
     match = {
         "id": src.get("id"),
         "winner": winner,
-        "status": "final" if winner in ("HOME", "AWAY", "TIE") else "progress",
+        "status": "final" if is_final else "progress",
         "playoffTierType": src.get("playoffTierType") or "NONE",
     }
     sides = {}
@@ -52,28 +94,21 @@ def rebuild_matchup(src, week, now):
         if not isinstance(ss, dict) or ss.get("teamId") is None:
             sides[side] = None
             continue
-        pts = (ss.get("pointsByScoringPeriod") or {}).get(str(week))
-        proj = ss.get("totalProjectedPointsLive")
-        if proj is None:
-            proj = ss.get("totalProjectedPoints")
+        pts_raw = extract_side_points(ss, week)
+        pts = round2(pts_raw) if pts_raw is not None else 0.0
+        projected, proj_change = build_side_projection(ss, pts, is_final)
         sides[side] = {
             "teamId": ss.get("teamId"),
-            "points": round2(pts) if isinstance(pts, (int, float)) else 0.0,
-            "projected": round2(proj) if isinstance(proj, (int, float)) else 0.0,
+            "points": pts,
+            "projected": projected,
             "adjustment": ss.get("adjustment") or 0.0,
-            "projectionChange": {"delta": None, "previous": None, "baselineAt": None},
+            "projectionChange": proj_change,
         }
     match["sides"] = sides
 
     # 新周的胜率只认 ESPN 当场给的 winProbability（两侧都有且互补才用）
     sync_win_probability(match, src, now)
     return match
-
-
-def _pos_num(v: object) -> float | None:
-    if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
-        return float(v)
-    return None
 
 
 def sync_projection(side_dst, side_src, match, baseline_synced_at, is_final):
@@ -104,13 +139,33 @@ def sync_projection(side_dst, side_src, match, baseline_synced_at, is_final):
         }
         return
 
-    proj = _pos_num(side_src.get("totalProjectedPointsLive")) or _pos_num(
-        side_src.get("totalProjectedPoints")
-    )
+    live_proj = _pos_num(side_src.get("totalProjectedPointsLive"))
+    pregame_proj = _pos_num(side_src.get("totalProjectedPoints"))
+    proj = live_proj or pregame_proj
     if proj is None:
         return
 
-    # 未结束的对局才比较两次检查点之间的预计分；微小波动不重建。
+    if pregame_proj is not None:
+        proj_r = round2(proj)
+        pregame_r = round2(pregame_proj)
+        new_delta = round2(proj_r - pregame_r)
+        if (
+            isinstance(old, (int, float))
+            and not isinstance(old, bool)
+            and abs(proj - old) < PROJ_EPSILON
+            and prev_change.get("previous") == pregame_r
+            and prev_change.get("delta") == new_delta
+        ):
+            return
+        side_dst["projected"] = proj_r
+        side_dst["projectionChange"] = {
+            "delta": new_delta,
+            "previous": pregame_r,
+            "baselineAt": None,
+        }
+        return
+
+    # 缺少赛前总预计分时退回检查点间对比；微小波动不重建。
     if (
         isinstance(old, (int, float))
         and not isinstance(old, bool)
@@ -131,9 +186,7 @@ def sync_projection(side_dst, side_src, match, baseline_synced_at, is_final):
     side_dst["projectionChange"] = {
         "delta": round2(proj_r - prev_r),
         "previous": prev_r,
-        "baselineAt": (
-            wt.get("latestObservedAt") or prev_change.get("baselineAt") or baseline_synced_at
-        ),
+        "baselineAt": baseline_synced_at or prev_change.get("baselineAt"),
     }
 
 
@@ -168,7 +221,7 @@ def build_matchups(payload, baseline, week, verdicts=None, cross_week=False):
                 continue
             state = vstates[side]
             if state is None or state == "ok":
-                points = (side_src.get("pointsByScoringPeriod") or {}).get(str(week))
+                points = extract_side_points(side_src, week)
                 if points is not None:
                     side_dst["points"] = round2(points)
                     if side_src.get("adjustment") is not None:

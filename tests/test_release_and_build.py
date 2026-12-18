@@ -2,16 +2,21 @@ import copy
 import json
 import tempfile
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 
 from src.espn.checkpoints import resolve_week
 from src.league import release_cli as rc
-from src.league.builder import build_league, sync_projection, validate
+from src.league.builder import build_league, rebuild_matchup, sync_projection, validate
 from src.league.diff import diff_report, substantive_changed
 from src.league.friend_report import sync_friend_report
 from src.league.reconcile import assess_matchups, load_byes
-from src.league.report_full import render_duels_section, render_matchups_section
-from src.league.roster import build_roster
+from src.league.report_full import (
+    render_duels_section,
+    render_matchups_section,
+    render_standings_section,
+)
+from src.league.roster import build_roster, extract_side_points
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "preview-fusion" / "data"
@@ -845,6 +850,144 @@ class TestReleaseAndBuild(unittest.TestCase):
         # RB High (22.0) pairs first against Home RB1 (20.0) -> AWY (+2.0)
         self.assertIn("RB High", duels_md)
         self.assertIn("(+2.0)", duels_md)
+
+    def test_sync_projection_live_uses_pregame_baseline_and_repairs_stale_delta(self) -> None:
+        # Scenario: mid-game snapshot was 269.31 (producing stale -7.67 vs 261.64),
+        # while pregame totalProjectedPoints was 258.28 -> true change is +3.36.
+        side_dst = {
+            "points": 49.05,
+            "projected": 261.64,
+            "projectionChange": {
+                "delta": -7.67,
+                "previous": 269.31,
+                "baselineAt": "2026-12-16T07:30:08Z",
+            },
+        }
+        side_src = {
+            "totalProjectedPoints": 258.28,
+            "totalProjectedPointsLive": 261.64,
+        }
+        sync_projection(side_dst, side_src, {}, "2026-12-18T03:55:00Z", is_final=False)
+        self.assertEqual(side_dst["projected"], 261.64)
+        self.assertEqual(
+            side_dst["projectionChange"],
+            {"delta": 3.36, "previous": 258.28, "baselineAt": None},
+        )
+        # Subsequent identical sync does not mutate (NO_CHANGE idempotent)
+        snapshot = copy.deepcopy(side_dst)
+        sync_projection(side_dst, side_src, {}, "2026-12-18T04:55:00Z", is_final=False)
+        self.assertEqual(side_dst, snapshot)
+
+    def test_rebuild_matchup_populates_projection_change_from_pregame(self) -> None:
+        src = {
+            "id": 116,
+            "winner": "UNDECIDED",
+            "playoffTierType": "WINNERS_BRACKET",
+            "away": {
+                "teamId": 14,
+                "pointsByScoringPeriod": {"15": 49.05},
+                "totalProjectedPoints": 258.28,
+                "totalProjectedPointsLive": 261.64,
+                "winProbability": 0.47,
+            },
+            "home": {
+                "teamId": 10,
+                "pointsByScoringPeriod": {"15": 41.14},
+                "totalProjectedPoints": 260.34,
+                "totalProjectedPointsLive": 272.07,
+                "winProbability": 0.53,
+            },
+        }
+        rebuilt = rebuild_matchup(src, 15, datetime.now(UTC))
+        self.assertEqual(rebuilt["sides"]["away"]["projected"], 261.64)
+        self.assertEqual(
+            rebuilt["sides"]["away"]["projectionChange"],
+            {"delta": 3.36, "previous": 258.28, "baselineAt": None},
+        )
+        self.assertEqual(
+            rebuilt["sides"]["home"]["projectionChange"],
+            {"delta": 11.73, "previous": 260.34, "baselineAt": None},
+        )
+
+    def test_bye_player_projection_zeroed_and_side_points_fallback(self) -> None:
+        espn_team = {
+            "roster": {
+                "entries": [
+                    {
+                        "lineupSlotId": 0,
+                        "playerPoolEntry": {
+                            "player": {
+                                "id": 301,
+                                "fullName": "Bye QB",
+                                "defaultPositionId": 1,
+                                "proTeamId": 12,  # KC
+                                "stats": [],
+                            }
+                        },
+                    }
+                ]
+            }
+        }
+        base_team = {"roster": [{"id": 301, "name": "Bye QB", "projected": 22.5, "nflTeam": "KC"}]}
+        roster = build_roster(espn_team, base_team, 10, cross_week=False, byes={"KC"})
+        self.assertEqual(roster[0]["projected"], 0)
+
+        self.assertEqual(
+            extract_side_points({"totalPointsLive": 145.67, "totalPoints": 0.0}, 15), 145.67
+        )
+        self.assertEqual(
+            extract_side_points(
+                {"pointsByScoringPeriod": {"15": 12.3}, "totalPointsLive": 99.0}, 15
+            ),
+            12.3,
+        )
+        self.assertIsNone(extract_side_points({"pointsByScoringPeriod": {}}, 15))
+
+    def test_report_full_standings_pf_pa_tenths_and_final_matchup_verdict(self) -> None:
+        league = {
+            "teams": [
+                {
+                    "id": 1,
+                    "rank": 1,
+                    "name": "Fatking",
+                    "abbrev": "fat",
+                    "wins": 10,
+                    "losses": 4,
+                    "ties": 0,
+                    "pointsFor": 3557.24,
+                    "pointsAgainst": 3328.97,
+                },
+                {
+                    "id": 2,
+                    "rank": 2,
+                    "name": "Rival",
+                    "abbrev": "RVL",
+                    "wins": 8,
+                    "losses": 6,
+                    "ties": 0,
+                    "pointsFor": 3000.0,
+                    "pointsAgainst": 2900.0,
+                },
+            ],
+            "matchups": [
+                {
+                    "id": 1,
+                    "status": "final",
+                    "winner": "HOME",
+                    "sides": {
+                        "away": {"teamId": 2, "points": 210.44, "projected": 240.0},
+                        "home": {"teamId": 1, "points": 225.56, "projected": 215.0},
+                    },
+                    "winProbability": {"home": 1.0},
+                }
+            ],
+        }
+        standings_md = "\n".join(render_standings_section(league))
+        # 3557.2 - 3329.0 = +228.2 (not +228.3)
+        self.assertIn("**3557.2** / 3329.0 (+228.2)", standings_md)
+        matrix_md = "\n".join(render_matchups_section(league))
+        # Final matchup shows actual winner & actual margin (225.6 - 210.4 = +15.2)
+        self.assertIn("🏆 **fat** (+15.2分)", matrix_md)
 
 
 if __name__ == "__main__":

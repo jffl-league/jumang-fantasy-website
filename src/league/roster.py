@@ -99,7 +99,23 @@ def group_of(slot_id):
     return "starter"
 
 
-def build_roster_entry(pid, entry, player, base, week, cross_week=False):
+def extract_side_points(side_src: dict[str, Any] | None, week: int) -> float | None:
+    """提取单侧本周得分，优先 pointsByScoringPeriod[week]，回退 totalPointsLive/totalPoints。"""
+    if not isinstance(side_src, dict):
+        return None
+    by_sp = side_src.get("pointsByScoringPeriod")
+    candidates = [
+        by_sp.get(str(week)) if isinstance(by_sp, dict) else None,
+        side_src.get("totalPointsLive"),
+        side_src.get("totalPoints"),
+    ]
+    for val in candidates:
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    return None
+
+
+def build_roster_entry(pid, entry, player, base, week, cross_week=False, *, byes=None):
     """用 ESPN 数据生成单个 roster 条目，缺失字段回退基线。"""
     actual = pick_stat(player, week, 0)
     proj = pick_stat(player, week, 1)
@@ -118,7 +134,17 @@ def build_roster_entry(pid, entry, player, base, week, cross_week=False):
         points = None
         contributions = {}
 
-    if proj and proj.get("appliedTotal") is not None:
+    pro_tid = player.get("proTeamId")
+    if isinstance(pro_tid, int) and not isinstance(pro_tid, bool) and pro_tid in PRO_TEAM:
+        nfl_team = PRO_TEAM[pro_tid]
+    elif pro_tid is None:
+        nfl_team = base.get("nflTeam") or "FA"
+    else:
+        nfl_team = "FA"
+
+    if byes and nfl_team in byes:
+        projected = 0
+    elif proj and proj.get("appliedTotal") is not None:
         projected = round10(proj.get("appliedTotal"))
         old = base.get("projected")
         # 同周预测分只有微小波动时沿用基线，避免每次抓取都触发重建
@@ -142,14 +168,6 @@ def build_roster_entry(pid, entry, player, base, week, cross_week=False):
         or base.get("injuryStatus")
     )
 
-    pro_tid = player.get("proTeamId")
-    if isinstance(pro_tid, int) and not isinstance(pro_tid, bool) and pro_tid in PRO_TEAM:
-        nfl_team = PRO_TEAM[pro_tid]
-    elif pro_tid is None:
-        nfl_team = base.get("nflTeam") or "FA"
-    else:
-        nfl_team = "FA"
-
     return {
         "id": pid,
         "name": player.get("fullName") or base.get("name"),
@@ -172,7 +190,7 @@ def build_roster_entry(pid, entry, player, base, week, cross_week=False):
     }
 
 
-def build_roster(espn_team, baseline_team, week, cross_week=False):
+def build_roster(espn_team, baseline_team, week, cross_week=False, *, byes=None):
     """保持基线现有在册球员顺序（前端与长图依赖），剔除已离队球员，新球员追加到末尾。"""
     entries = (espn_team.get("roster") or {}).get("entries") or []
     parsed = []
@@ -193,10 +211,10 @@ def build_roster(espn_team, baseline_team, week, cross_week=False):
             continue
         seen.add(pid)
         entry, player = by_id[pid]
-        out.append(build_roster_entry(pid, entry, player, base, week, cross_week))
+        out.append(build_roster_entry(pid, entry, player, base, week, cross_week, byes=byes))
     for pid, entry, player in parsed:
         if pid in seen:
             continue
         seen.add(pid)
-        out.append(build_roster_entry(pid, entry, player, {}, week, cross_week))
+        out.append(build_roster_entry(pid, entry, player, {}, week, cross_week, byes=byes))
     return out

@@ -134,11 +134,12 @@ def main(argv=None) -> int:
         verdict_by_id,
         cross_week,
         config=ctx.config,
+        byes=byes,
     )
     apply_league_format(new, ctx.config)
     apply_team_identity(new, payload, ctx.config)
     avatar_summary = localize_team_avatars(new, ctx, dry_run=args.dry_run)
-    rebuild_rosters_authoritative(new, payload, week, ctx.config)
+    rebuild_rosters_authoritative(new, payload, week, ctx.config, byes=byes)
     matchup_override = rebuild_matchups_authoritative(new["matchups"], payload, week, ctx.config)
     new["matchups"] = matchup_override["matchups"]
     odds_summary = recompute_odds(new, payload, config=ctx.config)

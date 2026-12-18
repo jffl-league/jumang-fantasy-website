@@ -6,6 +6,7 @@ const JFFLMatchCard = (() => {
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
     );
   const finite = (n) => typeof n === 'number' && Number.isFinite(n);
+  const cents = (n) => Math.round(Number(n.toFixed(2)) * 100);
   const fixed = (n) => (finite(n) ? n.toFixed(2) : '—');
   const pct = (n) => (finite(n) && n >= 0 && n <= 1 ? (n * 100).toFixed(1) + '%' : '—');
   function movement(side) {
@@ -21,10 +22,7 @@ const JFFLMatchCard = (() => {
     const h = match.sides.home,
       a = match.sides.away;
     if (!h || !a || !finite(h.projected) || !finite(a.projected)) return null;
-    const difference =
-      (Math.round(Number(h.projected.toFixed(2)) * 100) -
-        Math.round(Number(a.projected.toFixed(2)) * 100)) /
-      100;
+    const difference = (cents(h.projected) - cents(a.projected)) / 100;
     return {
       difference,
       teamId: difference > 0 ? h.teamId : difference < 0 ? a.teamId : null,
@@ -66,14 +64,18 @@ const JFFLMatchCard = (() => {
       const s = match.sides[name],
         delta = movement(s),
         won = match.winner === name.toUpperCase();
-      return `<div class="matrix-team">${avatar(t.logo, t.name)}<div class="matrix-name"><b>${esc(t.name)}</b><small><span class="matrix-side">${name === 'home' ? '主' : '客'}</span> ${esc(t.abbrev || manager(t) || nickname(t))}</small></div><div class="matrix-actual ${won ? 'winner' : ''}"><small>${final ? '最终' : '当前'}得分</small><strong>${fixed(s.points)}</strong></div><div class="matrix-projection"><span>${final ? '最近预计' : '预计终局'} <b class="projection-${delta.tone}">${fixed(s.projected)}</b></span><span class="projection-movement projection-${delta.tone}" title="${s.projectionChange?.baselineAt ? '对比 ' + esc(stamp(s.projectionChange.baselineAt)) + ' 北京时间；上次预计 ' + fixed(s.projectionChange.previous) : '同一对阵尚无上一份可比较的预计分'}">${esc(delta.label)}</span></div></div>`;
+      return `<div class="matrix-team">${avatar(t.logo, t.name)}<div class="matrix-name"><b>${esc(t.name)}</b><small><span class="matrix-side">${name === 'home' ? '主' : '客'}</span> ${esc(t.abbrev || manager(t) || nickname(t))}</small></div><div class="matrix-actual ${won ? 'winner' : ''}"><small>${final ? '最终' : '当前'}得分</small><strong>${fixed(s.points)}</strong></div><div class="matrix-projection"><span>${final ? '最近预计' : '预计终局'} <b class="projection-${delta.tone}">${fixed(s.projected)}</b></span><span class="projection-movement projection-${delta.tone}" title="${finite(s.projectionChange?.previous) ? (s.projectionChange?.baselineAt ? '对比 ' + esc(stamp(s.projectionChange.baselineAt)) + ' 北京时间；基准预计 ' + fixed(s.projectionChange.previous) : '对比本周赛前预计 ' + fixed(s.projectionChange.previous)) : '暂无可比较的赛前预计分'}">${esc(delta.label)}</span></div></div>`;
     };
     const decided = match.winner === 'HOME' ? h : match.winner === 'AWAY' ? a : null;
+    const finalMargin =
+      finite(match.sides.home?.points) && finite(match.sides.away?.points)
+        ? Math.abs(cents(match.sides.home.points) - cents(match.sides.away.points)) / 100
+        : null;
     const forecastText = isBye
       ? '本周轮空，直接晋级下一轮'
       : final
         ? decided
-          ? `${esc(decided.name)} 获胜${finite(match.sides.home?.points) && finite(match.sides.away?.points) ? ` · 分差 ${fixed(Math.abs(match.sides.home.points - match.sides.away.points))}` : ''}`
+          ? `${esc(decided.name)} 获胜${finalMargin !== null ? ` · 分差 ${fixed(finalMargin)}` : ''}`
           : match.winner === 'TIE'
             ? '双方战平'
             : '赛果待确认'

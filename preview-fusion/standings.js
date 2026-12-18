@@ -92,6 +92,7 @@
 
   const winRate = (t) => (typeof t.winRate === 'number' ? (t.winRate * 100).toFixed(1) + '%' : '—');
   const rankNumber = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(1) : '—');
+  const tenths = (n) => Math.round(Number(n.toFixed(1)) * 10);
   const recordText = (r) =>
     r && Number.isInteger(r.wins) && Number.isInteger(r.losses)
       ? `${r.wins} - ${r.losses}${r.ties ? ' - ' + r.ties : ''}`
@@ -168,8 +169,11 @@
     const rules = resolveLeagueRules(leagueData);
     const division = leagueData.divisions?.find((d) => d.id === t.divisionId),
       delta =
-        typeof t.pointsFor === 'number' && typeof t.pointsAgainst === 'number'
-          ? t.pointsFor - t.pointsAgainst
+        typeof t.pointsFor === 'number' &&
+        Number.isFinite(t.pointsFor) &&
+        typeof t.pointsAgainst === 'number' &&
+        Number.isFinite(t.pointsAgainst)
+          ? (tenths(t.pointsFor) - tenths(t.pointsAgainst)) / 10
           : null;
     const extra = root.JFFLFusion?.advancement ? root.JFFLFusion.advancement(t, stamp) : '';
     const cutoff = t.rank === leagueData.playoffs?.teamCount,

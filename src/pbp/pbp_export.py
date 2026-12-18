@@ -16,6 +16,7 @@ from typing import Any, cast
 import duckdb
 import pandas as pd
 
+from src.league.roster import has_week_activity
 from src.pbp.evaluator import NflWinProbEvaluator
 from src.pbp.extractor import (
     NflPbpWinProbExtractor,
@@ -213,6 +214,7 @@ def export(args: argparse.Namespace) -> dict[str, Any]:
             if v.get("scoringPeriodId") == args.week
             and v.get("statSourceId") == 1
             and v.get("statSplitTypeId") == 1
+            and v.get("seasonId") in (args.season, None)
         ]
         require(len(predicted) <= 1, "Ambiguous prediction stats for player " + str(pid))
         if predicted:
@@ -227,12 +229,14 @@ def export(args: argparse.Namespace) -> dict[str, Any]:
             if s.get("scoringPeriodId") == args.week
             and s.get("statSourceId") == 0
             and s.get("statSplitTypeId") == 1
+            and s.get("seasonId") in (args.season, None)
         ]
         require(len(stats) <= 1, "Ambiguous actual stats for player " + str(pid))
         if stats:
             require(stats[0].get("appliedTotal") is not None, "Missing actual appliedTotal")
-            actual[pid] = float(stats[0]["appliedTotal"])
-            actual_stats[pid] = stats[0]
+            if has_week_activity(stats[0]):
+                actual[pid] = float(stats[0]["appliedTotal"])
+                actual_stats[pid] = stats[0]
     pbp_raw = pd.read_parquet(paths["pbp"])
     pbp = cast(
         pd.DataFrame, pbp_raw[(pbp_raw["season"] == args.season) & (pbp_raw["week"] == args.week)]
