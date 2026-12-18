@@ -15,7 +15,7 @@ JFFL-Fantasy-Web/
 │   └── sync-and-deploy.yml      一站式手动入口（复用 sync-data → deploy-site，兼容原 SCF 调用）
 ├── preview-fusion/              静态站源码（经 Vite 构建至 dist/ 发布）
 │   ├── index.html               主页面入口（双皮肤：荣耀版 / 经典版）
-│   ├── entries/                 Vite MPA ESM 入口（main.js 等）
+│   ├── entries/                 Vite MPA ESM 入口（main.js / atlas.js）
 │   ├── shared/                  多页共享工具与导航壳层（utils.js / site-nav.js）
 │   ├── favicon.ico / manifest.json / sw.js / pwa.js  多端网站图标与 PWA 安装/缓存入口
 │   ├── *.js / *.css             模块化前端逻辑（app / standings / match-detail / pbp-chart / pbp-legacy / pbp-svg 等）与样式
@@ -30,7 +30,8 @@ JFFL-Fantasy-Web/
 │   │   ├── sync-status.json     可选只读同步健康状态快照（由 --write-status 生成）
 │   │   ├── rookie/              新人盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
 │   │   └── salarycap/           工资帽盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
-│   ├── atlas/data/              球员图鉴 2026 常规赛 8 位置分片与索引（atlas-index.json + players-*.json）
+│   ├── atlas/                   球员数据图鉴多页前端（index.html / atlas.css / scoring.js / radar.js / k-cards.js / app.js）
+│   │   └── data/                球员图鉴 2026 常规赛 8 位置分片与索引（atlas-index.json + players-*.json）
 │   ├── build-long.cjs           周报长图增量构建入口（支持 --league=<slug>）
 │   ├── longreport.cjs           长图 DOM 渲染模板
 │   └── 周报长图.png             精英盟成品长图
@@ -258,8 +259,10 @@ npm run check:all
 - [x] **Task 5：图鉴公共数据管道与分位评级引擎（`src/atlas/`）**
   - 完成 `ratings.py`（7 档 `E–S+` / `N/A` / `BEST` 百分位与越界基准，含 `>=50` 人 `S+` 门槛与反向指标支持）、`positions.py`（8 位置归并 `QB/RB/WR/TE/DL/LB/DB/K`、合格池门槛及与 `scoring.calculator` 对齐的周度原子计数）、`aggregators.py`（DuckDB 逐档/FTN/Snap/赛程聚合）与 `builder.py`；
   - 实测离线导出 2026 W1–W14 全盟 **858** 名合格球员至 `preview-fusion/atlas/data/`（`atlas-index.json` + 8 个 `players-<pos>.json` 紧凑分片，单包 ~177 KB–1.06 MB），并写入多盟 JFFL 得分与实际上下限（P25 / P50 / P90）及 `tests/test_atlas_pipeline.py` 离线回归测试。
-- [ ] **Task 6：图鉴前端总览页与共享组件（`preview-fusion/atlas/`）**
-  - 主站导航接入、全库姓名搜索/位置/球队筛选、多盟 JFFL 计分动态切换与前端实时重算实际得分及上下限（P25 / P90）、通用双八维雷达图与 K 六卡组件。
+- [x] **Task 6：图鉴前端总览页与共享组件（`preview-fusion/atlas/`）**
+  - 主站导航接入「球员图鉴」入口并新增 Vite MPA 入口 [preview-fusion/atlas/index.html](preview-fusion/atlas/index.html) 与 [preview-fusion/entries/atlas.js](preview-fusion/entries/atlas.js)，全面继承荣耀版 / 经典版双皮肤；
+  - 新增前端计分镜像与动态评级重算引擎 [preview-fusion/atlas/scoring.js](preview-fusion/atlas/scoring.js)（支持 `精英盟` / `新人盟` / `工资帽盟` 实时重算实际得分及 P25/P90 并同步更新雷达下限/上限评级），以及全库姓名/8 位置（+工资帽 `DT/DE/LB/CB/S` 细分）/球队筛选总览页 [preview-fusion/atlas/app.js](preview-fusion/atlas/app.js)；
+  - 完成通用双八维雷达图 [preview-fusion/atlas/radar.js](preview-fusion/atlas/radar.js)（`S+` 边界越界、`BEST` 标记、`N/A` 虚线桥接与交互查验）、K 六卡组件 [preview-fusion/atlas/k-cards.js](preview-fusion/atlas/k-cards.js) 及离线回归测试 `tests/frontend/atlas.test.mjs`。
 - [ ] **Task 7：进攻端 4 位置全量面板（QB / RB / WR / TE）**
   - 补齐 RB / WR 从 nflverse 原始数据从零重建链路，完成红区漏斗、方向热图、路线与 YAC、盯人/区域覆盖矩阵。
 - [ ] **Task 8：防守端 IDP 3 位置 + 踢球手 K 全量面板（DL / LB / DB / K）**
