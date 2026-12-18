@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from src.common.constants import BYE_FILE, NON_SCORING_SLOTS, PRO_TEAM, RECON_TOLERANCE
-from src.league.roster import pick_stat
+from src.league.roster import extract_side_points, pick_stat
 
 
 def load_byes(root, week, *, data_dir=None):
@@ -48,7 +48,7 @@ def espn_side_players(espn_team, week):
 
 def assess_side(side_src, espn_team, week, byes):
     """对单侧做三件事：取比分、核首发块、对账。"""
-    raw_points = (side_src.get("pointsByScoringPeriod") or {}).get(str(week))
+    raw_points = extract_side_points(side_src, week)
     adjustment = side_src.get("adjustment") or 0
     rows = espn_side_players(espn_team, week)
     starters = [r for r in rows if r["slotId"] not in NON_SCORING_SLOTS]

@@ -525,6 +525,59 @@ test('match-card renders BYE playoff matchups and tier labels safely', () => {
   );
   assert.match(pregameHtml, /对比本周赛前预计 258\.28/);
   assert.match(pregameHtml, /▲ \+3\.36/);
+
+  const finalHtml = MatchCard.render(
+    {
+      id: 117,
+      winner: 'HOME',
+      status: 'final',
+      playoffTierType: 'WINNERS_BRACKET',
+      sides: {
+        home: { teamId: 1, points: 225.554, projected: 215.0, projectionChange: { delta: 10.55 } },
+        away: { teamId: 8, points: 210.446, projected: 220.0, projectionChange: { delta: -9.55 } },
+      },
+    },
+    ctx
+  );
+  // 225.55 - 210.45 = 15.10 (not 225.554 - 210.446 = 15.108 -> 15.11)
+  assert.match(finalHtml, /分差 15\.10/);
+});
+
+test('standingsRow computes PF - PA net diff from displayed tenths', () => {
+  const prevSeat = globalThis.JFFLSeatStatus;
+  const prevFusion = globalThis.JFFLFusion;
+  globalThis.JFFLSeatStatus = SeatStatus;
+  globalThis.JFFLFusion = Fusion;
+  try {
+    const team = {
+      id: 12,
+      rank: 3,
+      name: 'Fatking',
+      abbrev: 'fat',
+      divisionId: 0,
+      wins: 10,
+      losses: 4,
+      ties: 0,
+      winRate: 10 / 14,
+      pointsFor: 3557.24,
+      pointsAgainst: 3328.97,
+      projectedRecord: { wins: 10, losses: 4, ties: 0 },
+      playoffOdds: 0.99,
+      divisionTitleOdds: 0.4,
+      qualification: {},
+      managers: [{ name: 'Fat' }],
+    };
+    const html = Standings.standingsRow(team, {
+      league: { divisions: [{ id: 0, name: 'Main' }], playoffs: { teamCount: 7 } },
+      teams: Array.from({ length: 16 }, (_, i) => ({ id: i + 1 })),
+      manager: (t) => t.managers.map((m) => m.name).join(' / '),
+    });
+    assert.match(html, /<strong>3557\.2<\/strong> \/ 3329\.0/);
+    assert.match(html, /净胜 \+228\.2/);
+  } finally {
+    globalThis.JFFLSeatStatus = prevSeat;
+    globalThis.JFFLFusion = prevFusion;
+  }
 });
 
 test('consolation-ladder builds decoupled #8-BYE staggered bracket with exact-pair guard', () => {

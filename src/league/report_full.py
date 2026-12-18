@@ -118,9 +118,9 @@ def render_standings_section(
             if streak.get("streakLength")
             else "-"
         )
-        pf = float(t.get("pointsFor") or 0)
-        pa = float(t.get("pointsAgainst") or 0)
-        delta = pf - pa
+        pf = _round1(t.get("pointsFor"))
+        pa = _round1(t.get("pointsAgainst"))
+        delta = _diff1(pf, pa)
         seat = "🏆 季后赛区" if isinstance(rank, int) and rank <= teams_count else "追赶区"
         lines.append(
             f"| **#{rank}** | {_badge(t)} | **{div_name}** (分区 {div_rec}) | "
@@ -145,19 +145,35 @@ def render_matchups_section(league: dict[str, Any]) -> list[str]:
             continue
         at = by_id.get(away.get("teamId"))
         ht = by_id.get(home.get("teamId"))
-        ap, aproj1 = float(away.get("points") or 0), _round1(away.get("projected"))
-        hp, hproj1 = float(home.get("points") or 0), _round1(home.get("projected"))
+        ap, aproj1 = _round1(away.get("points")), _round1(away.get("projected"))
+        hp, hproj1 = _round1(home.get("points")), _round1(home.get("projected"))
         wp = (m.get("winProbability") or {}).get("home")
         wp_txt = f"{float(wp) * 100:.1f}%" if isinstance(wp, (int, float)) else "—"
-        diff_signed = _diff1(hproj1, aproj1)
-        if diff_signed == 0.0:
-            forecast_txt = "平手 (TIE)"
+        if m.get("status") == "final":
+            final_diff = _diff1(hp, ap)
+            winner_raw = m.get("winner")
+            if winner_raw == "TIE" or final_diff == 0.0:
+                forecast_txt = "平手 (TIE)"
+            else:
+                win_team = (
+                    ht
+                    if (
+                        winner_raw == "HOME"
+                        or (winner_raw not in ("HOME", "AWAY") and final_diff > 0)
+                    )
+                    else at
+                )
+                forecast_txt = f"🏆 {_short_badge(win_team)} (+{abs(final_diff):.1f}分)"
         else:
-            fav = _short_badge(ht if diff_signed > 0 else at)
-            forecast_txt = f"{fav} (+{abs(diff_signed):.1f}分)"
+            diff_signed = _diff1(hproj1, aproj1)
+            if diff_signed == 0.0:
+                forecast_txt = "平手 (TIE)"
+            else:
+                fav = _short_badge(ht if diff_signed > 0 else at)
+                forecast_txt = f"{fav} (+{abs(diff_signed):.1f}分)"
         lines.append(
-            f"| {_badge(at)} | **{_fmt_num(ap)}** ({aproj1:.1f}) | "
-            f"{_badge(ht)} | **{_fmt_num(hp)}** ({hproj1:.1f}) | {wp_txt} | {forecast_txt} |"
+            f"| {_badge(at)} | **{ap:.1f}** ({aproj1:.1f}) | "
+            f"{_badge(ht)} | **{hp:.1f}** ({hproj1:.1f}) | {wp_txt} | {forecast_txt} |"
         )
     lines.append("")
     return lines

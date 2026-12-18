@@ -156,6 +156,61 @@ class TestPbpModules(unittest.TestCase):
         self.assertEqual(entry["projected"], 18.5)
         self.assertEqual(entry["injuryStatus"], "ACTIVE")
 
+    def test_rebuild_baseline_resolves_idp_and_ignores_unplayed_zero_block(self) -> None:
+        base = {"teams": [{"id": 1, "roster": []}]}
+        raw = {
+            "teams": [
+                {
+                    "id": 1,
+                    "roster": {
+                        "entries": [
+                            {
+                                "lineupSlotId": 14,
+                                "playerPoolEntry": {
+                                    "player": {
+                                        "id": 201,
+                                        "fullName": "Safety Star",
+                                        "defaultPositionId": 13,
+                                        "eligibleSlots": [13, 14, 15, 20, 21],
+                                        "proTeamId": 12,
+                                        "injuryStatus": "NORMAL",
+                                        "stats": [
+                                            {
+                                                "seasonId": 2025,
+                                                "scoringPeriodId": 15,
+                                                "statSplitTypeId": 1,
+                                                "statSourceId": 0,
+                                                "appliedTotal": 99.0,
+                                            },
+                                            {
+                                                "seasonId": 2026,
+                                                "scoringPeriodId": 15,
+                                                "statSplitTypeId": 1,
+                                                "statSourceId": 0,
+                                                "appliedTotal": 0.0,
+                                            },
+                                            {
+                                                "seasonId": 2026,
+                                                "scoringPeriodId": 15,
+                                                "statSplitTypeId": 1,
+                                                "statSourceId": 1,
+                                                "appliedTotal": 14.5,
+                                            },
+                                        ],
+                                    }
+                                },
+                            }
+                        ]
+                    },
+                }
+            ]
+        }
+        rebuilt, _pe = rebuild_baseline(raw, base, 2026, 15)
+        entry = rebuilt["teams"][0]["roster"][0]
+        self.assertEqual(entry["position"], "S")
+        self.assertIsNone(entry["points"])
+        self.assertEqual(entry["projected"], 14.5)
+
     def test_pbp_export_consolidated_and_legacy_dir_removed(self) -> None:
         self.assertTrue(callable(getattr(pbp_export, "export", None)))
         self.assertFalse((REPO_ROOT / "_s5_check").exists())

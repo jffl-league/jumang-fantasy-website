@@ -6,7 +6,7 @@ import copy
 from datetime import UTC, datetime
 
 from src.common.constants import PROJ_EPSILON
-from src.league.roster import round2
+from src.league.roster import extract_side_points, round2
 
 
 def sync_win_probability(match, src, now):
@@ -94,12 +94,8 @@ def rebuild_matchup(src, week, now):
         if not isinstance(ss, dict) or ss.get("teamId") is None:
             sides[side] = None
             continue
-        pts_raw = (ss.get("pointsByScoringPeriod") or {}).get(str(week))
-        pts = (
-            round2(pts_raw)
-            if isinstance(pts_raw, (int, float)) and not isinstance(pts_raw, bool)
-            else 0.0
-        )
+        pts_raw = extract_side_points(ss, week)
+        pts = round2(pts_raw) if pts_raw is not None else 0.0
         projected, proj_change = build_side_projection(ss, pts, is_final)
         sides[side] = {
             "teamId": ss.get("teamId"),
@@ -225,7 +221,7 @@ def build_matchups(payload, baseline, week, verdicts=None, cross_week=False):
                 continue
             state = vstates[side]
             if state is None or state == "ok":
-                points = (side_src.get("pointsByScoringPeriod") or {}).get(str(week))
+                points = extract_side_points(side_src, week)
                 if points is not None:
                     side_dst["points"] = round2(points)
                     if side_src.get("adjustment") is not None:

@@ -8,7 +8,7 @@ from typing import Any
 
 from src.league.builder import sync_win_probability
 from src.league.matchups import build_side_projection
-from src.league.roster import build_roster, round2
+from src.league.roster import build_roster, extract_side_points, round2
 
 
 def extract_team_identities(payload: dict[str, Any]) -> dict[int, dict[str, Any]]:
@@ -81,6 +81,8 @@ def rebuild_rosters_authoritative(
     payload: dict[str, Any],
     week: int,
     cfg: dict[str, Any] | None = None,
+    *,
+    byes: set[str] | None = None,
 ) -> dict[str, Any]:
     """按开关以 ESPN payload 为权威重建全员阵容（传空基线彻底清除旧球员残留）。"""
     if not isinstance(cfg, dict) or not cfg.get("syncRosterFromPayload"):
@@ -101,7 +103,7 @@ def rebuild_rosters_authoritative(
         if src is None:
             continue
         before_ids = {p.get("id") for p in (team.get("roster") or []) if isinstance(p, dict)}
-        rebuilt = build_roster(src, {"roster": []}, week, cross_week=True)
+        rebuilt = build_roster(src, {"roster": []}, week, cross_week=True, byes=byes)
         team["roster"] = rebuilt
         after_ids = {p.get("id") for p in rebuilt if isinstance(p, dict)}
         removed += len(before_ids - after_ids)
@@ -149,12 +151,8 @@ def rebuild_matchups_authoritative(
             if not isinstance(side_src, dict) or side_src.get("teamId") is None:
                 sides_dst[side_name] = None
                 continue
-            pts_raw = (side_src.get("pointsByScoringPeriod") or {}).get(str(week))
-            pts = (
-                round2(pts_raw)
-                if isinstance(pts_raw, (int, float)) and not isinstance(pts_raw, bool)
-                else 0.0
-            )
+            pts_raw = extract_side_points(side_src, week)
+            pts = round2(pts_raw) if pts_raw is not None else 0.0
             proj, proj_change = build_side_projection(
                 side_src, pts, is_final, existing=sides_dst.get(side_name)
             )

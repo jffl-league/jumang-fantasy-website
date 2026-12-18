@@ -275,5 +275,5 @@ npm run check:all
 - [x] **预计分差、红黑榜（Boom/Bust）与阵容弹窗校准**：
   - 修复前端 `slotDuel` 与周报 `report_full.py` 按展示精度取整后再求分差的舍入错位（`0.01` / `0.1`），并统一单侧已完赛与未开赛混排时的对决口径；对局预计分涨跌 `projectionChange` 改以 ESPN 原生赛前预计总分 `totalProjectedPoints` 为基准，消除赛中检查点波动造成的虚跌标红；
   - 对齐 `_reference` 逻辑修正 `sync_friend_report` 红黑榜：过滤累计/跨赛季分块与未开赛 `0.0` 占位块、过滤 `proj < 5.0` 与伤病 `0.0` DNP 误入 Bust、按 1 位小数对齐计算差值并默认平衡 6 Boom / 6 Bust；
-  - 修复 `POSITION_MAP`/`DEFAULT_POSITION_MAP` IDP 位置映射、自由球员 `"FA"` 与 `build_roster` 离队球员剔除，并在 `match-detail.js` 按联盟 `rosterSlots` 与预计分降序对齐首发与替补展示。
+  - 修复 `POSITION_MAP`/`DEFAULT_POSITION_MAP` IDP 位置映射、自由球员 `"FA"`、`build_roster` 离队球员剔除与本周轮空（BYE）球员预计分归零；同步补齐 `src/pbp/` IDP 位置识别、`has_week_activity` 过滤与单侧得分兜底，修复积分榜 `PF - PA` 净胜十分位舍入及完赛周报终局分差，并在 `match-detail.js` 按联盟 `rosterSlots` 与预计分降序对齐首发与替补展示。
 - [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。

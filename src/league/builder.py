@@ -44,6 +44,7 @@ def build_teams(
     *,
     locked_seeds=None,
     lock_postseason_seeds=True,
+    byes=None,
 ):
     espn_by_id = {t.get("id"): t for t in (payload.get("teams") or [])}
     reg_weeks = int((baseline.get("playoffs") or {}).get("regularSeasonWeeks") or 14)
@@ -93,7 +94,7 @@ def build_teams(
                 team["rank"] = src["playoffSeed"]
             elif is_postseason and isinstance(base_team.get("rank"), int) and base_team["rank"] > 0:
                 team["rank"] = base_team["rank"]
-            roster = build_roster(src, base_team, week, cross_week)
+            roster = build_roster(src, base_team, week, cross_week, byes=byes)
             # ESPN 尚未为本周放出阵容时（A 检查点常见）沿用上一版，避免红黑榜被清空
             if roster:
                 team["roster"] = roster
@@ -108,7 +109,7 @@ def build_teams(
 
 
 def build_league(
-    payload, baseline, week, checkpoint, verdicts=None, cross_week=False, *, config=None
+    payload, baseline, week, checkpoint, verdicts=None, cross_week=False, *, config=None, byes=None
 ):
     now = datetime.now(UTC)
     season = payload.get("seasonId") or baseline.get("season")
@@ -121,6 +122,7 @@ def build_league(
         cross_week,
         locked_seeds=locked_seeds,
         lock_postseason_seeds=bool(cfg.get("lockPostseasonSeeds", True)),
+        byes=byes,
     )
     matchups = build_matchups(payload, baseline, week, verdicts, cross_week)
     settings = payload.get("settings") or {}
