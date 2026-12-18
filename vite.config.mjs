@@ -54,6 +54,38 @@ function jfflCopyStaticAssets() {
       copyTreeFiltered(path.join(SITE_DIR, 'assets'), path.join(DIST_DIR, 'assets'));
       copyTreeFiltered(path.join(SITE_DIR, 'data'), path.join(DIST_DIR, 'data'));
       copyTreeFiltered(path.join(SITE_DIR, 'atlas', 'data'), path.join(DIST_DIR, 'atlas', 'data'));
+
+      // Restore root/relative manifest.json links so icon paths inside manifest.json resolve against site root.
+      const bundlesDir = path.join(DIST_DIR, 'bundles');
+      if (fs.existsSync(bundlesDir)) {
+        for (const name of fs.readdirSync(bundlesDir)) {
+          if (/^manifest-.*\.json$/.test(name)) {
+            fs.unlinkSync(path.join(bundlesDir, name));
+          }
+        }
+      }
+      const rootHtml = path.join(DIST_DIR, 'index.html');
+      if (fs.existsSync(rootHtml)) {
+        const text = fs.readFileSync(rootHtml, 'utf8');
+        fs.writeFileSync(
+          rootHtml,
+          text.replace(/href="\.\/bundles\/manifest-[^"]+\.json"/g, 'href="./manifest.json"'),
+          'utf8'
+        );
+      }
+      const atlasDistDir = path.join(DIST_DIR, 'atlas');
+      if (fs.existsSync(atlasDistDir)) {
+        for (const name of fs.readdirSync(atlasDistDir)) {
+          if (!name.endsWith('.html')) continue;
+          const filePath = path.join(atlasDistDir, name);
+          const text = fs.readFileSync(filePath, 'utf8');
+          fs.writeFileSync(
+            filePath,
+            text.replace(/href="\.\.\/bundles\/manifest-[^"]+\.json"/g, 'href="../manifest.json"'),
+            'utf8'
+          );
+        }
+      }
     },
   };
 }

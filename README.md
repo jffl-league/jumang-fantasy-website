@@ -186,7 +186,8 @@ npm run check:all
 | 内容 | 来源 | 许可 / 权利 |
 | --- | --- | --- |
 | 赛程、比分、战绩、排名、球员资料与头像/队徽 | ESPN（ESPN Fantasy、ESPN CDN） | 专有数据源；权利归 ESPN 及相应权利人所有。本站仅作非商业性信息整理与展示。 |
-| 逐档比赛与胜率曲线（Play-by-Play / Win Probability） | nflverse-data 开放数据仓库 | 数据依 **CC BY 4.0** 使用：<https://github.com/nflverse/nflverse-data> |
+| 逐档比赛、胜率曲线、周统计与 Snap 出勤（PBP / stats_player / snap_counts） | nflverse-data 开放数据仓库 | 数据依 **CC BY 4.0** 使用：<https://github.com/nflverse/nflverse-data> |
+| FTN Charting 战术标注（Play Action / Box / 漏接 / 对抗） | FTN Data（经 nflverse 分发） | 数据依 **CC BY-SA 4.0** 署名使用：<https://creativecommons.org/licenses/by-sa/4.0/> |
 | nflverse 软件包 | nflverse 项目 | 源代码依 **MIT License** 开源：<https://github.com/nflverse/nflverse> |
 | 概率模型、胜率估计、图表与站内前端 | 本联盟自行开发 | 见下方「权利与免责」 |
 
@@ -267,6 +268,8 @@ npm run check:all
   - 完成 [preview-fusion/atlas/panels-offense.js](preview-fusion/atlas/panels-offense.js)：QB 15 区域传球落点热图（尝试/完成率/码数/EPA/CPOE 切换）+ FTN 口袋/假跑/突袭拆解 + 头号接球手跳转、RB 七方向冲球通道 + 轻/重箱对抗与红区门线漏斗、WR/TE 15 区域目标热图 + YAC 超预期/漏接率/对抗接球与 `pbp_participation` 优雅降级说明，并纳入 `tests/frontend/atlas.test.mjs` 回归覆盖。
 - [x] **Task 8：防守端 IDP 3 位置 + 踢球手 K 全量面板（DL / LB / DB / K）**
   - 完成 [preview-fusion/atlas/panels-defense-k.js](preview-fusion/atlas/panels-defense-k.js)：IDP（`DL/LB/DB` 兼容工资帽细类 `DT/DE/LB/CB/S`）出勤 Snap 比例与百档产出、防跑/防传与三档事件分布、`pbp_participation` 阵型/对位降级说明，以及 K 交互式球门落点 SVG、五档射程命中率、Dome/室外对比与按盟规则实时计算单脚得分明细，并扩展 `tests/frontend/atlas.test.mjs`。
-- [ ] **Task 9：全量 2026 数据对账校验、CC BY-SA 4.0 合规署名与上线验收**
-  - 周度统计核对、边界值测试、移动端交互验收与 EdgeOne 预览部署验证。
+- [x] **Task 9：全量 2026 数据对账校验、CC BY-SA 4.0 合规署名与上线验收**
+  - 完成 `tests/frontend/atlas.test.mjs` 对 2026 全部 8 位置 **858 名球员 × 全联盟规则** 的 Python ↔ JS 得分与 `P25`/`P50`/`P90` 全集对账校验（误差 `<= 0.02`）、`<8` 场 `N/A` 边界、`<50` 池封顶 `S` 门槛与零 `NaN`/`Infinity` 校验；
+  - 完善 [preview-fusion/atlas/index.html](preview-fusion/atlas/index.html) 与 [README.md](README.md) 的 **CC BY 4.0**（nflverse）+ **CC BY-SA 4.0**（FTN Charting）+ **MIT License** 合规署名及免责折叠声明；
+  - 通过本机无头 Chrome 桌面端（1366×900）+ 移动端（390×844）针对 `dist/` 打包产物的端到端验收（主站 → 图鉴、8 位置切换、多盟切换、双皮肤切换、零报错与零横向溢出），并通过 `npm run check:all` 与 `deploy --site-dir dist --dry-run`。
 - [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。

@@ -19,18 +19,43 @@ const OffensePanels = require('../../preview-fusion/atlas/panels-offense.js');
 const DefenseKPanels = require('../../preview-fusion/atlas/panels-defense-k.js');
 const AtlasApp = require('../../preview-fusion/atlas/app.js');
 
-test('Atlas JS scoring engine matches Python backend shards across leagues within 0.02', () => {
+test('Atlas JS scoring engine matches Python backend across ALL 858 2026 players and leagues within 0.02', () => {
   const indexDoc = JSON.parse(fs.readFileSync(path.join(ATLAS_DATA, 'atlas-index.json'), 'utf8'));
   const leagueEntries = Object.entries(indexDoc.scoringByLeague || {});
   assert.ok(leagueEntries.length >= 1, 'expected at least one scoring league in atlas-index.json');
 
-  for (const pos of ['qb', 'rb', 'wr', 'dl', 'db', 'k']) {
-    const shard = JSON.parse(fs.readFileSync(path.join(ATLAS_DATA, `players-${pos}.json`), 'utf8'));
-    const samplePlayers = shard.players.slice(0, 5);
-    assert.ok(samplePlayers.length > 0, `expected sample players in players-${pos}.json`);
+  let checkedPlayers = 0;
+  for (const pos of ['qb', 'rb', 'wr', 'te', 'dl', 'lb', 'db', 'k']) {
+    const rawShardText = fs.readFileSync(path.join(ATLAS_DATA, `players-${pos}.json`), 'utf8');
+    assert.doesNotMatch(
+      rawShardText,
+      /\b(?:NaN|Infinity)\b/,
+      `players-${pos}.json contains NaN/Infinity`
+    );
+    const shard = JSON.parse(rawShardText);
+    assert.ok(shard.players.length > 0, `expected players in players-${pos}.json`);
+    checkedPlayers += shard.players.length;
 
-    for (const [slug, leagueInfo] of leagueEntries) {
-      for (const player of samplePlayers) {
+    const allowSPlus = shard.players.length >= 50;
+    for (const player of shard.players) {
+      if (player.games < 8) {
+        assert.equal(player.ratings.fantasy_p25?.tier, 'N/A', `${player.name} <8g p25 must be N/A`);
+        assert.equal(player.ratings.fantasy_p90?.tier, 'N/A', `${player.name} <8g p90 must be N/A`);
+      }
+      for (const metric of Object.values(player.ratings || {})) {
+        if (!allowSPlus) {
+          assert.notEqual(
+            metric.tier,
+            'S+',
+            `${player.name} (${pos}) must cap at S when pool < 50`
+          );
+        }
+        if (metric.tier === 'S+') {
+          assert.ok(metric.overBoundary >= 0 && metric.overBoundary <= 1);
+        }
+      }
+
+      for (const [slug, leagueInfo] of leagueEntries) {
         const expected = player.scoresByLeague[slug];
         const actual = Scoring.computePlayerLeagueScore(player, leagueInfo.rules);
         assert.equal(actual.games, expected.games);
@@ -39,8 +64,16 @@ test('Atlas JS scoring engine matches Python backend shards across leagues withi
           `${player.name} (${slug}) total mismatch: js=${actual.total} vs py=${expected.total}`
         );
         assert.ok(
+          Math.abs(actual.ppg - expected.ppg) <= 0.02,
+          `${player.name} (${slug}) ppg mismatch: js=${actual.ppg} vs py=${expected.ppg}`
+        );
+        assert.ok(
           Math.abs((actual.p25 ?? 0) - (expected.p25 ?? 0)) <= 0.02,
           `${player.name} (${slug}) p25 mismatch: js=${actual.p25} vs py=${expected.p25}`
+        );
+        assert.ok(
+          Math.abs((actual.p50 ?? 0) - (expected.p50 ?? 0)) <= 0.02,
+          `${player.name} (${slug}) p50 mismatch: js=${actual.p50} vs py=${expected.p50}`
         );
         assert.ok(
           Math.abs((actual.p90 ?? 0) - (expected.p90 ?? 0)) <= 0.02,
@@ -49,6 +82,7 @@ test('Atlas JS scoring engine matches Python backend shards across leagues withi
       }
     }
   }
+  assert.equal(checkedPlayers, indexDoc.roster.length);
 });
 
 test('recomputeDynamicRatings shifts ranks/tiers live when league scoring rules change', () => {
@@ -222,6 +256,9 @@ test('Atlas roster filter, weekly bar strip, and MPA HTML integration are wired 
   assert.match(mainHtml, /href="atlas\/">球员图鉴<\/a>/);
   assert.match(atlasHtml, /src="\.\.\/entries\/atlas\.js"/);
   assert.match(atlasHtml, /CC BY 4\.0/);
+  assert.match(atlasHtml, /CC BY-SA 4\.0/);
+  assert.match(atlasHtml, /MIT License/);
+  assert.match(atlasHtml, /class="legal-note"/);
 });
 
 test('Offense panels render interactive QB/RB/WR/TE views on real 2026 shards', () => {
