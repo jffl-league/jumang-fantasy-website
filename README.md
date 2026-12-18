@@ -30,7 +30,7 @@ JFFL-Fantasy-Web/
 │   │   ├── sync-status.json     可选只读同步健康状态快照（由 --write-status 生成）
 │   │   ├── rookie/              新人盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
 │   │   └── salarycap/           工资帽盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
-│   ├── atlas/                   球员数据图鉴多页前端（index.html / atlas.css / scoring.js / radar.js / k-cards.js / panels-offense.js / app.js）
+│   ├── atlas/                   球员数据图鉴多页前端（index.html / atlas.css / scoring.js / radar.js / k-cards.js / panels-offense.js / panels-defense-k.js / app.js）
 │   │   └── data/                球员图鉴 2026 常规赛 8 位置分片与索引（atlas-index.json + players-*.json）
 │   ├── build-long.cjs           周报长图增量构建入口（支持 --league=<slug>）
 │   ├── longreport.cjs           长图 DOM 渲染模板
@@ -265,8 +265,8 @@ npm run check:all
   - 完成通用双八维雷达图 [preview-fusion/atlas/radar.js](preview-fusion/atlas/radar.js)（`S+` 边界越界、`BEST` 标记、`N/A` 虚线桥接与交互查验）、K 六卡组件 [preview-fusion/atlas/k-cards.js](preview-fusion/atlas/k-cards.js) 及离线回归测试 `tests/frontend/atlas.test.mjs`。
 - [x] **Task 7：进攻端 4 位置全量面板（QB / RB / WR / TE）**
   - 完成 [preview-fusion/atlas/panels-offense.js](preview-fusion/atlas/panels-offense.js)：QB 15 区域传球落点热图（尝试/完成率/码数/EPA/CPOE 切换）+ FTN 口袋/假跑/突袭拆解 + 头号接球手跳转、RB 七方向冲球通道 + 轻/重箱对抗与红区门线漏斗、WR/TE 15 区域目标热图 + YAC 超预期/漏接率/对抗接球与 `pbp_participation` 优雅降级说明，并纳入 `tests/frontend/atlas.test.mjs` 回归覆盖。
-- [ ] **Task 8：防守端 IDP 3 位置 + 踢球手 K 全量面板（DL / LB / DB / K）**
-  - 兼容精英/新人盟（`DL / LB / DB`）与工资帽盟（`DT / DE / LB / CB / S`）细分位置筛选，完成冲传/传球区/球权事件与 K 门框分布。
+- [x] **Task 8：防守端 IDP 3 位置 + 踢球手 K 全量面板（DL / LB / DB / K）**
+  - 完成 [preview-fusion/atlas/panels-defense-k.js](preview-fusion/atlas/panels-defense-k.js)：IDP（`DL/LB/DB` 兼容工资帽细类 `DT/DE/LB/CB/S`）出勤 Snap 比例与百档产出、防跑/防传与三档事件分布、`pbp_participation` 阵型/对位降级说明，以及 K 交互式球门落点 SVG、五档射程命中率、Dome/室外对比与按盟规则实时计算单脚得分明细，并扩展 `tests/frontend/atlas.test.mjs`。
 - [ ] **Task 9：全量 2026 数据对账校验、CC BY-SA 4.0 合规署名与上线验收**
   - 周度统计核对、边界值测试、移动端交互验收与 EdgeOne 预览部署验证。
 - [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。

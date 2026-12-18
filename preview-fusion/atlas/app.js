@@ -23,6 +23,9 @@
   const offenseMod =
     root.JFFLAtlasOffensePanels ||
     (typeof require === 'function' ? require('./panels-offense.js') : null);
+  const defenseKMod =
+    root.JFFLAtlasDefenseKPanels ||
+    (typeof require === 'function' ? require('./panels-defense-k.js') : null);
 
   const $ = (s) => (typeof document !== 'undefined' ? document.querySelector(s) : null);
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
@@ -404,7 +407,11 @@
           offenseMod && ['QB', 'RB', 'WR', 'TE'].includes(summary.pos)
             ? offenseMod.renderOffensePanelMarkup(player)
             : '';
-        const panelBody = offHtml || renderPanelPreviewMarkup(player);
+        const defKHtml =
+          !offHtml && defenseKMod && ['DL', 'LB', 'DB', 'K'].includes(summary.pos)
+            ? defenseKMod.renderDefenseKPanelMarkup(player, { rules: leagueInfo.rules || {} })
+            : '';
+        const panelBody = offHtml || defKHtml || renderPanelPreviewMarkup(player);
 
         host.innerHTML =
           `<div class="atlas-profile-head">` +
@@ -432,6 +439,10 @@
         if (offHtml && panelHost && offenseMod) {
           offenseMod.bindOffensePanelInteractions(panelHost, player, {
             onJumpPlayer: (rid) => void selectPlayer(rid),
+          });
+        } else if (defKHtml && panelHost && defenseKMod) {
+          defenseKMod.bindDefenseKPanelInteractions(panelHost, player, {
+            rules: leagueInfo.rules || {},
           });
         }
         images();

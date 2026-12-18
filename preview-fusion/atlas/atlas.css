@@ -690,6 +690,45 @@ header nav a {
   color: var(--muted, #b4c2d4);
 }
 
+.atlas-goalpost-svg {
+  width: 100%;
+  max-height: 220px;
+  display: block;
+  margin-top: 10px;
+}
+
+.atlas-kick-dot {
+  cursor: pointer;
+}
+
+.atlas-band-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.atlas-band-row {
+  display: grid;
+  grid-template-columns: 74px 48px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.atlas-band-row em {
+  font-style: normal;
+  text-align: right;
+  color: var(--muted, #9aa8bd);
+}
+
+.atlas-subpos-tag {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--atlas-card-border);
+}
+
 @media (max-width: 1060px) {
   .atlas-workspace {
     grid-template-columns: 1fr;

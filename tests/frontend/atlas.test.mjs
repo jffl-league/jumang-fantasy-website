@@ -16,6 +16,7 @@ const Scoring = require('../../preview-fusion/atlas/scoring.js');
 const Radar = require('../../preview-fusion/atlas/radar.js');
 const KCards = require('../../preview-fusion/atlas/k-cards.js');
 const OffensePanels = require('../../preview-fusion/atlas/panels-offense.js');
+const DefenseKPanels = require('../../preview-fusion/atlas/panels-defense-k.js');
 const AtlasApp = require('../../preview-fusion/atlas/app.js');
 
 test('Atlas JS scoring engine matches Python backend shards across leagues within 0.02', () => {
@@ -251,4 +252,43 @@ test('Offense panels render interactive QB/RB/WR/TE views on real 2026 shards', 
     assert.match(recHtml, /FTN 漏接率/);
     assert.match(recHtml, /pbp_participation/);
   }
+});
+
+test('Defense IDP and Kicker panels render interactive visuals and single-kick scoring on 2026 shards', () => {
+  const indexDoc = JSON.parse(fs.readFileSync(path.join(ATLAS_DATA, 'atlas-index.json'), 'utf8'));
+  const rules = Object.values(indexDoc.scoringByLeague)[0].rules;
+
+  for (const pos of ['dl', 'lb', 'db']) {
+    const shard = JSON.parse(fs.readFileSync(path.join(ATLAS_DATA, `players-${pos}.json`), 'utf8'));
+    const idpHtml = DefenseKPanels.renderDefenseKPanelMarkup(shard.players[0]);
+    assert.match(idpHtml, /IDP 出勤率与百档产出效率/);
+    assert.match(idpHtml, /工资帽细类/);
+    assert.match(idpHtml, /防跑 vs 防传事件分布/);
+    assert.match(idpHtml, /三档关键事件合计/);
+    assert.match(idpHtml, /pbp_participation/);
+  }
+
+  const kShard = JSON.parse(fs.readFileSync(path.join(ATLAS_DATA, 'players-k.json'), 'utf8'));
+  const kicker = kShard.players[0];
+  const kHtml = DefenseKPanels.renderDefenseKPanelMarkup(kicker, { rules });
+  assert.match(kHtml, /交互球门落点图/);
+  assert.match(kHtml, /data-kick-idx="0"/);
+  assert.match(kHtml, /五档射程命中率/);
+  assert.match(kHtml, /室内穹顶 FG/);
+  assert.match(kHtml, /逐脚 FG 明细/);
+
+  const k50Html = DefenseKPanels.renderDefenseKPanelMarkup(kicker, { band: '50_59', rules });
+  assert.match(k50Html, /50–59 码/);
+  assert.equal(
+    DefenseKPanels.scoreSingleFgKick({ dist: 55, result: 'made' }, rules),
+    rules['FG Made (50-59 yds)']
+  );
+  assert.equal(
+    DefenseKPanels.scoreSingleFgKick({ dist: 62, result: 'made' }, rules),
+    rules['FG Made (60+ yds)']
+  );
+  assert.equal(
+    DefenseKPanels.scoreSingleFgKick({ dist: 45, result: 'missed' }, rules),
+    rules['FG Missed']
+  );
 });
