@@ -10,7 +10,7 @@ from src.league import release_cli as rc
 from src.league.builder import build_league, rebuild_matchup, sync_projection, validate
 from src.league.diff import diff_report, substantive_changed
 from src.league.friend_report import sync_friend_report
-from src.league.reconcile import assess_matchups, load_byes
+from src.league.reconcile import assess_matchups, assess_side, load_byes
 from src.league.report_full import (
     render_duels_section,
     render_matchups_section,
@@ -988,6 +988,46 @@ class TestReleaseAndBuild(unittest.TestCase):
         matrix_md = "\n".join(render_matchups_section(league))
         # Final matchup shows actual winner & actual margin (225.6 - 210.4 = +15.2)
         self.assertIn("🏆 **fat** (+15.2分)", matrix_md)
+
+    def test_assess_side_excludes_free_agent_from_missing_blocks(self) -> None:
+        espn_team = {
+            "roster": {
+                "entries": [
+                    {
+                        "lineupSlotId": 0,
+                        "playerPoolEntry": {
+                            "player": {
+                                "id": 1001,
+                                "fullName": "Real QB",
+                                "proTeamId": 12,
+                                "stats": [
+                                    {
+                                        "scoringPeriodId": 15,
+                                        "statSourceId": 0,
+                                        "statSplitTypeId": 1,
+                                        "appliedTotal": 10.0,
+                                    }
+                                ],
+                            }
+                        },
+                    },
+                    {
+                        "lineupSlotId": 4,
+                        "playerPoolEntry": {
+                            "player": {
+                                "id": 3886598,
+                                "fullName": "Jauan Jennings",
+                                "proTeamId": 0,
+                                "stats": [],
+                            }
+                        },
+                    },
+                ]
+            }
+        }
+        info = assess_side({"totalPointsLive": 15.0}, espn_team, 15, byes=set())
+        self.assertEqual(info["missingBlocks"], [])
+        self.assertEqual(info["state"], "inconsistent")
 
 
 if __name__ == "__main__":
