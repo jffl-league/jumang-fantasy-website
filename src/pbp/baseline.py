@@ -131,9 +131,16 @@ def rebuild_baseline(raw: dict, base: dict, season: int, week: int):
             sl = e.get("lineupSlotId")
             grp = "ir" if sl == 21 else ("bench" if sl == 20 else "starter")
             pro_id = pl.get("proTeamId")
-            nfl = pid2nfl.get(pid) or (
-                pe.NFL_PRO_TEAM_ABBREV.get(pro_id) if isinstance(pro_id, int) else None
-            )
+            if (
+                isinstance(pro_id, int)
+                and not isinstance(pro_id, bool)
+                and pro_id in pe.NFL_PRO_TEAM_ABBREV
+            ):
+                nfl = pe.NFL_PRO_TEAM_ABBREV[pro_id]
+            elif pro_id is None:
+                nfl = pid2nfl.get(pid) or "FA"
+            else:
+                nfl = "FA"
             pos_id = pl.get("defaultPositionId")
             roster.append(
                 {

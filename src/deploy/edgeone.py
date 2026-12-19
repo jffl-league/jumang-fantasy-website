@@ -26,18 +26,45 @@ DEFAULT_AREA = "chinese-mainland"
 VALID_AREAS = ("global", "overseas", "chinese-mainland")
 AREA_ALIASES = {"china": "chinese-mainland"}
 _TRANSIENT_ERROR_MARKERS = (
-    "status code 522",
+    "status code 500",
     "status code 502",
     "status code 503",
     "status code 504",
-    "(522)",
+    "status code 520",
+    "status code 521",
+    "status code 522",
+    "status code 524",
+    "status code 429",
+    "(500)",
     "(502)",
     "(503)",
     "(504)",
+    "(520)",
+    "(521)",
+    "(522)",
+    "(524)",
+    "(429)",
     "etimedout",
     "econnreset",
+    "econnrefused",
+    "enetunreach",
+    "ehostunreach",
+    "epipe",
+    "enotfound",
     "socket hang up",
     "eai_again",
+    "fetch failed",
+    "timed out",
+    "connect timeout",
+    "headers timeout",
+    "body timeout",
+    "und_err_",
+    "client network socket disconnected",
+    "err_network",
+    "network error",
+    "bad gateway",
+    "service unavailable",
+    "gateway timeout",
 )
 
 
@@ -161,8 +188,9 @@ def deploy_site(
     json_only: bool = False,
     cli_bin: str | None = None,
     runner: Callable[..., Any] = subprocess.run,
-    max_retries: int = 2,
+    max_retries: int = 4,
     retry_delay: float = 3.0,
+    attempt_timeout: float | None = 180.0,
 ) -> int:
     """校验静态站白名单与凭据泄露后，执行 zip 打包或 EdgeOne Makers 一键部署。"""
     load_dotenv_if_present(root)
@@ -273,8 +301,16 @@ def deploy_site(
         attempts_used = 0
         for attempt in range(max_retries + 1):
             attempts_used = attempt + 1
+            run_kwargs: dict[str, Any] = {
+                "cwd": str(root),
+                "capture_output": True,
+                "text": True,
+                "check": False,
+            }
+            if attempt_timeout is not None:
+                run_kwargs["timeout"] = attempt_timeout
             try:
-                proc = runner(cmd, cwd=str(root), capture_output=True, text=True, check=False)
+                proc = runner(cmd, **run_kwargs)
             except FileNotFoundError as e:
                 detail = redact("未找到 EdgeOne CLI / npx：%s" % e, resolved_token)
                 if not json_only:
@@ -288,6 +324,22 @@ def deploy_site(
                     }
                 )
                 return 4
+            except subprocess.TimeoutExpired as e:
+                raw_out = e.stdout or ""
+                raw_err = e.stderr or ""
+                out_part = (
+                    raw_out.decode("utf-8", errors="replace")
+                    if isinstance(raw_out, bytes)
+                    else str(raw_out)
+                )
+                err_part = (
+                    raw_err.decode("utf-8", errors="replace")
+                    if isinstance(raw_err, bytes)
+                    else str(raw_err)
+                )
+                timeout_msg = f"EdgeOne deploy timed out after {attempt_timeout}s"
+                combined_err = f"{err_part}\n{timeout_msg}".strip()
+                proc = subprocess.CompletedProcess(cmd, 124, stdout=out_part, stderr=combined_err)
             if proc.returncode == 0:
                 break
             if attempt < max_retries and _is_transient_deploy_error(
@@ -358,6 +410,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--project", help="覆盖 EdgeOne Makers 项目名")
     ap.add_argument("--env", choices=("production", "preview"), help="目标环境（默认 production）")
     ap.add_argument("--area", choices=VALID_AREAS, help="加速区域（默认 chinese-mainland）")
+    ap.add_argument(
+        "--max-retries",
+        type=int,
+        default=4,
+        help="EdgeOne 网络/瞬态错误最大重试次数（默认 4）",
+    )
     ap.add_argument("--dry-run", action="store_true", help="仅校验站点文件与命令，不实际上传")
     ap.add_argument("--zip-only", action="store_true", help="仅生成腾讯云部署 zip 包")
     ap.add_argument("--json-only", action="store_true", help="仅输出 SYNC_RESULT")
@@ -374,4 +432,5 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         zip_only=args.zip_only,
         json_only=args.json_only,
+        max_retries=args.max_retries,
     )

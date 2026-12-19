@@ -53,7 +53,11 @@ def assess_side(side_src, espn_team, week, byes):
     rows = espn_side_players(espn_team, week)
     starters = [r for r in rows if r["slotId"] not in NON_SCORING_SLOTS]
     counted = [r for r in starters if r["total"] is not None]
-    missing = [r["name"] for r in starters if r["total"] is None and r["nflTeam"] not in byes]
+    missing = [
+        r["name"]
+        for r in starters
+        if r["total"] is None and r["nflTeam"] not in byes and r["nflTeam"] not in ("", "FA")
+    ]
     total = round(sum(r["total"] for r in counted) + (adjustment or 0), 2)
 
     info = {

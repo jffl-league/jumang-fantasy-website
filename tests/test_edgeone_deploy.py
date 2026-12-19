@@ -320,6 +320,74 @@ class TestEdgeOneDeploy(unittest.TestCase):
             self.assertEqual(rc2, 4)
             self.assertEqual(calls_fatal, 1)
 
+    def test_deploy_default_four_retries_and_timeout_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_site(root)
+            calls = 0
+
+            def _four_transient_then_ok(cmd, **kw):
+                nonlocal calls
+                calls += 1
+                self.assertEqual(kw.get("timeout"), 180.0)
+                if calls == 1:
+                    return subprocess.CompletedProcess(
+                        cmd, 1, stdout="", stderr="TypeError: fetch failed"
+                    )
+                if calls == 2:
+                    return subprocess.CompletedProcess(
+                        cmd, 1, stdout="Request failed with status code 522", stderr=""
+                    )
+                if calls == 3:
+                    return subprocess.CompletedProcess(
+                        cmd, 1, stdout="", stderr="Error: read ECONNRESET"
+                    )
+                if calls == 4:
+                    raise subprocess.TimeoutExpired(cmd=cmd, timeout=180.0, stderr=b"hung")
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout='{"status":"success","url":"https://retry4-ok.edgeone.dev"}\n',
+                    stderr="",
+                )
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = edgeone.deploy_site(
+                    root,
+                    token="tok",
+                    cli_bin="edgeone",
+                    runner=_four_transient_then_ok,
+                    retry_delay=0.0,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls, 5)
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "DEPLOYED")
+            self.assertEqual(res["attempts"], 5)
+
+            # Invalid EDGEONE_PAGES_API_TOKEN must fail fast on attempt 1
+            auth_calls = 0
+
+            def _bad_token_runner(cmd, **_kw):
+                nonlocal auth_calls
+                auth_calls += 1
+                return subprocess.CompletedProcess(
+                    cmd, 1, stdout="Invalid EDGEONE_PAGES_API_TOKEN", stderr=""
+                )
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = edgeone.deploy_site(
+                    root,
+                    token="tok",
+                    cli_bin="edgeone",
+                    runner=_bad_token_runner,
+                    retry_delay=0.0,
+                )
+            self.assertEqual(rc2, 4)
+            self.assertEqual(auth_calls, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

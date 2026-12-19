@@ -29,6 +29,7 @@ from src.pbp.labels import (
     _fantasy_impact_role,
 )
 from src.pbp.play_scoring import (
+    INACTIVE_INJURY_STATUSES,
     _eval_dst_pts_bracket,
     _eval_dst_total_bracket,
     _eval_dst_yds_bracket,
@@ -204,6 +205,7 @@ def export(args: argparse.Namespace) -> dict[str, Any]:
     rules = StrictRules(parsed_rules)
     actual: dict[int, float] = {}
     actual_stats: dict[int, dict[str, Any]] = {}
+    zero_actual_blocks: set[int] = set()
     roster_members: dict[int, tuple[int, int]] = {}
     predictions: dict[int, float] = {}
     for tid, pid, slot, player in raw_rosters(raw):
@@ -237,6 +239,8 @@ def export(args: argparse.Namespace) -> dict[str, Any]:
             if has_week_activity(stats[0]):
                 actual[pid] = float(stats[0]["appliedTotal"])
                 actual_stats[pid] = stats[0]
+            elif abs(float(stats[0]["appliedTotal"])) < 1e-7:
+                zero_actual_blocks.add(pid)
     pbp_raw = pd.read_parquet(paths["pbp"])
     pbp = cast(
         pd.DataFrame, pbp_raw[(pbp_raw["season"] == args.season) & (pbp_raw["week"] == args.week)]
@@ -308,29 +312,55 @@ def export(args: argparse.Namespace) -> dict[str, Any]:
                     roster_members.get(pid) == (tid, p["slotId"]),
                     "ESPN and baseline lineup mismatch for " + p["name"],
                 )
+                nfl_team = p.get("nflTeam")
+                nfl_norm = str(nfl_team or "").strip().upper()
+                is_free_agent = nfl_norm == "FA" or (
+                    nfl_norm == ""
+                    and (
+                        p.get("proTeamId") is None
+                        or (
+                            isinstance(p.get("proTeamId"), int)
+                            and not isinstance(p.get("proTeamId"), bool)
+                            and int(p["proTeamId"]) == 0
+                        )
+                    )
+                )
                 require(
                     isinstance(p.get("projected"), (float, int)),
                     "Missing player projection: " + p["name"],
                 )
-                require(
-                    pid in predictions and abs(predictions[pid] - float(p["projected"])) < 1e-7,
-                    "ESPN statSourceId=1 prediction differs from baseline: " + p["name"],
-                )
-                ptid = resolve_nfl_pro_team_id(p["nflTeam"])
-                if ptid is None and str(p.get("nflTeam") or "").strip().upper() in {"", "FA"}:
-                    # 自由球员没有 NFL 球队与比赛，无 PBP 可归属，直接跳过该球员。
-                    continue
-                require(ptid is not None and ptid > 0, "Unmapped NFL team: " + str(p["nflTeam"]))
-                assert ptid is not None
-                gm = game_by_tid.get(ptid)
+                if pid in predictions:
+                    require(
+                        abs(predictions[pid] - float(p["projected"])) < 1e-7,
+                        "ESPN statSourceId=1 prediction differs from baseline: " + p["name"],
+                    )
+                else:
+                    require(
+                        abs(float(p["projected"])) < 1e-7,
+                        "ESPN statSourceId=1 prediction differs from baseline: " + p["name"],
+                    )
+                ptid: int | None
+                if is_free_agent:
+                    ptid = None
+                    gm = None
+                else:
+                    ptid = resolve_nfl_pro_team_id(nfl_team)
+                    require(ptid is not None and ptid > 0, "Unmapped NFL team: " + str(nfl_team))
+                    assert ptid is not None
+                    gm = game_by_tid.get(ptid)
                 if gm and gm.get("is_completed"):
                     require(
                         p["position"] != "D/ST",
                         "Completed D/ST series not validated in this exporter version",
                     )
                     require(gm.get("has_pbp"), "Completed NFL game missing PBP: " + gm["game_id"])
+                    is_completed_dnp = (
+                        pid in zero_actual_blocks
+                        or str(p.get("injuryStatus") or "").upper() in INACTIVE_INJURY_STATUSES
+                        or abs(float(p["projected"])) < 1e-7
+                    )
                     require(
-                        pid in actual,
+                        pid in actual or is_completed_dnp,
                         "Missing actual statSourceId=0 for completed starter: " + p["name"],
                     )
                 if pid in actual:

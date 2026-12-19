@@ -276,4 +276,8 @@ npm run check:all
   - 修复前端 `slotDuel` 与周报 `report_full.py` 按展示精度取整后再求分差的舍入错位（`0.01` / `0.1`），并统一单侧已完赛与未开赛混排时的对决口径；对局预计分涨跌 `projectionChange` 改以 ESPN 原生赛前预计总分 `totalProjectedPoints` 为基准，消除赛中检查点波动造成的虚跌标红；
   - 对齐 `_reference` 逻辑修正 `sync_friend_report` 红黑榜：过滤累计/跨赛季分块与未开赛 `0.0` 占位块、过滤 `proj < 5.0` 与伤病 `0.0` DNP 误入 Bust、按 1 位小数对齐计算差值并默认平衡 6 Boom / 6 Bust；
   - 修复 `POSITION_MAP`/`DEFAULT_POSITION_MAP` IDP 位置映射、自由球员 `"FA"`、`build_roster` 离队球员剔除与本周轮空（BYE）球员预计分归零；同步补齐 `src/pbp/` IDP 位置识别、`has_week_activity` 过滤与单侧得分兜底，修复积分榜 `PF - PA` 净胜十分位舍入及完赛周报终局分差，并在 `match-detail.js` 按联盟 `rosterSlots` 与预计分降序对齐首发与替补展示。
+- [x] **修复首发自由球员（`FA`）触发 PBP 快照导出失败及 EdgeOne 重试加固**：
+  - 修复 `src/pbp/pbp_export.py` 遇自由球员首发（`nflTeam == "FA"` / `proTeamId == 0`，如新人盟 W15 `Jauan Jennings`）误报 `ValueError: Unmapped NFL team: FA` 的问题，改为放行 `pro_team_id = None`，并兼容完赛 DNP（空 `0.0` 块 / `IR`/`OUT` / `projected == 0`）与缺 `statSourceId=1` 且 `projected == 0` 的首发球员，同时保留非 `FA` 非法球队缩写与有预测完赛缺实际分块的严格校验；
+  - 对齐 `src/pbp/baseline.py` 的 `proTeamId == 0` 归一化为 `"FA"`，限定 `src/pbp/play_scoring.py` D/ST 吉祥物名称兜底仅对 `D/ST` 生效，并在 `src/league/reconcile.py` 中排除自由球员进入 `missingBlocks`；
+  - 加固 `src/deploy/edgeone.py`：默认瞬态网络重试由 2 次提升至 4 次（共最多 5 次尝试，新增 `--max-retries` 与单次 180s 超时捕获），扩展 Node/undici/EdgeOne 常见网络波动特征，鉴权失败（如 `Invalid EDGEONE_PAGES_API_TOKEN`）保持快速失败不重试，补充离线单测。
 - [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。
