@@ -308,21 +308,42 @@ def export(args: argparse.Namespace) -> dict[str, Any]:
                     roster_members.get(pid) == (tid, p["slotId"]),
                     "ESPN and baseline lineup mismatch for " + p["name"],
                 )
+                nfl_team = p.get("nflTeam")
+                nfl_norm = str(nfl_team or "").strip().upper()
+                is_free_agent = nfl_norm == "FA" or (
+                    nfl_norm == ""
+                    and (
+                        p.get("proTeamId") is None
+                        or (
+                            isinstance(p.get("proTeamId"), int)
+                            and not isinstance(p.get("proTeamId"), bool)
+                            and int(p["proTeamId"]) == 0
+                        )
+                    )
+                )
                 require(
                     isinstance(p.get("projected"), (float, int)),
                     "Missing player projection: " + p["name"],
                 )
-                require(
-                    pid in predictions and abs(predictions[pid] - float(p["projected"])) < 1e-7,
-                    "ESPN statSourceId=1 prediction differs from baseline: " + p["name"],
-                )
-                ptid = resolve_nfl_pro_team_id(p["nflTeam"])
-                if ptid is None and str(p.get("nflTeam") or "").strip().upper() in {"", "FA"}:
-                    # 自由球员没有 NFL 球队与比赛，无 PBP 可归属，直接跳过该球员。
-                    continue
-                require(ptid is not None and ptid > 0, "Unmapped NFL team: " + str(p["nflTeam"]))
-                assert ptid is not None
-                gm = game_by_tid.get(ptid)
+                if pid in predictions:
+                    require(
+                        abs(predictions[pid] - float(p["projected"])) < 1e-7,
+                        "ESPN statSourceId=1 prediction differs from baseline: " + p["name"],
+                    )
+                else:
+                    require(
+                        is_free_agent and abs(float(p["projected"])) < 1e-7,
+                        "ESPN statSourceId=1 prediction differs from baseline: " + p["name"],
+                    )
+                ptid: int | None
+                if is_free_agent:
+                    ptid = None
+                    gm = None
+                else:
+                    ptid = resolve_nfl_pro_team_id(nfl_team)
+                    require(ptid is not None and ptid > 0, "Unmapped NFL team: " + str(nfl_team))
+                    assert ptid is not None
+                    gm = game_by_tid.get(ptid)
                 if gm and gm.get("is_completed"):
                     require(
                         p["position"] != "D/ST",

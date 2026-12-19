@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import hashlib
 import io
@@ -10,9 +11,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pandas as pd
+
 from src.common.config import REPO_ROOT
 from src.pbp import nflverse, pbp_export, refresh
 from src.pbp.baseline import content_hash, inherit_events, rebuild_baseline
+from src.pbp.play_scoring import _infer_starter_pro_tid
 
 
 class TestPbpModules(unittest.TestCase):
@@ -608,6 +612,407 @@ class TestPbpModules(unittest.TestCase):
             self.assertNotIn("传球未完成", ev["label"])
         self.assertEqual(events[0]["label"], "D.Everette 单人擒抱 T.Etienne")
         self.assertEqual(events[1]["label"], "D.Everette 破坏传球（目标 B.Thomas）")
+
+    def test_rebuild_baseline_resolves_free_agent_pro_team_id_zero(self) -> None:
+        base = {
+            "teams": [
+                {
+                    "id": 1,
+                    "roster": [
+                        {"id": 301, "nflTeam": None},
+                        {"id": 302, "nflTeam": "SF"},
+                    ],
+                }
+            ]
+        }
+        raw = {
+            "teams": [
+                {
+                    "id": 1,
+                    "roster": {
+                        "entries": [
+                            {
+                                "lineupSlotId": 4,
+                                "playerPoolEntry": {
+                                    "player": {
+                                        "id": 301,
+                                        "fullName": "FA Starter No Proj",
+                                        "defaultPositionId": 3,
+                                        "proTeamId": 0,
+                                        "injuryStatus": "NORMAL",
+                                        "stats": [],
+                                    }
+                                },
+                            },
+                            {
+                                "lineupSlotId": 20,
+                                "playerPoolEntry": {
+                                    "player": {
+                                        "id": 302,
+                                        "fullName": "FA Cut Stale Team",
+                                        "defaultPositionId": 3,
+                                        "proTeamId": 0,
+                                        "injuryStatus": "NORMAL",
+                                        "stats": [
+                                            {
+                                                "seasonId": 2026,
+                                                "scoringPeriodId": 15,
+                                                "statSplitTypeId": 1,
+                                                "statSourceId": 1,
+                                                "appliedTotal": 0.0,
+                                            }
+                                        ],
+                                    }
+                                },
+                            },
+                        ]
+                    },
+                }
+            ]
+        }
+        rebuilt, _pe = rebuild_baseline(raw, base, 2026, 15)
+        r0, r1 = rebuilt["teams"][0]["roster"]
+        self.assertEqual(r0["nflTeam"], "FA")
+        self.assertEqual(r0["projected"], 0.0)
+        self.assertEqual(r1["nflTeam"], "FA")
+        self.assertEqual(r1["projected"], 0.0)
+
+    def test_infer_starter_pro_tid_guards_dst_mascot_fallback(self) -> None:
+        self.assertIsNone(
+            _infer_starter_pro_tid(
+                {"id": 999001, "name": "Test Abrams", "position": "WR", "pro_team_id": None}
+            )
+        )
+        self.assertEqual(
+            _infer_starter_pro_tid(
+                {"id": -16014, "name": "Rams D/ST", "position": "D/ST", "pro_team_id": None}
+            ),
+            14,
+        )
+
+    def test_pbp_export_allows_free_agent_starters_and_rejects_unknown_team(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pbp_path = root / "pbp.parquet"
+            games_path = root / "games.parquet"
+            players_path = root / "players.parquet"
+            raw_path = root / "espn_raw.json"
+            league_path = root / "league.json"
+            out_path = root / "pbp-snapshot.json"
+
+            pd.DataFrame(
+                [
+                    {
+                        "season": 2026,
+                        "week": 15,
+                        "game_id": "2026_15_KC_BUF",
+                        "play_id": 100,
+                        "game_date": "2026-12-17",
+                        "away_team": "KC",
+                        "home_team": "BUF",
+                        "posteam": "KC",
+                        "defteam": "BUF",
+                        "qtr": 1,
+                        "game_seconds_remaining": 3200.0,
+                        "play_type": "run",
+                        "desc": "(10:00) P.Mahomes scrambles right end for 10 yards.",
+                        "yards_gained": 10.0,
+                        "complete_pass": 0,
+                        "sack": 0,
+                        "qb_scramble": 1,
+                        "interception": 0,
+                        "fumble": 0,
+                        "fumble_lost": 0,
+                        "touchdown": 0,
+                        "pass_touchdown": 0,
+                        "rush_touchdown": 0,
+                        "two_point_attempt": 0,
+                        "posteam_score": 0.0,
+                        "defteam_score": 0.0,
+                        "passer_player_id": None,
+                        "passer_player_name": None,
+                        "rusher_player_id": "00-0033873",
+                        "rusher_player_name": "P.Mahomes",
+                        "receiver_player_id": None,
+                        "receiver_player_name": None,
+                        "sack_player_name": None,
+                        "half_sack_1_player_name": None,
+                        "half_sack_2_player_name": None,
+                        "interception_player_name": None,
+                        "fumble_recovery_1_player_name": None,
+                        "fumble_recovery_1_team": None,
+                        "kicker_player_name": None,
+                    }
+                ]
+            ).to_parquet(pbp_path, index=False)
+
+            pd.DataFrame(
+                [
+                    {
+                        "season": 2026,
+                        "week": 15,
+                        "game_id": "2026_15_KC_BUF",
+                        "game_type": "REG",
+                        "gameday": "2026-12-17",
+                        "gametime": "20:15",
+                        "weekday": "Thursday",
+                        "away_team": "KC",
+                        "home_team": "BUF",
+                        "away_score": 24,
+                        "home_score": 21,
+                    }
+                ]
+            ).to_parquet(games_path, index=False)
+
+            pd.DataFrame([{"gsis_id": "00-0033873", "espn_id": "3139477"}]).to_parquet(
+                players_path, index=False
+            )
+
+            def _make_raw(fa_has_pred: bool = True) -> dict:
+                fa_no_pred_stats = []
+                fa_zero_pred_stats = [
+                    {
+                        "seasonId": 2026,
+                        "scoringPeriodId": 15,
+                        "statSplitTypeId": 1,
+                        "statSourceId": 1,
+                        "appliedTotal": 0.0,
+                    }
+                ]
+                return {
+                    "seasonId": 2026,
+                    "scoringPeriodId": 15,
+                    "id": 474092901,
+                    "settings": {
+                        "scoringSettings": {
+                            "scoringItems": [
+                                (
+                                    {
+                                        "statId": 24,
+                                        "points": 0.1,
+                                        "pointsOverrides": {"2": 0.12, "1": 0.1},
+                                    }
+                                    if sid == "24"
+                                    else (
+                                        {
+                                            "statId": int(sid),
+                                            "points": 2.0,
+                                            "pointsOverrides": {"16": 1.0},
+                                        }
+                                        if sid in {"99", "95", "106", "96", "98", "97"}
+                                        else {"statId": int(sid), "points": 0.0}
+                                    )
+                                )
+                                for sid in pbp_export.STAT_MAPPING
+                            ]
+                        }
+                    },
+                    "teams": [
+                        {
+                            "id": 1,
+                            "roster": {
+                                "entries": [
+                                    {
+                                        "lineupSlotId": 0,
+                                        "playerPoolEntry": {
+                                            "player": {
+                                                "id": 3139477,
+                                                "fullName": "Patrick Mahomes",
+                                                "defaultPositionId": 1,
+                                                "proTeamId": 12,
+                                                "injuryStatus": "NORMAL",
+                                                "stats": [
+                                                    {
+                                                        "seasonId": 2026,
+                                                        "scoringPeriodId": 15,
+                                                        "statSplitTypeId": 1,
+                                                        "statSourceId": 1,
+                                                        "appliedTotal": 20.0,
+                                                    },
+                                                    {
+                                                        "seasonId": 2026,
+                                                        "scoringPeriodId": 15,
+                                                        "statSplitTypeId": 1,
+                                                        "statSourceId": 0,
+                                                        "appliedTotal": 1.0,
+                                                        "stats": {"24": 10.0},
+                                                    },
+                                                ],
+                                            }
+                                        },
+                                    },
+                                    {
+                                        "lineupSlotId": 4,
+                                        "playerPoolEntry": {
+                                            "player": {
+                                                "id": 3886598,
+                                                "fullName": "Jauan Jennings",
+                                                "defaultPositionId": 3,
+                                                "proTeamId": 0,
+                                                "injuryStatus": "NORMAL",
+                                                "stats": fa_zero_pred_stats
+                                                if fa_has_pred
+                                                else fa_no_pred_stats,
+                                            }
+                                        },
+                                    },
+                                ]
+                            },
+                        },
+                        {
+                            "id": 2,
+                            "roster": {
+                                "entries": [
+                                    {
+                                        "lineupSlotId": 4,
+                                        "playerPoolEntry": {
+                                            "player": {
+                                                "id": 999002,
+                                                "fullName": "Test Abrams",
+                                                "defaultPositionId": 3,
+                                                "proTeamId": 0,
+                                                "injuryStatus": "NORMAL",
+                                                "stats": [],
+                                            }
+                                        },
+                                    }
+                                ]
+                            },
+                        },
+                    ],
+                }
+
+            def _make_league(away_nfl_team: str = "FA", away_pro_id: int = 0) -> dict:
+                return {
+                    "schemaVersion": 1,
+                    "leagueId": 474092901,
+                    "season": 2026,
+                    "week": 15,
+                    "matchupPeriod": 15,
+                    "syncedAt": "2026-12-18T10:28:43+00:00",
+                    "teams": [
+                        {
+                            "id": 1,
+                            "name": "Home Team",
+                            "abbrev": "HOM",
+                            "roster": [
+                                {
+                                    "id": 3139477,
+                                    "name": "Patrick Mahomes",
+                                    "slot": "QB",
+                                    "slotId": 0,
+                                    "position": "QB",
+                                    "nflTeam": "KC",
+                                    "proTeamId": 12,
+                                    "group": "starter",
+                                    "projected": 20.0,
+                                    "points": 1.0,
+                                    "injuryStatus": "ACTIVE",
+                                },
+                                {
+                                    "id": 3886598,
+                                    "name": "Jauan Jennings",
+                                    "slot": "WR",
+                                    "slotId": 4,
+                                    "position": "WR",
+                                    "nflTeam": "FA",
+                                    "proTeamId": 0,
+                                    "group": "starter",
+                                    "projected": 0.0,
+                                    "points": None,
+                                    "injuryStatus": "ACTIVE",
+                                },
+                            ],
+                        },
+                        {
+                            "id": 2,
+                            "name": "Away Team",
+                            "abbrev": "AWY",
+                            "roster": [
+                                {
+                                    "id": 999002,
+                                    "name": "Test Abrams",
+                                    "slot": "WR",
+                                    "slotId": 4,
+                                    "position": "WR",
+                                    "nflTeam": away_nfl_team,
+                                    "proTeamId": away_pro_id,
+                                    "group": "starter",
+                                    "projected": 0.0,
+                                    "points": None,
+                                    "injuryStatus": "ACTIVE",
+                                }
+                            ],
+                        },
+                    ],
+                    "matchups": [
+                        {
+                            "id": 116,
+                            "sides": {
+                                "home": {"teamId": 1, "points": 1.0, "projected": 20.0},
+                                "away": {"teamId": 2, "points": 0.0, "projected": 0.0},
+                            },
+                            "winTrend": {"nodes": []},
+                        }
+                    ],
+                }
+
+            raw_path.write_text(json.dumps(_make_raw(fa_has_pred=True)), encoding="utf-8")
+            league_path.write_text(json.dumps(_make_league()), encoding="utf-8")
+
+            ns = argparse.Namespace(
+                season=2026,
+                week=15,
+                tag="test-fa",
+                league=str(league_path),
+                pbp=str(pbp_path),
+                espn_raw=str(raw_path),
+                games=str(games_path),
+                players=str(players_path),
+                expected_league_sha256=pbp_export.sha256(league_path),
+                output=str(out_path),
+                event_label="AUTO",
+                matchup_id=[116],
+                generated_at="2026-12-18T10:30:00+00:00",
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = pbp_export.export(ns)
+            self.assertEqual(len(result["matchups"]), 1)
+            home_audit_names = [
+                pl["name"] for pl in result["matchups"][0]["projectionBaseline"]["home"]["players"]
+            ]
+            self.assertIn("Jauan Jennings", home_audit_names)
+            pts = result["matchups"][0]["pbpCurve"]["points"]
+            self.assertAlmostEqual(pts[-1]["homeScore"], 1.0, places=6)
+            self.assertAlmostEqual(pts[-1]["awayScore"], 0.0, places=6)
+            self.assertTrue(out_path.is_file())
+            self.assertTrue((root / "pbp-manifest.json").is_file())
+
+            # Also succeeds when FA starter has no statSourceId=1 block at all
+            raw_path.write_text(json.dumps(_make_raw(fa_has_pred=False)), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                result2 = pbp_export.export(ns)
+            self.assertEqual(len(result2["matchups"]), 1)
+
+            # Non-FA invalid NFL team abbreviation must still raise strictly
+            raw_xyz = _make_raw(fa_has_pred=True)
+            raw_xyz["teams"][1]["roster"]["entries"][0]["playerPoolEntry"]["player"]["stats"] = [
+                {
+                    "seasonId": 2026,
+                    "scoringPeriodId": 15,
+                    "statSplitTypeId": 1,
+                    "statSourceId": 1,
+                    "appliedTotal": 0.0,
+                }
+            ]
+            raw_path.write_text(json.dumps(raw_xyz), encoding="utf-8")
+            league_path.write_text(
+                json.dumps(_make_league(away_nfl_team="XYZ", away_pro_id=99)),
+                encoding="utf-8",
+            )
+            ns.expected_league_sha256 = pbp_export.sha256(league_path)
+            with self.assertRaisesRegex(ValueError, "Unmapped NFL team: XYZ"):
+                pbp_export.export(ns)
 
 
 if __name__ == "__main__":

@@ -142,9 +142,11 @@ def _infer_starter_pro_tid(
         except (ValueError, TypeError):
             pass
     nm_low = str(starter.get("name") or "").lower()
-    for mascot, abbr in DST_NAME_TO_ABBREV.items():
-        if mascot in nm_low:
-            return resolve_nfl_pro_team_id(abbr)
+    pos_or_slot = str(starter.get("position") or starter.get("slot") or "").upper()
+    if pos_or_slot == "D/ST" or "d/st" in nm_low:
+        for mascot, abbr in DST_NAME_TO_ABBREV.items():
+            if mascot in nm_low:
+                return resolve_nfl_pro_team_id(abbr)
     return None
 
 
