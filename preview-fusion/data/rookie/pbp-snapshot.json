@@ -2,15 +2,15 @@
   "schemaVersion": 1,
   "season": 2026,
   "week": 15,
-  "generatedAt": "2026-12-19T01:03:50.923059+00:00",
+  "generatedAt": "2026-12-19T01:44:35.398910+00:00",
   "sourceLeagueJsonSha256": "9e35036d321c234eeacc096fafef9a15d8d8d7c133214136dffb71d59bea95ec",
   "tag": "pbp-autorefresh",
   "provenance": {
     "inputSha256": {
       "league": "9e35036d321c234eeacc096fafef9a15d8d8d7c133214136dffb71d59bea95ec",
       "pbp": "451c29fa5ac9d12f5b603eae853affc0eaff9c5e396a25642d2b0bbc484441d7",
-      "espn_raw": "bfdd2b1bd88f1fc90e199f3e8976a2d2f5c33f0c71b274fd66247bd760602596",
-      "games": "f06bf5730c574905abdab61583c2d5b584e1a1c879ccb1e7db3900b4e0773bfb",
+      "espn_raw": "8ca36f83d373d8c733e6afbf58da3879492fa23b03a495108327973329661583",
+      "games": "b3cd2f28d7c28e47b60d6e178247d688681e0bc9c20a28ee3cb36cdfe2bf258e",
       "players": "983fb2d5c32e582ffbe855dc062b24eb71c22dab73f204fb2c920063291a03ee"
     },
     "engineSourceSha256": {
@@ -35,7 +35,7 @@
       },
       "games": {
         "file": "_pbp_cache/games.parquet",
-        "sha256": "f06bf5730c574905abdab61583c2d5b584e1a1c879ccb1e7db3900b4e0773bfb",
+        "sha256": "b3cd2f28d7c28e47b60d6e178247d688681e0bc9c20a28ee3cb36cdfe2bf258e",
         "bytes": 524487,
         "status": "cached"
       },
@@ -46,8 +46,8 @@
         "status": "cached"
       }
     },
-    "rawFile": "espn_raw/rookie/espn_2026w15_bfdd2b1bd88f_20261219T010347Z.json",
-    "rawSha256": "bfdd2b1bd88f1fc90e199f3e8976a2d2f5c33f0c71b274fd66247bd760602596",
+    "rawFile": "espn_raw/rookie/espn_2026w15_8ca36f83d373_20261219T014432Z.json",
+    "rawSha256": "8ca36f83d373d8c733e6afbf58da3879492fa23b03a495108327973329661583",
     "baselineRebuiltFromRaw": true,
     "relaxedChecks": [
       "Completed D/ST series not validated in this exporter version"
@@ -234,7 +234,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-19T01:03:50.923059+00:00",
+        "computedAt": "2026-12-19T01:44:35.398910+00:00",
         "points": [
           {
             "t": 0.0,
@@ -1433,7 +1433,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-19T01:03:50.923059+00:00",
+        "computedAt": "2026-12-19T01:44:35.398910+00:00",
         "points": [
           {
             "t": 0.0,
@@ -2544,7 +2544,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-19T01:03:50.923059+00:00",
+        "computedAt": "2026-12-19T01:44:35.398910+00:00",
         "points": [
           {
             "t": 0.0,
@@ -3574,6 +3574,11 @@
               "projection": 16.17440995
             },
             {
+              "id": 3886598,
+              "name": "Jauan Jennings",
+              "projection": 0.0
+            },
+            {
               "id": 4575131,
               "name": "Jacory Croskey-Merritt",
               "projection": 19.68578723
@@ -3685,7 +3690,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-19T01:03:50.923059+00:00",
+        "computedAt": "2026-12-19T01:44:35.398910+00:00",
         "points": [
           {
             "t": 0.0,
@@ -4820,7 +4825,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-19T01:03:50.923059+00:00",
+        "computedAt": "2026-12-19T01:44:35.398910+00:00",
         "points": [
           {
             "t": 0.0,
@@ -6011,7 +6016,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-19T01:03:50.923059+00:00",
+        "computedAt": "2026-12-19T01:44:35.398910+00:00",
         "points": [
           {
             "t": 0.0,
@@ -7146,7 +7151,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-19T01:03:50.923059+00:00",
+        "computedAt": "2026-12-19T01:44:35.398910+00:00",
         "points": [
           {
             "t": 0.0,
@@ -8295,7 +8300,7 @@
       },
       "pbpCurve": {
         "source": "nflverse-ffl-fit-v1",
-        "computedAt": "2026-12-19T01:03:50.923059+00:00",
+        "computedAt": "2026-12-19T01:44:35.398910+00:00",
         "points": [
           {
             "t": 0.0,
