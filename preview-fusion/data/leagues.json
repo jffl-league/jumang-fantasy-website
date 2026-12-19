@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "defaultLeague": "elite",
-  "generatedAt": "2026-12-17T10:00:48+00:00",
+  "generatedAt": "2026-12-19T01:05:04+00:00",
   "leagues": [
     {
       "slug": "elite",
@@ -133,9 +133,9 @@
         ]
       },
       "capabilities": {
-        "pbp": false,
+        "pbp": true,
         "report": true,
-        "longReport": false,
+        "longReport": true,
         "scoring": true
       }
     },
@@ -198,9 +198,9 @@
         ]
       },
       "capabilities": {
-        "pbp": false,
+        "pbp": true,
         "report": true,
-        "longReport": false,
+        "longReport": true,
         "scoring": true
       }
     }

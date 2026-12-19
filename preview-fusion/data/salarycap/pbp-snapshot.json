@@ -1,0 +1,5356 @@
+{
+  "schemaVersion": 1,
+  "season": 2026,
+  "week": 15,
+  "generatedAt": "2026-12-19T01:04:29.261127+00:00",
+  "sourceLeagueJsonSha256": "8c4493ba3cf6e0dd1c581293cfb37b312c89711a6caec1562c7be17a61a37bed",
+  "tag": "pbp-autorefresh",
+  "provenance": {
+    "inputSha256": {
+      "league": "8c4493ba3cf6e0dd1c581293cfb37b312c89711a6caec1562c7be17a61a37bed",
+      "pbp": "451c29fa5ac9d12f5b603eae853affc0eaff9c5e396a25642d2b0bbc484441d7",
+      "espn_raw": "80356266ea45036dfae7eee182ee578d5521e4a5f541a3da2dfc9231c2169553",
+      "games": "f06bf5730c574905abdab61583c2d5b584e1a1c879ccb1e7db3900b4e0773bfb",
+      "players": "983fb2d5c32e582ffbe855dc062b24eb71c22dab73f204fb2c920063291a03ee"
+    },
+    "engineSourceSha256": {
+      "parsers/constants.py": "3fdfea955a6e3fc89a96cd259f6891a6104dcdff7f211ecad84343fba08fab7b",
+      "parsers/pbp_winprob_extractor.py": "13ec2d09abbe368ca9d9686b9cad8d2f215ace0bcb59e1c67ec673ed60b1ea88",
+      "evaluators/win_prob_evaluator.py": "ac6759e8ae119adeb69e2c080e75e66c10477ce5a8ac4ace3b6c72610d1aa954",
+      "parsers/settings_parser.py": "1245dd296c42cef9647048945196f97f278d133bf79d5221b9d4854bc4cff540"
+    },
+    "nflGameIds": [
+      "2026_15_SF_LAC"
+    ],
+    "pbpRows": 186,
+    "projectionPolicy": "current_baseline_starter_projection_sum",
+    "playersMapping": "nflverse gsis_id -> in-memory players_season.player_id; original extractor SQL retained",
+    "parquetSha256": "451c29fa5ac9d12f5b603eae853affc0eaff9c5e396a25642d2b0bbc484441d7",
+    "parquetMeta": {
+      "pbp": {
+        "file": "_pbp_cache/play_by_play_2026.parquet",
+        "sha256": "451c29fa5ac9d12f5b603eae853affc0eaff9c5e396a25642d2b0bbc484441d7",
+        "bytes": 16620749,
+        "status": "cached"
+      },
+      "games": {
+        "file": "_pbp_cache/games.parquet",
+        "sha256": "f06bf5730c574905abdab61583c2d5b584e1a1c879ccb1e7db3900b4e0773bfb",
+        "bytes": 524487,
+        "status": "cached"
+      },
+      "players": {
+        "file": "_pbp_cache/players.parquet",
+        "sha256": "983fb2d5c32e582ffbe855dc062b24eb71c22dab73f204fb2c920063291a03ee",
+        "bytes": 3572100,
+        "status": "cached"
+      }
+    },
+    "rawFile": "espn_raw/salarycap/espn_2026w15_80356266ea45_20261219T010426Z.json",
+    "rawSha256": "80356266ea45036dfae7eee182ee578d5521e4a5f541a3da2dfc9231c2169553",
+    "baselineRebuiltFromRaw": true,
+    "relaxedChecks": [
+      "Completed D/ST series not validated in this exporter version"
+    ],
+    "skippedMatchups": [
+      99,
+      106
+    ],
+    "refresher": "pbp_refresh.py v2",
+    "leagueSha256": "a99be0c739e384b4a46dfa1e44f3f90667cb7bd227cc7ddb44de54fb15439730",
+    "inheritedEvents": 7
+  },
+  "matchups": [
+    {
+      "id": 100,
+      "homeTeamId": 1,
+      "awayTeamId": 10,
+      "projectionBaseline": {
+        "asOf": "2026-12-19T01:04:27.280533+00:00",
+        "policy": "sum_of_current_baseline_starter_projections",
+        "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
+        "historicalPregameTotals": [],
+        "home": {
+          "teamId": 1,
+          "playerProjectionSum": 272.26409551,
+          "snapshotLiveProjection": 272.26,
+          "players": [
+            {
+              "id": 4241389,
+              "name": "CeeDee Lamb",
+              "projection": 27.96850492
+            },
+            {
+              "id": 4036378,
+              "name": "Jordan Love",
+              "projection": 33.3257782
+            },
+            {
+              "id": 4430807,
+              "name": "Bijan Robinson",
+              "projection": 29.00866094
+            },
+            {
+              "id": 4870653,
+              "name": "KC Concepcion",
+              "projection": 18.84242025
+            },
+            {
+              "id": 4429096,
+              "name": "Blake Corum",
+              "projection": 29.07916222
+            },
+            {
+              "id": 3916148,
+              "name": "Tony Pollard",
+              "projection": 30.41333144
+            },
+            {
+              "id": 4567104,
+              "name": "Will Reichard",
+              "projection": 9.88091043
+            },
+            {
+              "id": 4566094,
+              "name": "Jacob Rodriguez",
+              "projection": 17.68306015
+            },
+            {
+              "id": 3873935,
+              "name": "Jamel Dean",
+              "projection": 16.55731719
+            },
+            {
+              "id": 4362139,
+              "name": "Travis Jones",
+              "projection": 5.72793127
+            },
+            {
+              "id": 3125248,
+              "name": "Jeremy Reaves",
+              "projection": 14.75034818
+            },
+            {
+              "id": -16030,
+              "name": "Jaguars D/ST",
+              "projection": 18.02837237
+            },
+            {
+              "id": 2573401,
+              "name": "Tyler Higbee",
+              "projection": 11.25474837
+            },
+            {
+              "id": 4038849,
+              "name": "DJ Wonnum",
+              "projection": 9.74354958
+            }
+          ]
+        },
+        "away": {
+          "teamId": 10,
+          "playerProjectionSum": 239.38496439,
+          "snapshotLiveProjection": 239.38,
+          "players": [
+            {
+              "id": 4047365,
+              "name": "Josh Jacobs",
+              "projection": 24.70188429
+            },
+            {
+              "id": 3122132,
+              "name": "Myles Garrett",
+              "projection": 7.61572598
+            },
+            {
+              "id": 4685415,
+              "name": "Travis Hunter",
+              "projection": 16.36061769
+            },
+            {
+              "id": 4361579,
+              "name": "Javonte Williams",
+              "projection": 21.94401058
+            },
+            {
+              "id": 4043130,
+              "name": "Jordyn Brooks",
+              "projection": 17.86928628
+            },
+            {
+              "id": 4595348,
+              "name": "Malik Nabers",
+              "projection": 18.92463407
+            },
+            {
+              "id": 4035369,
+              "name": "Jeffery Simmons",
+              "projection": 11.02130129
+            },
+            {
+              "id": 15847,
+              "name": "Travis Kelce",
+              "projection": 16.12530136
+            },
+            {
+              "id": 4431611,
+              "name": "Caleb Williams",
+              "projection": 26.46085047
+            },
+            {
+              "id": 4701936,
+              "name": "Matthew Golden",
+              "projection": 24.81496649
+            },
+            {
+              "id": 4608686,
+              "name": "Kyle Monangai",
+              "projection": 13.75732624
+            },
+            {
+              "id": -16014,
+              "name": "Rams D/ST",
+              "projection": 17.21027276
+            },
+            {
+              "id": 4258620,
+              "name": "Andre Szmyt",
+              "projection": 9.0565411
+            },
+            {
+              "id": 4426403,
+              "name": "Nick Cross",
+              "projection": 13.52224579
+            }
+          ]
+        }
+      },
+      "pbpCurve": {
+        "source": "nflverse-ffl-fit-v1",
+        "computedAt": "2026-12-19T01:04:29.261127+00:00",
+        "points": [
+          {
+            "t": 0.0,
+            "homeProb": 0.5734,
+            "awayProb": 0.4266,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 177.64298643
+          },
+          {
+            "t": 0.025,
+            "homeProb": 0.5734,
+            "awayProb": 0.4266,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 177.64298643
+          },
+          {
+            "t": 0.08324,
+            "homeProb": 0.5734,
+            "awayProb": 0.4266,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 177.64298643
+          }
+        ],
+        "sigmaTeam": 0.49,
+        "windows": [
+          {
+            "label": "周四夜赛",
+            "x0": 0.025,
+            "x1": 0.08324,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 0,
+            "homeStarters": 0,
+            "pending": false,
+            "live": false
+          },
+          {
+            "label": "周六午场",
+            "x0": 0.08324,
+            "x1": 0.14148,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 0,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周六夜赛",
+            "x0": 0.14148,
+            "x1": 0.28414,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 3,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日早场",
+            "x0": 0.28414,
+            "x1": 0.59049,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 7,
+            "homeStarters": 9,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日下午",
+            "x0": 0.59049,
+            "x1": 0.78365,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 3,
+            "homeStarters": 3,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日夜赛",
+            "x0": 0.78365,
+            "x1": 0.90489,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 0,
+            "homeStarters": 2,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周一夜赛",
+            "x0": 0.90489,
+            "x1": 1.0,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 1,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          }
+        ],
+        "jumpEvents": [],
+        "calibration": {
+          "applied": true,
+          "finalHome": 0.0,
+          "finalAway": 0.0,
+          "note": "截至已发布完赛 NFL 场次的终点按 ESPN statSourceId=0 官方分校准；中间节点按源码比赛进度摊入残差，是近似回溯，不是官方逐档真值；Fantasy 整周尚未结束。",
+          "players": []
+        },
+        "dstSeries": []
+      }
+    },
+    {
+      "id": 101,
+      "homeTeamId": 6,
+      "awayTeamId": 5,
+      "projectionBaseline": {
+        "asOf": "2026-12-19T01:04:27.280533+00:00",
+        "policy": "sum_of_current_baseline_starter_projections",
+        "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
+        "historicalPregameTotals": [],
+        "home": {
+          "teamId": 6,
+          "playerProjectionSum": 235.68620839,
+          "snapshotLiveProjection": 236.35,
+          "players": [
+            {
+              "id": 4890973,
+              "name": "Ashton Jeanty",
+              "projection": 22.70897298
+            },
+            {
+              "id": 3045282,
+              "name": "T.J. Watt",
+              "projection": 8.72321549
+            },
+            {
+              "id": 4258173,
+              "name": "Nico Collins",
+              "projection": 16.4415981
+            },
+            {
+              "id": 3915511,
+              "name": "Joe Burrow",
+              "projection": 34.00156971
+            },
+            {
+              "id": 3040151,
+              "name": "George Kittle",
+              "projection": 18.90764838
+            },
+            {
+              "id": 4241478,
+              "name": "DeVonta Smith",
+              "projection": 20.52434614
+            },
+            {
+              "id": 4696981,
+              "name": "Cam Skattebo",
+              "projection": 14.90238888
+            },
+            {
+              "id": 4686361,
+              "name": "Cam Little",
+              "projection": 9.39716312
+            },
+            {
+              "id": 2971282,
+              "name": "DeForest Buckner",
+              "projection": 7.81956986
+            },
+            {
+              "id": 4685247,
+              "name": "Braelon Allen",
+              "projection": 17.18778951
+            },
+            {
+              "id": 4036134,
+              "name": "Amani Hooker",
+              "projection": 15.23025251
+            },
+            {
+              "id": 4870998,
+              "name": "Josiah Trotter",
+              "projection": 18.50389029
+            },
+            {
+              "id": 4682618,
+              "name": "Cooper DeJean",
+              "projection": 13.84778086
+            },
+            {
+              "id": -16012,
+              "name": "Chiefs D/ST",
+              "projection": 17.49002256
+            }
+          ]
+        },
+        "away": {
+          "teamId": 5,
+          "playerProjectionSum": 245.55672537,
+          "snapshotLiveProjection": 245.56,
+          "players": [
+            {
+              "id": 3918298,
+              "name": "Josh Allen",
+              "projection": 31.17894857
+            },
+            {
+              "id": 4361307,
+              "name": "Trey McBride",
+              "projection": 20.00857596
+            },
+            {
+              "id": 4871023,
+              "name": "Carnell Tate",
+              "projection": 23.62031249
+            },
+            {
+              "id": 4567750,
+              "name": "Emeka Egbuka",
+              "projection": 16.04431857
+            },
+            {
+              "id": 3915189,
+              "name": "Roquan Smith",
+              "projection": 16.44211467
+            },
+            {
+              "id": 4575517,
+              "name": "Kyle Hamilton",
+              "projection": 16.42539788
+            },
+            {
+              "id": 4685724,
+              "name": "Will Anderson Jr.",
+              "projection": 12.63754181
+            },
+            {
+              "id": 4035495,
+              "name": "Derrick Brown",
+              "projection": 6.92550763
+            },
+            {
+              "id": 4702555,
+              "name": "Jonah Coleman",
+              "projection": 25.34272947
+            },
+            {
+              "id": 4426388,
+              "name": "Jameson Williams",
+              "projection": 16.94139884
+            },
+            {
+              "id": 4610705,
+              "name": "Nohl Williams",
+              "projection": 14.08477637
+            },
+            {
+              "id": 4249087,
+              "name": "Matt Gay",
+              "projection": 8.91417021
+            },
+            {
+              "id": 4430871,
+              "name": "Sean Tucker",
+              "projection": 19.90761021
+            },
+            {
+              "id": -16009,
+              "name": "Packers D/ST",
+              "projection": 17.08332269
+            }
+          ]
+        }
+      },
+      "pbpCurve": {
+        "source": "nflverse-ffl-fit-v1",
+        "computedAt": "2026-12-19T01:04:29.261127+00:00",
+        "points": [
+          {
+            "t": 0.0,
+            "homeProb": 0.4764,
+            "awayProb": 0.5236,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.77760399
+          },
+          {
+            "t": 0.025,
+            "homeProb": 0.4764,
+            "awayProb": 0.5236,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.77760399
+          },
+          {
+            "t": 0.025,
+            "homeProb": 0.4763,
+            "awayProb": 0.5237,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.76853532
+          },
+          {
+            "t": 0.02625,
+            "homeProb": 0.4756,
+            "awayProb": 0.5244,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.66935903
+          },
+          {
+            "t": 0.02729,
+            "homeProb": 0.475,
+            "awayProb": 0.525,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.57876044
+          },
+          {
+            "t": 0.02831,
+            "homeProb": 0.4743,
+            "awayProb": 0.5257,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.49065958
+          },
+          {
+            "t": 0.02929,
+            "homeProb": 0.4737,
+            "awayProb": 0.5263,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.40523323
+          },
+          {
+            "t": 0.03034,
+            "homeProb": 0.4731,
+            "awayProb": 0.5269,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.3147916
+          },
+          {
+            "t": 0.03132,
+            "homeProb": 0.4724,
+            "awayProb": 0.5276,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.22937387
+          },
+          {
+            "t": 0.03237,
+            "homeProb": 0.4718,
+            "awayProb": 0.5282,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.13903731
+          },
+          {
+            "t": 0.03266,
+            "homeProb": 0.4716,
+            "awayProb": 0.5284,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.11402366
+          },
+          {
+            "t": 0.03341,
+            "homeProb": 0.4711,
+            "awayProb": 0.5289,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 166.0487549
+          },
+          {
+            "t": 0.03446,
+            "homeProb": 0.4705,
+            "awayProb": 0.5295,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 165.95852673
+          },
+          {
+            "t": 0.03646,
+            "homeProb": 0.4692,
+            "awayProb": 0.5308,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 165.7858014
+          },
+          {
+            "t": 0.0373,
+            "homeProb": 0.4687,
+            "awayProb": 0.5313,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 165.71320112
+          },
+          {
+            "t": 0.0384,
+            "homeProb": 0.468,
+            "awayProb": 0.532,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 165.61822579
+          },
+          {
+            "t": 0.0397,
+            "homeProb": 0.4672,
+            "awayProb": 0.5328,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 165.50577454
+          },
+          {
+            "t": 0.04104,
+            "homeProb": 0.4663,
+            "awayProb": 0.5337,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 165.39089286
+          },
+          {
+            "t": 0.04199,
+            "homeProb": 0.4657,
+            "awayProb": 0.5343,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 165.30851734
+          },
+          {
+            "t": 0.04214,
+            "homeProb": 0.4656,
+            "awayProb": 0.5344,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 165.29603479
+          },
+          {
+            "t": 0.04295,
+            "homeProb": 0.4651,
+            "awayProb": 0.5349,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 165.2262778
+          },
+          {
+            "t": 0.04408,
+            "homeProb": 0.4746,
+            "awayProb": 0.5254,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 165.12901472
+          },
+          {
+            "t": 0.0449,
+            "homeProb": 0.4741,
+            "awayProb": 0.5259,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 165.05924775
+          },
+          {
+            "t": 0.04565,
+            "homeProb": 0.4736,
+            "awayProb": 0.5264,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.99453248
+          },
+          {
+            "t": 0.04678,
+            "homeProb": 0.4729,
+            "awayProb": 0.5271,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.89751361
+          },
+          {
+            "t": 0.04808,
+            "homeProb": 0.4721,
+            "awayProb": 0.5279,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.78561507
+          },
+          {
+            "t": 0.0482,
+            "homeProb": 0.472,
+            "awayProb": 0.528,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.77568267
+          },
+          {
+            "t": 0.04951,
+            "homeProb": 0.4712,
+            "awayProb": 0.5288,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.66387856
+          },
+          {
+            "t": 0.05046,
+            "homeProb": 0.4706,
+            "awayProb": 0.5294,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.58191431
+          },
+          {
+            "t": 0.05134,
+            "homeProb": 0.47,
+            "awayProb": 0.53,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.50749884
+          },
+          {
+            "t": 0.05261,
+            "homeProb": 0.4692,
+            "awayProb": 0.5308,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.39840237
+          },
+          {
+            "t": 0.0538,
+            "homeProb": 0.4685,
+            "awayProb": 0.5315,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.29679104
+          },
+          {
+            "t": 0.0549,
+            "homeProb": 0.4678,
+            "awayProb": 0.5322,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.20264911
+          },
+          {
+            "t": 0.05589,
+            "homeProb": 0.4671,
+            "awayProb": 0.5329,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.11854487
+          },
+          {
+            "t": 0.0569,
+            "homeProb": 0.4665,
+            "awayProb": 0.5335,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 164.03190932
+          },
+          {
+            "t": 0.05783,
+            "homeProb": 0.4659,
+            "awayProb": 0.5341,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 163.95288863
+          },
+          {
+            "t": 0.05873,
+            "homeProb": 0.4653,
+            "awayProb": 0.5347,
+            "homeScore": 4.24,
+            "awayScore": 0.0,
+            "sigma": 163.8762241
+          },
+          {
+            "t": 0.05977,
+            "homeProb": 0.4843,
+            "awayProb": 0.5157,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 163.78733867
+          },
+          {
+            "t": 0.06099,
+            "homeProb": 0.4835,
+            "awayProb": 0.5165,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 163.68376963
+          },
+          {
+            "t": 0.06198,
+            "homeProb": 0.4829,
+            "awayProb": 0.5171,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 163.59988721
+          },
+          {
+            "t": 0.0636,
+            "homeProb": 0.4819,
+            "awayProb": 0.5181,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 163.46196875
+          },
+          {
+            "t": 0.06499,
+            "homeProb": 0.481,
+            "awayProb": 0.519,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 163.34376111
+          },
+          {
+            "t": 0.06612,
+            "homeProb": 0.4803,
+            "awayProb": 0.5197,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 163.24786949
+          },
+          {
+            "t": 0.06708,
+            "homeProb": 0.4797,
+            "awayProb": 0.5203,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 163.16672829
+          },
+          {
+            "t": 0.06865,
+            "homeProb": 0.4787,
+            "awayProb": 0.5213,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 163.03410369
+          },
+          {
+            "t": 0.07059,
+            "homeProb": 0.4774,
+            "awayProb": 0.5226,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 162.86974002
+          },
+          {
+            "t": 0.0721,
+            "homeProb": 0.4765,
+            "awayProb": 0.5235,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 162.74234295
+          },
+          {
+            "t": 0.07317,
+            "homeProb": 0.4758,
+            "awayProb": 0.5242,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 162.65172072
+          },
+          {
+            "t": 0.07512,
+            "homeProb": 0.4745,
+            "awayProb": 0.5255,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 162.48782147
+          },
+          {
+            "t": 0.07587,
+            "homeProb": 0.4741,
+            "awayProb": 0.5259,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 162.42428849
+          },
+          {
+            "t": 0.07689,
+            "homeProb": 0.4734,
+            "awayProb": 0.5266,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 162.33880427
+          },
+          {
+            "t": 0.08684,
+            "homeProb": 0.4731,
+            "awayProb": 0.5269,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 162.29968628
+          },
+          {
+            "t": 0.08797,
+            "homeProb": 0.4724,
+            "awayProb": 0.5276,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 162.20453258
+          },
+          {
+            "t": 0.0891,
+            "homeProb": 0.4716,
+            "awayProb": 0.5284,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 162.10935936
+          },
+          {
+            "t": 0.09,
+            "homeProb": 0.4711,
+            "awayProb": 0.5289,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 162.03381394
+          },
+          {
+            "t": 0.09116,
+            "homeProb": 0.4703,
+            "awayProb": 0.5297,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 161.93639709
+          },
+          {
+            "t": 0.09255,
+            "homeProb": 0.4694,
+            "awayProb": 0.5306,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 161.81960968
+          },
+          {
+            "t": 0.0927,
+            "homeProb": 0.4693,
+            "awayProb": 0.5307,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 161.80743754
+          },
+          {
+            "t": 0.09458,
+            "homeProb": 0.4681,
+            "awayProb": 0.5319,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 161.64939033
+          },
+          {
+            "t": 0.09586,
+            "homeProb": 0.4673,
+            "awayProb": 0.5327,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 161.54255903
+          },
+          {
+            "t": 0.09728,
+            "homeProb": 0.4664,
+            "awayProb": 0.5336,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 161.42367945
+          },
+          {
+            "t": 0.09856,
+            "homeProb": 0.4655,
+            "awayProb": 0.5345,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 161.31703429
+          },
+          {
+            "t": 0.10001,
+            "homeProb": 0.4646,
+            "awayProb": 0.5354,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 161.19592215
+          },
+          {
+            "t": 0.10134,
+            "homeProb": 0.4637,
+            "awayProb": 0.5363,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 161.08458955
+          },
+          {
+            "t": 0.10299,
+            "homeProb": 0.4627,
+            "awayProb": 0.5373,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 160.94682152
+          },
+          {
+            "t": 0.1043,
+            "homeProb": 0.4618,
+            "awayProb": 0.5382,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 160.83813983
+          },
+          {
+            "t": 0.10566,
+            "homeProb": 0.4609,
+            "awayProb": 0.5391,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 160.72468881
+          },
+          {
+            "t": 0.10682,
+            "homeProb": 0.4602,
+            "awayProb": 0.5398,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 160.62825757
+          },
+          {
+            "t": 0.10801,
+            "homeProb": 0.4594,
+            "awayProb": 0.5406,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 160.52947278
+          },
+          {
+            "t": 0.10897,
+            "homeProb": 0.4588,
+            "awayProb": 0.5412,
+            "homeScore": 12.32,
+            "awayScore": 0.0,
+            "sigma": 160.45008515
+          },
+          {
+            "t": 0.10909,
+            "homeProb": 0.4675,
+            "awayProb": 0.5325,
+            "homeScore": 15.87,
+            "awayScore": 0.0,
+            "sigma": 160.44046846
+          },
+          {
+            "t": 0.11002,
+            "homeProb": 0.4669,
+            "awayProb": 0.5331,
+            "homeScore": 15.87,
+            "awayScore": 0.0,
+            "sigma": 160.36347502
+          },
+          {
+            "t": 0.11106,
+            "homeProb": 0.4662,
+            "awayProb": 0.5338,
+            "homeScore": 15.87,
+            "awayScore": 0.0,
+            "sigma": 160.27692511
+          },
+          {
+            "t": 0.11118,
+            "homeProb": 0.4661,
+            "awayProb": 0.5339,
+            "homeScore": 15.87,
+            "awayScore": 0.0,
+            "sigma": 160.26732179
+          },
+          {
+            "t": 0.11239,
+            "homeProb": 0.4687,
+            "awayProb": 0.5313,
+            "homeScore": 17.23,
+            "awayScore": 0.0,
+            "sigma": 160.16640213
+          },
+          {
+            "t": 0.11399,
+            "homeProb": 0.4677,
+            "awayProb": 0.5323,
+            "homeScore": 17.23,
+            "awayScore": 0.0,
+            "sigma": 160.03438843
+          },
+          {
+            "t": 0.1148,
+            "homeProb": 0.4671,
+            "awayProb": 0.5329,
+            "homeScore": 17.23,
+            "awayScore": 0.0,
+            "sigma": 159.96722636
+          },
+          {
+            "t": 0.11582,
+            "homeProb": 0.4665,
+            "awayProb": 0.5335,
+            "homeScore": 17.23,
+            "awayScore": 0.0,
+            "sigma": 159.88336853
+          },
+          {
+            "t": 0.11669,
+            "homeProb": 0.4833,
+            "awayProb": 0.5167,
+            "homeScore": 24.23,
+            "awayScore": 0.0,
+            "sigma": 159.81154839
+          },
+          {
+            "t": 0.11756,
+            "homeProb": 0.4828,
+            "awayProb": 0.5172,
+            "homeScore": 24.23,
+            "awayScore": 0.0,
+            "sigma": 159.73968433
+          },
+          {
+            "t": 0.11843,
+            "homeProb": 0.4822,
+            "awayProb": 0.5178,
+            "homeScore": 24.23,
+            "awayScore": 0.0,
+            "sigma": 159.66794873
+          },
+          {
+            "t": 0.11939,
+            "homeProb": 0.4895,
+            "awayProb": 0.5105,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 159.58902824
+          },
+          {
+            "t": 0.12031,
+            "homeProb": 0.4889,
+            "awayProb": 0.5111,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 159.51265257
+          },
+          {
+            "t": 0.12139,
+            "homeProb": 0.4882,
+            "awayProb": 0.5118,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 159.42429594
+          },
+          {
+            "t": 0.12266,
+            "homeProb": 0.4874,
+            "awayProb": 0.5126,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 159.31934927
+          },
+          {
+            "t": 0.12385,
+            "homeProb": 0.4866,
+            "awayProb": 0.5134,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 159.2216133
+          },
+          {
+            "t": 0.12498,
+            "homeProb": 0.4859,
+            "awayProb": 0.5141,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 159.12867091
+          },
+          {
+            "t": 0.12626,
+            "homeProb": 0.485,
+            "awayProb": 0.515,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 159.02398322
+          },
+          {
+            "t": 0.12759,
+            "homeProb": 0.4842,
+            "awayProb": 0.5158,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.9145967
+          },
+          {
+            "t": 0.12878,
+            "homeProb": 0.4834,
+            "awayProb": 0.5166,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.81719263
+          },
+          {
+            "t": 0.13011,
+            "homeProb": 0.4825,
+            "awayProb": 0.5175,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.70808283
+          },
+          {
+            "t": 0.13128,
+            "homeProb": 0.4818,
+            "awayProb": 0.5182,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.61323884
+          },
+          {
+            "t": 0.13273,
+            "homeProb": 0.4808,
+            "awayProb": 0.5192,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.49477057
+          },
+          {
+            "t": 0.13351,
+            "homeProb": 0.4803,
+            "awayProb": 0.5197,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.43085284
+          },
+          {
+            "t": 0.13418,
+            "homeProb": 0.4799,
+            "awayProb": 0.5201,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.37642264
+          },
+          {
+            "t": 0.13499,
+            "homeProb": 0.4793,
+            "awayProb": 0.5207,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.31018684
+          },
+          {
+            "t": 0.13577,
+            "homeProb": 0.4788,
+            "awayProb": 0.5212,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.24637071
+          },
+          {
+            "t": 0.13633,
+            "homeProb": 0.4785,
+            "awayProb": 0.5215,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.2014653
+          },
+          {
+            "t": 0.13665,
+            "homeProb": 0.4782,
+            "awayProb": 0.5218,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.17553359
+          },
+          {
+            "t": 0.13784,
+            "homeProb": 0.4775,
+            "awayProb": 0.5225,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 158.07874514
+          },
+          {
+            "t": 0.13809,
+            "homeProb": 0.4768,
+            "awayProb": 0.5232,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 157.99145912
+          },
+          {
+            "t": 0.13809,
+            "homeProb": 0.4768,
+            "awayProb": 0.5232,
+            "homeScore": 27.39,
+            "awayScore": 0.0,
+            "sigma": 157.99145912
+          }
+        ],
+        "sigmaTeam": 0.49,
+        "windows": [
+          {
+            "label": "周四夜赛",
+            "x0": 0.025,
+            "x1": 0.13809,
+            "awayScore": 0.0,
+            "homeScore": 27.39,
+            "awayStarters": 0,
+            "homeStarters": 2,
+            "pending": false,
+            "live": false
+          },
+          {
+            "label": "周六午场",
+            "x0": 0.13809,
+            "x1": 0.25117,
+            "awayScore": 0.0,
+            "homeScore": 27.39,
+            "awayStarters": 0,
+            "homeStarters": 2,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周六夜赛",
+            "x0": 0.25117,
+            "x1": 0.36426,
+            "awayScore": 0.0,
+            "homeScore": 27.39,
+            "awayStarters": 1,
+            "homeStarters": 1,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日早场",
+            "x0": 0.36426,
+            "x1": 0.63224,
+            "awayScore": 0.0,
+            "homeScore": 27.39,
+            "awayStarters": 8,
+            "homeStarters": 6,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日下午",
+            "x0": 0.63224,
+            "x1": 0.7982,
+            "awayScore": 0.0,
+            "homeScore": 27.39,
+            "awayStarters": 3,
+            "homeStarters": 2,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日夜赛",
+            "x0": 0.7982,
+            "x1": 0.88691,
+            "awayScore": 0.0,
+            "homeScore": 27.39,
+            "awayStarters": 1,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周一夜赛",
+            "x0": 0.88691,
+            "x1": 1.0,
+            "awayScore": 0.0,
+            "homeScore": 27.39,
+            "awayStarters": 1,
+            "homeStarters": 1,
+            "pending": true,
+            "live": false
+          }
+        ],
+        "jumpEvents": [
+          {
+            "actor": "G.Kittle",
+            "actorRole": "scorer",
+            "subject": "G.Kittle",
+            "subjectRole": "receiver",
+            "target": null,
+            "label": "G.Kittle 接球推进 6 码达阵",
+            "isTouchdown": true,
+            "impact": 1,
+            "pointIndex": 38,
+            "t": 0.05977,
+            "category": "play",
+            "playId": 1249,
+            "gameId": "2026_15_SF_LAC",
+            "side": "home",
+            "rosterSide": "home",
+            "nflTeam": "SF",
+            "isContext": false,
+            "deltaWp": -0.019,
+            "source": "nflverse pbp 2026_15_SF_LAC play 1249"
+          },
+          {
+            "actor": "D.Buckner",
+            "actorRole": "scorer",
+            "subject": "D.Buckner",
+            "subjectRole": "defender",
+            "target": null,
+            "label": "D.Buckner 擒杀 J.Herbert，损失 8 码",
+            "isTouchdown": false,
+            "impact": 1,
+            "pointIndex": 79,
+            "t": 0.11669,
+            "category": "play",
+            "playId": 3523,
+            "gameId": "2026_15_SF_LAC",
+            "side": "home",
+            "rosterSide": "home",
+            "nflTeam": "SF",
+            "isContext": false,
+            "deltaWp": -0.0169,
+            "source": "nflverse pbp 2026_15_SF_LAC play 3523"
+          }
+        ],
+        "calibration": {
+          "applied": true,
+          "finalHome": 27.39,
+          "finalAway": 0.0,
+          "note": "截至已发布完赛 NFL 场次的终点按 ESPN statSourceId=0 官方分校准；中间节点按源码比赛进度摊入残差，是近似回溯，不是官方逐档真值；Fantasy 整周尚未结束。",
+          "players": [
+            {
+              "id": 3040151,
+              "name": "George Kittle",
+              "side": "home",
+              "pbpScore": 16.84,
+              "officialScore": 16.84,
+              "residual": 0.0
+            },
+            {
+              "id": 2971282,
+              "name": "DeForest Buckner",
+              "side": "home",
+              "pbpScore": 10.55,
+              "officialScore": 10.55,
+              "residual": 0.0
+            }
+          ]
+        },
+        "dstSeries": []
+      }
+    },
+    {
+      "id": 102,
+      "homeTeamId": 8,
+      "awayTeamId": 9,
+      "projectionBaseline": {
+        "asOf": "2026-12-19T01:04:27.280533+00:00",
+        "policy": "sum_of_current_baseline_starter_projections",
+        "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
+        "historicalPregameTotals": [],
+        "home": {
+          "teamId": 8,
+          "playerProjectionSum": 265.75011609,
+          "snapshotLiveProjection": 275.56,
+          "players": [
+            {
+              "id": 4379399,
+              "name": "James Cook III",
+              "projection": 27.09888794
+            },
+            {
+              "id": 4427366,
+              "name": "Breece Hall",
+              "projection": 20.16787253
+            },
+            {
+              "id": 4426354,
+              "name": "George Pickens",
+              "projection": 19.2938726
+            },
+            {
+              "id": 4248528,
+              "name": "Christian Watson",
+              "projection": 22.7453134
+            },
+            {
+              "id": 4361741,
+              "name": "Brock Purdy",
+              "projection": 37.19015891
+            },
+            {
+              "id": 4362851,
+              "name": "Ernest Jones IV",
+              "projection": 19.85406071
+            },
+            {
+              "id": 4430878,
+              "name": "Jaxon Smith-Njigba",
+              "projection": 29.25191051
+            },
+            {
+              "id": 4689936,
+              "name": "Jake Bates",
+              "projection": 8.16475647
+            },
+            {
+              "id": 4360635,
+              "name": "Chig Okonkwo",
+              "projection": 12.75428747
+            },
+            {
+              "id": 3915282,
+              "name": "Zach Allen",
+              "projection": 8.36491578
+            },
+            {
+              "id": 4040605,
+              "name": "Nick Bosa",
+              "projection": 9.55910983
+            },
+            {
+              "id": 4685327,
+              "name": "Daylen Everette",
+              "projection": 16.01368827
+            },
+            {
+              "id": 4692025,
+              "name": "Brian Branch",
+              "projection": 17.4863283
+            },
+            {
+              "id": -16002,
+              "name": "Bills D/ST",
+              "projection": 17.80495337
+            }
+          ]
+        },
+        "away": {
+          "teamId": 9,
+          "playerProjectionSum": 244.94662176,
+          "snapshotLiveProjection": 240.25,
+          "players": [
+            {
+              "id": 4426502,
+              "name": "Drake London",
+              "projection": 21.1154867
+            },
+            {
+              "id": 4429795,
+              "name": "Jahmyr Gibbs",
+              "projection": 31.44648786
+            },
+            {
+              "id": 4954445,
+              "name": "Dillon Thieneman",
+              "projection": 18.00879659
+            },
+            {
+              "id": 15864,
+              "name": "Geno Smith",
+              "projection": 27.69336202
+            },
+            {
+              "id": 4568490,
+              "name": "RJ Harvey",
+              "projection": 16.21457801
+            },
+            {
+              "id": 3918310,
+              "name": "Carl Granderson",
+              "projection": 10.48205956
+            },
+            {
+              "id": 4431299,
+              "name": "Rome Odunze",
+              "projection": 17.51005343
+            },
+            {
+              "id": 4569173,
+              "name": "Rhamondre Stevenson",
+              "projection": 19.91253696
+            },
+            {
+              "id": 4427635,
+              "name": "Adetomiwa Adebawore",
+              "projection": 8.47429264
+            },
+            {
+              "id": 4431519,
+              "name": "Barrett Carter",
+              "projection": 17.00933722
+            },
+            {
+              "id": -16025,
+              "name": "49ers D/ST",
+              "projection": 19.97780537
+            },
+            {
+              "id": 3124679,
+              "name": "Jason Sanders",
+              "projection": 12.66796518
+            },
+            {
+              "id": 4239694,
+              "name": "Amik Robertson",
+              "projection": 15.07021799
+            },
+            {
+              "id": 4808766,
+              "name": "Mason Taylor",
+              "projection": 9.36364223
+            }
+          ]
+        }
+      },
+      "pbpCurve": {
+        "source": "nflverse-ffl-fit-v1",
+        "computedAt": "2026-12-19T01:04:29.261127+00:00",
+        "points": [
+          {
+            "t": 0.0,
+            "homeProb": 0.5468,
+            "awayProb": 0.4532,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 177.09389448
+          },
+          {
+            "t": 0.025,
+            "homeProb": 0.5468,
+            "awayProb": 0.4532,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 177.09389448
+          },
+          {
+            "t": 0.025,
+            "homeProb": 0.5467,
+            "awayProb": 0.4533,
+            "homeScore": 0.0,
+            "awayScore": 15.00528,
+            "sigma": 177.07041656
+          },
+          {
+            "t": 0.02641,
+            "homeProb": 0.5482,
+            "awayProb": 0.4518,
+            "homeScore": 0.0,
+            "awayScore": 15.0630432,
+            "sigma": 176.81359376
+          },
+          {
+            "t": 0.02758,
+            "homeProb": 0.5476,
+            "awayProb": 0.4524,
+            "homeScore": 0.0,
+            "awayScore": 15.1158432,
+            "sigma": 176.57887919
+          },
+          {
+            "t": 0.02873,
+            "homeProb": 0.5469,
+            "awayProb": 0.4531,
+            "homeScore": 0.0,
+            "awayScore": 15.1672176,
+            "sigma": 176.35053983
+          },
+          {
+            "t": 0.02984,
+            "homeProb": 0.5463,
+            "awayProb": 0.4537,
+            "homeScore": 0.0,
+            "awayScore": 15.2170608,
+            "sigma": 176.12904193
+          },
+          {
+            "t": 0.03102,
+            "homeProb": 0.5569,
+            "awayProb": 0.4431,
+            "homeScore": 8.0,
+            "awayScore": 18.2698608,
+            "sigma": 175.89444301
+          },
+          {
+            "t": 0.03135,
+            "homeProb": 0.5601,
+            "awayProb": 0.4399,
+            "homeScore": 9.52,
+            "awayScore": 18.2845392,
+            "sigma": 175.8292316
+          },
+          {
+            "t": 0.03331,
+            "homeProb": 0.5814,
+            "awayProb": 0.4186,
+            "homeScore": 19.52,
+            "awayScore": 18.3725568,
+            "sigma": 175.43826271
+          },
+          {
+            "t": 0.03364,
+            "homeProb": 0.5813,
+            "awayProb": 0.4187,
+            "homeScore": 19.52,
+            "awayScore": 18.3871824,
+            "sigma": 175.3733075
+          },
+          {
+            "t": 0.03449,
+            "homeProb": 0.5808,
+            "awayProb": 0.4192,
+            "homeScore": 19.52,
+            "awayScore": 18.4253568,
+            "sigma": 175.20378194
+          },
+          {
+            "t": 0.03567,
+            "homeProb": 0.5802,
+            "awayProb": 0.4198,
+            "homeScore": 19.52,
+            "awayScore": 18.4781568,
+            "sigma": 174.9693416
+          },
+          {
+            "t": 0.03792,
+            "homeProb": 0.579,
+            "awayProb": 0.421,
+            "homeScore": 19.52,
+            "awayScore": 18.5793216,
+            "sigma": 174.52026745
+          },
+          {
+            "t": 0.03887,
+            "homeProb": 0.5853,
+            "awayProb": 0.4147,
+            "homeScore": 19.52,
+            "awayScore": 15.6218784,
+            "sigma": 174.33140112
+          },
+          {
+            "t": 0.04011,
+            "homeProb": 0.5779,
+            "awayProb": 0.4221,
+            "homeScore": 19.52,
+            "awayScore": 15.6775824,
+            "sigma": 174.08422804
+          },
+          {
+            "t": 0.04158,
+            "homeProb": 0.5816,
+            "awayProb": 0.4184,
+            "homeScore": 21.52,
+            "awayScore": 15.7435824,
+            "sigma": 173.79142835
+          },
+          {
+            "t": 0.04309,
+            "homeProb": 0.5808,
+            "awayProb": 0.4192,
+            "homeScore": 21.52,
+            "awayScore": 15.8110608,
+            "sigma": 173.49213686
+          },
+          {
+            "t": 0.04416,
+            "homeProb": 0.5803,
+            "awayProb": 0.4197,
+            "homeScore": 21.52,
+            "awayScore": 14.8594784,
+            "sigma": 173.27742892
+          },
+          {
+            "t": 0.04433,
+            "homeProb": 0.5802,
+            "awayProb": 0.4198,
+            "homeScore": 21.52,
+            "awayScore": 13.8668176,
+            "sigma": 173.24488628
+          },
+          {
+            "t": 0.04449,
+            "homeProb": 0.5835,
+            "awayProb": 0.4165,
+            "homeScore": 23.04,
+            "awayScore": 13.8741568,
+            "sigma": 173.21234446
+          },
+          {
+            "t": 0.04652,
+            "homeProb": 0.5857,
+            "awayProb": 0.4143,
+            "homeScore": 24.48,
+            "awayScore": 13.9650784,
+            "sigma": 172.8092676
+          },
+          {
+            "t": 0.04744,
+            "homeProb": 0.586,
+            "awayProb": 0.414,
+            "homeScore": 24.8,
+            "awayScore": 14.0061568,
+            "sigma": 172.62719831
+          },
+          {
+            "t": 0.04829,
+            "homeProb": 0.5855,
+            "awayProb": 0.4145,
+            "homeScore": 24.8,
+            "awayScore": 14.0442784,
+            "sigma": 172.45825715
+          },
+          {
+            "t": 0.04956,
+            "homeProb": 0.5874,
+            "awayProb": 0.4126,
+            "homeScore": 25.92,
+            "awayScore": 14.1014608,
+            "sigma": 172.20488688
+          },
+          {
+            "t": 0.05103,
+            "homeProb": 0.5866,
+            "awayProb": 0.4134,
+            "homeScore": 25.92,
+            "awayScore": 14.1674608,
+            "sigma": 171.91250868
+          },
+          {
+            "t": 0.05116,
+            "homeProb": 0.5866,
+            "awayProb": 0.4134,
+            "homeScore": 25.92,
+            "awayScore": 14.1733216,
+            "sigma": 171.88654873
+          },
+          {
+            "t": 0.05264,
+            "homeProb": 0.5858,
+            "awayProb": 0.4142,
+            "homeScore": 25.92,
+            "awayScore": 14.2393216,
+            "sigma": 171.59424337
+          },
+          {
+            "t": 0.05372,
+            "homeProb": 0.5898,
+            "awayProb": 0.4102,
+            "homeScore": 27.92,
+            "awayScore": 14.2877392,
+            "sigma": 171.3798509
+          },
+          {
+            "t": 0.0547,
+            "homeProb": 0.5893,
+            "awayProb": 0.4107,
+            "homeScore": 27.92,
+            "awayScore": 14.3317216,
+            "sigma": 171.18512892
+          },
+          {
+            "t": 0.05614,
+            "homeProb": 0.5895,
+            "awayProb": 0.4105,
+            "homeScore": 28.32,
+            "awayScore": 14.3962432,
+            "sigma": 170.8995288
+          },
+          {
+            "t": 0.05748,
+            "homeProb": 0.5915,
+            "awayProb": 0.4085,
+            "homeScore": 29.52,
+            "awayScore": 14.4563824,
+            "sigma": 170.63338563
+          },
+          {
+            "t": 0.05872,
+            "homeProb": 0.5909,
+            "awayProb": 0.4091,
+            "homeScore": 29.52,
+            "awayScore": 14.5121392,
+            "sigma": 170.38668729
+          },
+          {
+            "t": 0.05983,
+            "homeProb": 0.5903,
+            "awayProb": 0.4097,
+            "homeScore": 29.52,
+            "awayScore": 14.5619824,
+            "sigma": 170.16619542
+          },
+          {
+            "t": 0.06097,
+            "homeProb": 0.595,
+            "awayProb": 0.405,
+            "homeScore": 31.84,
+            "awayScore": 14.6133568,
+            "sigma": 169.93897112
+          },
+          {
+            "t": 0.06202,
+            "homeProb": 0.5977,
+            "awayProb": 0.4023,
+            "homeScore": 33.28,
+            "awayScore": 14.6602432,
+            "sigma": 169.73163344
+          },
+          {
+            "t": 0.06303,
+            "homeProb": 0.5949,
+            "awayProb": 0.4051,
+            "homeScore": 33.28,
+            "awayScore": 14.7057568,
+            "sigma": 169.53040001
+          },
+          {
+            "t": 0.06421,
+            "homeProb": 0.6091,
+            "awayProb": 0.3909,
+            "homeScore": 39.76,
+            "awayScore": 14.7585568,
+            "sigma": 169.29699211
+          },
+          {
+            "t": 0.06559,
+            "homeProb": 0.6084,
+            "awayProb": 0.3916,
+            "homeScore": 39.76,
+            "awayScore": 14.8201216,
+            "sigma": 169.0248951
+          },
+          {
+            "t": 0.0667,
+            "homeProb": 0.6079,
+            "awayProb": 0.3921,
+            "homeScore": 39.76,
+            "awayScore": 14.8700176,
+            "sigma": 168.80441541
+          },
+          {
+            "t": 0.06709,
+            "homeProb": 0.6093,
+            "awayProb": 0.3907,
+            "homeScore": 40.48,
+            "awayScore": 14.8876,
+            "sigma": 168.72673218
+          },
+          {
+            "t": 0.06853,
+            "homeProb": 0.6086,
+            "awayProb": 0.3914,
+            "homeScore": 40.48,
+            "awayScore": 14.9521216,
+            "sigma": 168.44170346
+          },
+          {
+            "t": 0.0701,
+            "homeProb": 0.6078,
+            "awayProb": 0.3922,
+            "homeScore": 40.48,
+            "awayScore": 15.0225568,
+            "sigma": 168.13062857
+          },
+          {
+            "t": 0.07138,
+            "homeProb": 0.6072,
+            "awayProb": 0.3928,
+            "homeScore": 40.48,
+            "awayScore": 15.0797392,
+            "sigma": 167.87814413
+          },
+          {
+            "t": 0.07245,
+            "homeProb": 0.6066,
+            "awayProb": 0.3934,
+            "homeScore": 40.48,
+            "awayScore": 15.1281568,
+            "sigma": 167.66440212
+          },
+          {
+            "t": 0.07422,
+            "homeProb": 0.6058,
+            "awayProb": 0.3942,
+            "homeScore": 40.48,
+            "awayScore": 15.2073568,
+            "sigma": 167.31485331
+          },
+          {
+            "t": 0.07439,
+            "homeProb": 0.6194,
+            "awayProb": 0.3806,
+            "homeScore": 47.48,
+            "awayScore": 16.2146432,
+            "sigma": 167.28270006
+          },
+          {
+            "t": 0.07641,
+            "homeProb": 0.6184,
+            "awayProb": 0.3816,
+            "homeScore": 47.48,
+            "awayScore": 16.3056176,
+            "sigma": 166.88132503
+          },
+          {
+            "t": 0.07811,
+            "homeProb": 0.6096,
+            "awayProb": 0.3904,
+            "homeScore": 43.98,
+            "awayScore": 16.3818608,
+            "sigma": 166.54505035
+          },
+          {
+            "t": 0.07933,
+            "homeProb": 0.6089,
+            "awayProb": 0.3911,
+            "homeScore": 43.98,
+            "awayScore": 16.4361392,
+            "sigma": 166.30571237
+          },
+          {
+            "t": 0.07995,
+            "homeProb": 0.6063,
+            "awayProb": 0.3937,
+            "homeScore": 43.98,
+            "awayScore": 17.4640176,
+            "sigma": 166.18280331
+          },
+          {
+            "t": 0.08152,
+            "homeProb": 0.6055,
+            "awayProb": 0.3945,
+            "homeScore": 43.98,
+            "awayScore": 17.5344,
+            "sigma": 165.87256335
+          },
+          {
+            "t": 0.08237,
+            "homeProb": 0.606,
+            "awayProb": 0.394,
+            "homeScore": 44.38,
+            "awayScore": 17.5725216,
+            "sigma": 165.70456172
+          },
+          {
+            "t": 0.08257,
+            "homeProb": 0.6061,
+            "awayProb": 0.3939,
+            "homeScore": 44.46,
+            "awayScore": 17.5813392,
+            "sigma": 165.66570617
+          },
+          {
+            "t": 0.08352,
+            "homeProb": 0.6056,
+            "awayProb": 0.3944,
+            "homeScore": 44.46,
+            "awayScore": 17.6238432,
+            "sigma": 165.47842715
+          },
+          {
+            "t": 0.09474,
+            "homeProb": 0.6054,
+            "awayProb": 0.3946,
+            "homeScore": 44.46,
+            "awayScore": 17.6473392,
+            "sigma": 165.37491358
+          },
+          {
+            "t": 0.09487,
+            "homeProb": 0.6073,
+            "awayProb": 0.3927,
+            "homeScore": 45.34,
+            "awayScore": 17.6532,
+            "sigma": 165.34909482
+          },
+          {
+            "t": 0.09601,
+            "homeProb": 0.6068,
+            "awayProb": 0.3932,
+            "homeScore": 45.34,
+            "awayScore": 17.7045216,
+            "sigma": 165.1230316
+          },
+          {
+            "t": 0.09729,
+            "homeProb": 0.6098,
+            "awayProb": 0.3902,
+            "homeScore": 46.94,
+            "awayScore": 17.7617568,
+            "sigma": 164.87097378
+          },
+          {
+            "t": 0.0983,
+            "homeProb": 0.6093,
+            "awayProb": 0.3907,
+            "homeScore": 46.94,
+            "awayScore": 17.8072176,
+            "sigma": 164.6708098
+          },
+          {
+            "t": 0.09961,
+            "homeProb": 0.6142,
+            "awayProb": 0.3858,
+            "homeScore": 50.3,
+            "awayScore": 17.8658784,
+            "sigma": 164.41257957
+          },
+          {
+            "t": 0.10118,
+            "homeProb": 0.6168,
+            "awayProb": 0.3832,
+            "homeScore": 56.78,
+            "awayScore": 17.9362608,
+            "sigma": 164.1028295
+          },
+          {
+            "t": 0.10134,
+            "homeProb": 0.6167,
+            "awayProb": 0.3833,
+            "homeScore": 56.78,
+            "awayScore": 17.9436,
+            "sigma": 164.070535
+          },
+          {
+            "t": 0.10167,
+            "homeProb": 0.6212,
+            "awayProb": 0.3788,
+            "homeScore": 56.78,
+            "awayScore": 20.9582784,
+            "sigma": 164.00594887
+          },
+          {
+            "t": 0.10347,
+            "homeProb": 0.6218,
+            "awayProb": 0.3782,
+            "homeScore": 57.42,
+            "awayScore": 21.0389568,
+            "sigma": 163.6510256
+          },
+          {
+            "t": 0.10491,
+            "homeProb": 0.6211,
+            "awayProb": 0.3789,
+            "homeScore": 57.42,
+            "awayScore": 21.1034784,
+            "sigma": 163.36726322
+          },
+          {
+            "t": 0.10651,
+            "homeProb": 0.6092,
+            "awayProb": 0.3908,
+            "homeScore": 52.67,
+            "awayScore": 21.1753392,
+            "sigma": 163.05131114
+          },
+          {
+            "t": 0.10795,
+            "homeProb": 0.6085,
+            "awayProb": 0.3915,
+            "homeScore": 52.67,
+            "awayScore": 21.2398608,
+            "sigma": 162.76770666
+          },
+          {
+            "t": 0.10958,
+            "homeProb": 0.6076,
+            "awayProb": 0.3924,
+            "homeScore": 52.67,
+            "awayScore": 19.3132,
+            "sigma": 162.4454359
+          },
+          {
+            "t": 0.11109,
+            "homeProb": 0.6068,
+            "awayProb": 0.3932,
+            "homeScore": 52.67,
+            "awayScore": 19.3806784,
+            "sigma": 162.1490054
+          },
+          {
+            "t": 0.11295,
+            "homeProb": 0.6059,
+            "awayProb": 0.3941,
+            "homeScore": 52.67,
+            "awayScore": 19.4642608,
+            "sigma": 161.7819461
+          },
+          {
+            "t": 0.11305,
+            "homeProb": 0.6081,
+            "awayProb": 0.3919,
+            "homeScore": 53.63,
+            "awayScore": 19.4686432,
+            "sigma": 161.76270395
+          },
+          {
+            "t": 0.11443,
+            "homeProb": 0.6074,
+            "awayProb": 0.3926,
+            "homeScore": 53.63,
+            "awayScore": 19.5302608,
+            "sigma": 161.4921923
+          },
+          {
+            "t": 0.11596,
+            "homeProb": 0.6066,
+            "awayProb": 0.3934,
+            "homeScore": 53.63,
+            "awayScore": 19.5992176,
+            "sigma": 161.18954372
+          },
+          {
+            "t": 0.11727,
+            "homeProb": 0.6059,
+            "awayProb": 0.3941,
+            "homeScore": 53.63,
+            "awayScore": 19.6578784,
+            "sigma": 160.93215356
+          },
+          {
+            "t": 0.11861,
+            "homeProb": 0.6052,
+            "awayProb": 0.3948,
+            "homeScore": 53.63,
+            "awayScore": 19.7180176,
+            "sigma": 160.66834338
+          },
+          {
+            "t": 0.11969,
+            "homeProb": 0.5998,
+            "awayProb": 0.4002,
+            "homeScore": 53.63,
+            "awayScore": 19.7663824,
+            "sigma": 160.45623281
+          },
+          {
+            "t": 0.11982,
+            "homeProb": 0.5973,
+            "awayProb": 0.4027,
+            "homeScore": 53.63,
+            "awayScore": 20.7722432,
+            "sigma": 160.43053245
+          },
+          {
+            "t": 0.12087,
+            "homeProb": 0.5968,
+            "awayProb": 0.4032,
+            "homeScore": 53.63,
+            "awayScore": 20.8191824,
+            "sigma": 160.22472149
+          },
+          {
+            "t": 0.12205,
+            "homeProb": 0.5961,
+            "awayProb": 0.4039,
+            "homeScore": 53.63,
+            "awayScore": 20.8719824,
+            "sigma": 159.99326303
+          },
+          {
+            "t": 0.12218,
+            "homeProb": 0.5961,
+            "awayProb": 0.4039,
+            "homeScore": 53.63,
+            "awayScore": 20.8778432,
+            "sigma": 159.96757441
+          },
+          {
+            "t": 0.12355,
+            "homeProb": 0.5957,
+            "awayProb": 0.4043,
+            "homeScore": 53.79,
+            "awayScore": 20.9394608,
+            "sigma": 159.69753645
+          },
+          {
+            "t": 0.12401,
+            "homeProb": 0.5936,
+            "awayProb": 0.4064,
+            "homeScore": 53.04,
+            "awayScore": 20.96,
+            "sigma": 159.60753994
+          },
+          {
+            "t": 0.12535,
+            "homeProb": 0.5929,
+            "awayProb": 0.4071,
+            "homeScore": 53.04,
+            "awayScore": 21.0201392,
+            "sigma": 159.34407488
+          },
+          {
+            "t": 0.12627,
+            "homeProb": 0.5924,
+            "awayProb": 0.4076,
+            "homeScore": 53.04,
+            "awayScore": 21.0612176,
+            "sigma": 159.16415374
+          },
+          {
+            "t": 0.12741,
+            "homeProb": 0.5917,
+            "awayProb": 0.4083,
+            "homeScore": 53.04,
+            "awayScore": 21.1125392,
+            "sigma": 158.93941383
+          },
+          {
+            "t": 0.1284,
+            "homeProb": 0.5888,
+            "awayProb": 0.4112,
+            "homeScore": 53.04,
+            "awayScore": 22.1565216,
+            "sigma": 158.74685335
+          },
+          {
+            "t": 0.12938,
+            "homeProb": 0.5882,
+            "awayProb": 0.4118,
+            "homeScore": 53.04,
+            "awayScore": 22.2005568,
+            "sigma": 158.5540995
+          },
+          {
+            "t": 0.13036,
+            "homeProb": 0.5877,
+            "awayProb": 0.4123,
+            "homeScore": 53.04,
+            "awayScore": 22.2445392,
+            "sigma": 158.36161465
+          },
+          {
+            "t": 0.13059,
+            "homeProb": 0.5887,
+            "awayProb": 0.4113,
+            "homeScore": 53.52,
+            "awayScore": 22.2547824,
+            "sigma": 158.31679169
+          },
+          {
+            "t": 0.13144,
+            "homeProb": 0.5906,
+            "awayProb": 0.4094,
+            "homeScore": 54.48,
+            "awayScore": 22.2929568,
+            "sigma": 158.14976349
+          },
+          {
+            "t": 0.13248,
+            "homeProb": 0.59,
+            "awayProb": 0.41,
+            "homeScore": 54.48,
+            "awayScore": 22.3398432,
+            "sigma": 157.94465616
+          },
+          {
+            "t": 0.13369,
+            "homeProb": 0.5893,
+            "awayProb": 0.4107,
+            "homeScore": 54.48,
+            "awayScore": 22.3941216,
+            "sigma": 157.70726646
+          },
+          {
+            "t": 0.13513,
+            "homeProb": 0.5885,
+            "awayProb": 0.4115,
+            "homeScore": 54.48,
+            "awayScore": 22.4586432,
+            "sigma": 157.42515376
+          },
+          {
+            "t": 0.13647,
+            "homeProb": 0.5878,
+            "awayProb": 0.4122,
+            "homeScore": 54.48,
+            "awayScore": 22.5187824,
+            "sigma": 157.16227751
+          },
+          {
+            "t": 0.13775,
+            "homeProb": 0.587,
+            "awayProb": 0.413,
+            "homeScore": 54.48,
+            "awayScore": 22.5760176,
+            "sigma": 156.9121625
+          },
+          {
+            "t": 0.13919,
+            "homeProb": 0.5769,
+            "awayProb": 0.4231,
+            "homeScore": 55.76,
+            "awayScore": 22.6405392,
+            "sigma": 156.63028561
+          },
+          {
+            "t": 0.14069,
+            "homeProb": 0.5761,
+            "awayProb": 0.4239,
+            "homeScore": 55.76,
+            "awayScore": 22.7080176,
+            "sigma": 156.33558169
+          },
+          {
+            "t": 0.14203,
+            "homeProb": 0.5773,
+            "awayProb": 0.4227,
+            "homeScore": 56.56,
+            "awayScore": 22.7681568,
+            "sigma": 156.07300919
+          },
+          {
+            "t": 0.14353,
+            "homeProb": 0.5764,
+            "awayProb": 0.4236,
+            "homeScore": 56.56,
+            "awayScore": 22.8355824,
+            "sigma": 155.77871194
+          },
+          {
+            "t": 0.14484,
+            "homeProb": 0.5756,
+            "awayProb": 0.4244,
+            "homeScore": 56.56,
+            "awayScore": 22.8942432,
+            "sigma": 155.52274732
+          },
+          {
+            "t": 0.14566,
+            "homeProb": 0.5877,
+            "awayProb": 0.4123,
+            "homeScore": 56.56,
+            "awayScore": 22.9309392,
+            "sigma": 155.3626617
+          },
+          {
+            "t": 0.14736,
+            "homeProb": 0.5867,
+            "awayProb": 0.4133,
+            "homeScore": 56.56,
+            "awayScore": 23.0071824,
+            "sigma": 155.0301418
+          },
+          {
+            "t": 0.14812,
+            "homeProb": 0.5863,
+            "awayProb": 0.4137,
+            "homeScore": 56.56,
+            "awayScore": 18.0409216,
+            "sigma": 154.88303363
+          },
+          {
+            "t": 0.14903,
+            "homeProb": 0.5858,
+            "awayProb": 0.4142,
+            "homeScore": 56.56,
+            "awayScore": 18.082,
+            "sigma": 154.70395767
+          },
+          {
+            "t": 0.14969,
+            "homeProb": 0.5904,
+            "awayProb": 0.4096,
+            "homeScore": 56.56,
+            "awayScore": 18.1113568,
+            "sigma": 154.57600228
+          },
+          {
+            "t": 0.14992,
+            "homeProb": 0.5903,
+            "awayProb": 0.4097,
+            "homeScore": 56.56,
+            "awayScore": 16.1216,
+            "sigma": 154.53136026
+          },
+          {
+            "t": 0.15055,
+            "homeProb": 0.5899,
+            "awayProb": 0.4101,
+            "homeScore": 56.56,
+            "awayScore": 16.1494784,
+            "sigma": 154.40987155
+          },
+          {
+            "t": 0.15091,
+            "homeProb": 0.5922,
+            "awayProb": 0.4078,
+            "homeScore": 56.56,
+            "awayScore": 15.1655824,
+            "sigma": 154.33970092
+          },
+          {
+            "t": 0.15225,
+            "homeProb": 0.5915,
+            "awayProb": 0.4085,
+            "homeScore": 56.56,
+            "awayScore": 15.2257216,
+            "sigma": 154.07770257
+          },
+          {
+            "t": 0.15253,
+            "homeProb": 0.5908,
+            "awayProb": 0.4092,
+            "homeScore": 56.56,
+            "awayScore": 15.28,
+            "sigma": 153.8413032
+          },
+          {
+            "t": 0.15253,
+            "homeProb": 0.5908,
+            "awayProb": 0.4092,
+            "homeScore": 56.56,
+            "awayScore": 15.28,
+            "sigma": 153.8413032
+          }
+        ],
+        "sigmaTeam": 0.49,
+        "windows": [
+          {
+            "label": "周四夜赛",
+            "x0": 0.025,
+            "x1": 0.15253,
+            "awayScore": 15.28,
+            "homeScore": 56.56,
+            "awayStarters": 1,
+            "homeStarters": 2,
+            "pending": false,
+            "live": false
+          },
+          {
+            "label": "周六午场",
+            "x0": 0.15253,
+            "x1": 0.2609,
+            "awayScore": 15.28,
+            "homeScore": 56.56,
+            "awayStarters": 0,
+            "homeStarters": 2,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周六夜赛",
+            "x0": 0.2609,
+            "x1": 0.40506,
+            "awayScore": 15.28,
+            "homeScore": 56.56,
+            "awayStarters": 2,
+            "homeStarters": 2,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日早场",
+            "x0": 0.40506,
+            "x1": 0.60216,
+            "awayScore": 15.28,
+            "homeScore": 56.56,
+            "awayStarters": 5,
+            "homeStarters": 3,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日下午",
+            "x0": 0.60216,
+            "x1": 0.78746,
+            "awayScore": 15.28,
+            "homeScore": 56.56,
+            "awayStarters": 4,
+            "homeStarters": 3,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日夜赛",
+            "x0": 0.78746,
+            "x1": 0.91498,
+            "awayScore": 15.28,
+            "homeScore": 56.56,
+            "awayStarters": 1,
+            "homeStarters": 2,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周一夜赛",
+            "x0": 0.91498,
+            "x1": 1.0,
+            "awayScore": 15.28,
+            "homeScore": 56.56,
+            "awayStarters": 1,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          }
+        ],
+        "jumpEvents": [
+          {
+            "actor": "B.Purdy",
+            "actorRole": "scorer",
+            "subject": "B.Purdy",
+            "subjectRole": "passer",
+            "target": null,
+            "label": "B.Purdy 传给 C.McCaffrey，50 码达阵",
+            "isTouchdown": true,
+            "impact": 1,
+            "pointIndex": 10,
+            "t": 0.03331,
+            "category": "play",
+            "playId": 331,
+            "gameId": "2026_15_SF_LAC",
+            "side": "home",
+            "rosterSide": "home",
+            "nflTeam": "SF",
+            "isContext": false,
+            "deltaWp": -0.0217,
+            "source": "nflverse pbp 2026_15_SF_LAC play 331"
+          },
+          {
+            "actor": "B.Purdy",
+            "actorRole": "scorer",
+            "subject": "B.Purdy",
+            "subjectRole": "passer",
+            "target": null,
+            "label": "B.Purdy 传给 G.Kittle，6 码达阵",
+            "isTouchdown": true,
+            "impact": 1,
+            "pointIndex": 38,
+            "t": 0.06421,
+            "category": "play",
+            "playId": 1249,
+            "gameId": "2026_15_SF_LAC",
+            "side": "home",
+            "rosterSide": "home",
+            "nflTeam": "SF",
+            "isContext": false,
+            "deltaWp": -0.0142,
+            "source": "nflverse pbp 2026_15_SF_LAC play 1249"
+          },
+          {
+            "actor": "B.Purdy",
+            "actorRole": "scorer",
+            "subject": "B.Purdy",
+            "subjectRole": "passer",
+            "target": null,
+            "label": "B.Purdy 传给 K.Juszczyk，6 码达阵",
+            "isTouchdown": true,
+            "impact": 1,
+            "pointIndex": 62,
+            "t": 0.10118,
+            "category": "play",
+            "playId": 2468,
+            "gameId": "2026_15_SF_LAC",
+            "side": "home",
+            "rosterSide": "home",
+            "nflTeam": "SF",
+            "isContext": false,
+            "deltaWp": -0.0027,
+            "source": "nflverse pbp 2026_15_SF_LAC play 2468"
+          }
+        ],
+        "calibration": {
+          "applied": true,
+          "finalHome": 56.56,
+          "finalAway": 15.28,
+          "note": "截至已发布完赛 NFL 场次的终点按 ESPN statSourceId=0 官方分校准；中间节点按源码比赛进度摊入残差，是近似回溯，不是官方逐档真值；Fantasy 整周尚未结束。",
+          "players": [
+            {
+              "id": -16025,
+              "name": "49ers D/ST",
+              "side": "away",
+              "pbpScore": 10.0,
+              "officialScore": 15.28,
+              "residual": 5.28
+            },
+            {
+              "id": 4361741,
+              "name": "Brock Purdy",
+              "side": "home",
+              "pbpScore": 37.56,
+              "officialScore": 37.56,
+              "residual": 0.0
+            },
+            {
+              "id": 4040605,
+              "name": "Nick Bosa",
+              "side": "home",
+              "pbpScore": 19.0,
+              "officialScore": 19.0,
+              "residual": 0.0
+            }
+          ]
+        },
+        "dstSeries": []
+      }
+    },
+    {
+      "id": 103,
+      "homeTeamId": 3,
+      "awayTeamId": 13,
+      "projectionBaseline": {
+        "asOf": "2026-12-19T01:04:27.280533+00:00",
+        "policy": "sum_of_current_baseline_starter_projections",
+        "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
+        "historicalPregameTotals": [],
+        "home": {
+          "teamId": 3,
+          "playerProjectionSum": 241.35076892,
+          "snapshotLiveProjection": 241.35,
+          "players": [
+            {
+              "id": 4374302,
+              "name": "Amon-Ra St. Brown",
+              "projection": 23.93373244
+            },
+            {
+              "id": 4685472,
+              "name": "Tetairoa McMillan",
+              "projection": 20.28826098
+            },
+            {
+              "id": 4241416,
+              "name": "Chuba Hubbard",
+              "projection": 31.08647431
+            },
+            {
+              "id": 3150744,
+              "name": "Chase McLaughlin",
+              "projection": 8.09875058
+            },
+            {
+              "id": 3929630,
+              "name": "Saquon Barkley",
+              "projection": 12.98615599
+            },
+            {
+              "id": 4428863,
+              "name": "Evan Williams",
+              "projection": 15.31220783
+            },
+            {
+              "id": 4361366,
+              "name": "Tommy Togiai",
+              "projection": 8.13896662
+            },
+            {
+              "id": 4870805,
+              "name": "Anthony Hill Jr.",
+              "projection": 17.68431432
+            },
+            {
+              "id": 5151083,
+              "name": "Will Lee III",
+              "projection": 17.05291107
+            },
+            {
+              "id": 4565190,
+              "name": "Dallas Turner",
+              "projection": 10.55773324
+            },
+            {
+              "id": 4688380,
+              "name": "Cam Ward",
+              "projection": 27.85682475
+            },
+            {
+              "id": -16020,
+              "name": "Jets D/ST",
+              "projection": 19.7596933
+            },
+            {
+              "id": 5081397,
+              "name": "Dylan Sampson",
+              "projection": 16.6521775
+            },
+            {
+              "id": 4372780,
+              "name": "Tommy Tremble",
+              "projection": 11.94256599
+            }
+          ]
+        },
+        "away": {
+          "teamId": 13,
+          "playerProjectionSum": 234.55949154,
+          "snapshotLiveProjection": 228.47,
+          "players": [
+            {
+              "id": 4262921,
+              "name": "Justin Jefferson",
+              "projection": 27.77868307
+            },
+            {
+              "id": 3916655,
+              "name": "Maxx Crosby",
+              "projection": 8.69113228
+            },
+            {
+              "id": 4882093,
+              "name": "Bhayshul Tuten",
+              "projection": 21.83928016
+            },
+            {
+              "id": 3139477,
+              "name": "Patrick Mahomes",
+              "projection": 30.05826575
+            },
+            {
+              "id": 4239993,
+              "name": "Tee Higgins",
+              "projection": 20.34617395
+            },
+            {
+              "id": 3138826,
+              "name": "Fred Warner",
+              "projection": 20.45672087
+            },
+            {
+              "id": 4685759,
+              "name": "Jalen Carter",
+              "projection": 7.56570409
+            },
+            {
+              "id": 4373626,
+              "name": "Tyler Allgeier",
+              "projection": 15.44894817
+            },
+            {
+              "id": 3046439,
+              "name": "Hunter Henry",
+              "projection": 9.35194575
+            },
+            {
+              "id": -16007,
+              "name": "Broncos D/ST",
+              "projection": 18.88876983
+            },
+            {
+              "id": 3917232,
+              "name": "Tyler Bass",
+              "projection": 9.10457863
+            },
+            {
+              "id": 4373678,
+              "name": "Khalil Shakir",
+              "projection": 15.8268322
+            },
+            {
+              "id": 4869523,
+              "name": "Nick Emmanwori",
+              "projection": 13.52250987
+            },
+            {
+              "id": 4693644,
+              "name": "Ji'Ayir Brown",
+              "projection": 15.67994692
+            }
+          ]
+        }
+      },
+      "pbpCurve": {
+        "source": "nflverse-ffl-fit-v1",
+        "computedAt": "2026-12-19T01:04:29.261127+00:00",
+        "points": [
+          {
+            "t": 0.0,
+            "homeProb": 0.5164,
+            "awayProb": 0.4836,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 164.91187713
+          },
+          {
+            "t": 0.025,
+            "homeProb": 0.5164,
+            "awayProb": 0.4836,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 164.91187713
+          },
+          {
+            "t": 0.025,
+            "homeProb": 0.5165,
+            "awayProb": 0.4835,
+            "homeScore": 0.0,
+            "awayScore": 0.004,
+            "sigma": 164.89953668
+          },
+          {
+            "t": 0.02621,
+            "homeProb": 0.5125,
+            "awayProb": 0.4875,
+            "homeScore": 0.0,
+            "awayScore": 2.04776,
+            "sigma": 164.7645961
+          },
+          {
+            "t": 0.02722,
+            "homeProb": 0.5108,
+            "awayProb": 0.4892,
+            "homeScore": 0.0,
+            "awayScore": 3.13776,
+            "sigma": 164.64135269
+          },
+          {
+            "t": 0.02821,
+            "homeProb": 0.5115,
+            "awayProb": 0.4885,
+            "homeScore": 0.0,
+            "awayScore": 3.17668,
+            "sigma": 164.52153117
+          },
+          {
+            "t": 0.02916,
+            "homeProb": 0.5123,
+            "awayProb": 0.4877,
+            "homeScore": 0.0,
+            "awayScore": 3.21444,
+            "sigma": 164.40536999
+          },
+          {
+            "t": 0.03018,
+            "homeProb": 0.5131,
+            "awayProb": 0.4869,
+            "homeScore": 0.0,
+            "awayScore": 3.25444,
+            "sigma": 164.28241382
+          },
+          {
+            "t": 0.03114,
+            "homeProb": 0.5138,
+            "awayProb": 0.4862,
+            "homeScore": 0.0,
+            "awayScore": 3.29224,
+            "sigma": 164.16631112
+          },
+          {
+            "t": 0.03215,
+            "homeProb": 0.5146,
+            "awayProb": 0.4854,
+            "homeScore": 0.0,
+            "awayScore": 3.33224,
+            "sigma": 164.04354752
+          },
+          {
+            "t": 0.03243,
+            "homeProb": 0.5148,
+            "awayProb": 0.4852,
+            "homeScore": 0.0,
+            "awayScore": 3.34332,
+            "sigma": 164.00955956
+          },
+          {
+            "t": 0.03316,
+            "homeProb": 0.5154,
+            "awayProb": 0.4846,
+            "homeScore": 0.0,
+            "awayScore": 3.37224,
+            "sigma": 163.92088326
+          },
+          {
+            "t": 0.03418,
+            "homeProb": 0.5113,
+            "awayProb": 0.4887,
+            "homeScore": 0.0,
+            "awayScore": 5.41224,
+            "sigma": 163.79831855
+          },
+          {
+            "t": 0.03612,
+            "homeProb": 0.508,
+            "awayProb": 0.492,
+            "homeScore": 0.0,
+            "awayScore": 7.48888,
+            "sigma": 163.56376352
+          },
+          {
+            "t": 0.03693,
+            "homeProb": 0.5086,
+            "awayProb": 0.4914,
+            "homeScore": 0.0,
+            "awayScore": 7.52112,
+            "sigma": 163.46520355
+          },
+          {
+            "t": 0.038,
+            "homeProb": 0.5094,
+            "awayProb": 0.4906,
+            "homeScore": 0.0,
+            "awayScore": 7.56332,
+            "sigma": 163.33629372
+          },
+          {
+            "t": 0.03927,
+            "homeProb": 0.5104,
+            "awayProb": 0.4896,
+            "homeScore": 0.0,
+            "awayScore": 7.61332,
+            "sigma": 163.18370196
+          },
+          {
+            "t": 0.04056,
+            "homeProb": 0.5114,
+            "awayProb": 0.4886,
+            "homeScore": 0.0,
+            "awayScore": 7.66444,
+            "sigma": 163.02785516
+          },
+          {
+            "t": 0.04149,
+            "homeProb": 0.5122,
+            "awayProb": 0.4878,
+            "homeScore": 0.0,
+            "awayScore": 7.70112,
+            "sigma": 162.91613264
+          },
+          {
+            "t": 0.04163,
+            "homeProb": 0.5123,
+            "awayProb": 0.4877,
+            "homeScore": 0.0,
+            "awayScore": 7.70668,
+            "sigma": 162.89920504
+          },
+          {
+            "t": 0.04242,
+            "homeProb": 0.5129,
+            "awayProb": 0.4871,
+            "homeScore": 0.0,
+            "awayScore": 7.73776,
+            "sigma": 162.80461709
+          },
+          {
+            "t": 0.04352,
+            "homeProb": 0.5138,
+            "awayProb": 0.4862,
+            "homeScore": 0.0,
+            "awayScore": 7.78112,
+            "sigma": 162.67275908
+          },
+          {
+            "t": 0.04431,
+            "homeProb": 0.5144,
+            "awayProb": 0.4856,
+            "homeScore": 0.0,
+            "awayScore": 7.81224,
+            "sigma": 162.57819675
+          },
+          {
+            "t": 0.04504,
+            "homeProb": 0.515,
+            "awayProb": 0.485,
+            "homeScore": 0.0,
+            "awayScore": 7.84112,
+            "sigma": 162.49049622
+          },
+          {
+            "t": 0.04614,
+            "homeProb": 0.5158,
+            "awayProb": 0.4842,
+            "homeScore": 0.0,
+            "awayScore": 7.88444,
+            "sigma": 162.35904535
+          },
+          {
+            "t": 0.0474,
+            "homeProb": 0.5168,
+            "awayProb": 0.4832,
+            "homeScore": 0.0,
+            "awayScore": 7.93444,
+            "sigma": 162.20747401
+          },
+          {
+            "t": 0.04751,
+            "homeProb": 0.5169,
+            "awayProb": 0.4831,
+            "homeScore": 0.0,
+            "awayScore": 7.93888,
+            "sigma": 162.19402223
+          },
+          {
+            "t": 0.04771,
+            "homeProb": 0.5122,
+            "awayProb": 0.4878,
+            "homeScore": 0.0,
+            "awayScore": 9.94668,
+            "sigma": 162.17039379
+          },
+          {
+            "t": 0.04878,
+            "homeProb": 0.513,
+            "awayProb": 0.487,
+            "homeScore": 0.0,
+            "awayScore": 9.98888,
+            "sigma": 162.04262571
+          },
+          {
+            "t": 0.04971,
+            "homeProb": 0.5137,
+            "awayProb": 0.4863,
+            "homeScore": 0.0,
+            "awayScore": 10.02556,
+            "sigma": 161.9316636
+          },
+          {
+            "t": 0.05056,
+            "homeProb": 0.5144,
+            "awayProb": 0.4856,
+            "homeScore": 0.0,
+            "awayScore": 10.05888,
+            "sigma": 161.83094122
+          },
+          {
+            "t": 0.05179,
+            "homeProb": 0.5154,
+            "awayProb": 0.4846,
+            "homeScore": 0.0,
+            "awayScore": 10.10776,
+            "sigma": 161.68331278
+          },
+          {
+            "t": 0.05295,
+            "homeProb": 0.5163,
+            "awayProb": 0.4837,
+            "homeScore": 0.0,
+            "awayScore": 10.15332,
+            "sigma": 161.54585097
+          },
+          {
+            "t": 0.05402,
+            "homeProb": 0.5172,
+            "awayProb": 0.4828,
+            "homeScore": 0.0,
+            "awayScore": 10.19556,
+            "sigma": 161.41852667
+          },
+          {
+            "t": 0.05497,
+            "homeProb": 0.5179,
+            "awayProb": 0.4821,
+            "homeScore": 0.0,
+            "awayScore": 10.23332,
+            "sigma": 161.30480488
+          },
+          {
+            "t": 0.05596,
+            "homeProb": 0.5187,
+            "awayProb": 0.4813,
+            "homeScore": 0.0,
+            "awayScore": 10.27224,
+            "sigma": 161.18768696
+          },
+          {
+            "t": 0.05686,
+            "homeProb": 0.5194,
+            "awayProb": 0.4806,
+            "homeScore": 0.0,
+            "awayScore": 10.30776,
+            "sigma": 161.08088683
+          },
+          {
+            "t": 0.05773,
+            "homeProb": 0.5201,
+            "awayProb": 0.4799,
+            "homeScore": 0.0,
+            "awayScore": 10.34224,
+            "sigma": 160.97729286
+          },
+          {
+            "t": 0.05874,
+            "homeProb": 0.5209,
+            "awayProb": 0.4791,
+            "homeScore": 0.0,
+            "awayScore": 10.38224,
+            "sigma": 160.85721212
+          },
+          {
+            "t": 0.05993,
+            "homeProb": 0.5219,
+            "awayProb": 0.4781,
+            "homeScore": 0.0,
+            "awayScore": 10.42888,
+            "sigma": 160.71733103
+          },
+          {
+            "t": 0.06088,
+            "homeProb": 0.5226,
+            "awayProb": 0.4774,
+            "homeScore": 0.0,
+            "awayScore": 10.46668,
+            "sigma": 160.60406792
+          },
+          {
+            "t": 0.06246,
+            "homeProb": 0.5239,
+            "awayProb": 0.4761,
+            "homeScore": 0.0,
+            "awayScore": 10.52888,
+            "sigma": 160.41789901
+          },
+          {
+            "t": 0.06381,
+            "homeProb": 0.525,
+            "awayProb": 0.475,
+            "homeScore": 0.0,
+            "awayScore": 10.58224,
+            "sigma": 160.2583935
+          },
+          {
+            "t": 0.06491,
+            "homeProb": 0.5259,
+            "awayProb": 0.4741,
+            "homeScore": 0.0,
+            "awayScore": 10.62556,
+            "sigma": 160.12903931
+          },
+          {
+            "t": 0.06583,
+            "homeProb": 0.5266,
+            "awayProb": 0.4734,
+            "homeScore": 0.0,
+            "awayScore": 10.66224,
+            "sigma": 160.01961019
+          },
+          {
+            "t": 0.06735,
+            "homeProb": 0.5279,
+            "awayProb": 0.4721,
+            "homeScore": 0.0,
+            "awayScore": 10.72224,
+            "sigma": 159.84080353
+          },
+          {
+            "t": 0.06924,
+            "homeProb": 0.5294,
+            "awayProb": 0.4706,
+            "homeScore": 0.0,
+            "awayScore": 10.79668,
+            "sigma": 159.61929998
+          },
+          {
+            "t": 0.0707,
+            "homeProb": 0.5306,
+            "awayProb": 0.4694,
+            "homeScore": 0.0,
+            "awayScore": 10.85444,
+            "sigma": 159.44768664
+          },
+          {
+            "t": 0.07175,
+            "homeProb": 0.5314,
+            "awayProb": 0.4686,
+            "homeScore": 0.0,
+            "awayScore": 10.89556,
+            "sigma": 159.32565056
+          },
+          {
+            "t": 0.07363,
+            "homeProb": 0.533,
+            "awayProb": 0.467,
+            "homeScore": 0.0,
+            "awayScore": 10.97,
+            "sigma": 159.10501891
+          },
+          {
+            "t": 0.07377,
+            "homeProb": 0.5243,
+            "awayProb": 0.4757,
+            "homeScore": 0.0,
+            "awayScore": 14.47556,
+            "sigma": 159.08855482
+          },
+          {
+            "t": 0.07454,
+            "homeProb": 0.525,
+            "awayProb": 0.475,
+            "homeScore": 0.0,
+            "awayScore": 14.50556,
+            "sigma": 158.99975613
+          },
+          {
+            "t": 0.07536,
+            "homeProb": 0.5256,
+            "awayProb": 0.4744,
+            "homeScore": 0.0,
+            "awayScore": 14.53776,
+            "sigma": 158.90451381
+          },
+          {
+            "t": 0.08501,
+            "homeProb": 0.526,
+            "awayProb": 0.474,
+            "homeScore": 0.0,
+            "awayScore": 14.55556,
+            "sigma": 158.85189473
+          },
+          {
+            "t": 0.08611,
+            "homeProb": 0.5269,
+            "awayProb": 0.4731,
+            "homeScore": 0.0,
+            "awayScore": 14.59888,
+            "sigma": 158.72392579
+          },
+          {
+            "t": 0.0872,
+            "homeProb": 0.5278,
+            "awayProb": 0.4722,
+            "homeScore": 0.0,
+            "awayScore": 14.64224,
+            "sigma": 158.5959675
+          },
+          {
+            "t": 0.08808,
+            "homeProb": 0.5285,
+            "awayProb": 0.4715,
+            "homeScore": 0.0,
+            "awayScore": 14.67668,
+            "sigma": 158.49442476
+          },
+          {
+            "t": 0.0892,
+            "homeProb": 0.5294,
+            "awayProb": 0.4706,
+            "homeScore": 0.0,
+            "awayScore": 14.72112,
+            "sigma": 158.36351875
+          },
+          {
+            "t": 0.09055,
+            "homeProb": 0.5305,
+            "awayProb": 0.4695,
+            "homeScore": 0.0,
+            "awayScore": 14.77444,
+            "sigma": 158.20663498
+          },
+          {
+            "t": 0.09069,
+            "homeProb": 0.5306,
+            "awayProb": 0.4694,
+            "homeScore": 0.0,
+            "awayScore": 14.78,
+            "sigma": 158.19028707
+          },
+          {
+            "t": 0.09098,
+            "homeProb": 0.5107,
+            "awayProb": 0.4893,
+            "homeScore": 0.0,
+            "awayScore": 22.79112,
+            "sigma": 158.15759769
+          },
+          {
+            "t": 0.09252,
+            "homeProb": 0.512,
+            "awayProb": 0.488,
+            "homeScore": 0.0,
+            "awayScore": 22.85224,
+            "sigma": 157.97807674
+          },
+          {
+            "t": 0.09376,
+            "homeProb": 0.513,
+            "awayProb": 0.487,
+            "homeScore": 0.0,
+            "awayScore": 22.90112,
+            "sigma": 157.83469381
+          },
+          {
+            "t": 0.09514,
+            "homeProb": 0.5141,
+            "awayProb": 0.4859,
+            "homeScore": 0.0,
+            "awayScore": 22.95556,
+            "sigma": 157.67519743
+          },
+          {
+            "t": 0.09638,
+            "homeProb": 0.5151,
+            "awayProb": 0.4849,
+            "homeScore": 0.0,
+            "awayScore": 23.00444,
+            "sigma": 157.53216707
+          },
+          {
+            "t": 0.09779,
+            "homeProb": 0.5162,
+            "awayProb": 0.4838,
+            "homeScore": 0.0,
+            "awayScore": 23.06,
+            "sigma": 157.36979343
+          },
+          {
+            "t": 0.09908,
+            "homeProb": 0.5173,
+            "awayProb": 0.4827,
+            "homeScore": 0.0,
+            "awayScore": 23.11112,
+            "sigma": 157.2205874
+          },
+          {
+            "t": 0.09916,
+            "homeProb": 0.5085,
+            "awayProb": 0.4915,
+            "homeScore": 0.0,
+            "awayScore": 26.61444,
+            "sigma": 157.21090355
+          },
+          {
+            "t": 0.10068,
+            "homeProb": 0.5097,
+            "awayProb": 0.4903,
+            "homeScore": 0.0,
+            "awayScore": 26.67444,
+            "sigma": 157.0360283
+          },
+          {
+            "t": 0.10195,
+            "homeProb": 0.5107,
+            "awayProb": 0.4893,
+            "homeScore": 0.0,
+            "awayScore": 26.72444,
+            "sigma": 156.89049353
+          },
+          {
+            "t": 0.10327,
+            "homeProb": 0.5118,
+            "awayProb": 0.4882,
+            "homeScore": 0.0,
+            "awayScore": 26.77668,
+            "sigma": 156.73862833
+          },
+          {
+            "t": 0.1044,
+            "homeProb": 0.5127,
+            "awayProb": 0.4873,
+            "homeScore": 0.0,
+            "awayScore": 26.82112,
+            "sigma": 156.60959113
+          },
+          {
+            "t": 0.10556,
+            "homeProb": 0.5137,
+            "awayProb": 0.4863,
+            "homeScore": 0.0,
+            "awayScore": 26.86668,
+            "sigma": 156.47744817
+          },
+          {
+            "t": 0.10648,
+            "homeProb": 0.5144,
+            "awayProb": 0.4856,
+            "homeScore": 0.0,
+            "awayScore": 26.90332,
+            "sigma": 156.37128462
+          },
+          {
+            "t": 0.1075,
+            "homeProb": 0.5102,
+            "awayProb": 0.4898,
+            "homeScore": 0.0,
+            "awayScore": 28.94332,
+            "sigma": 156.25549543
+          },
+          {
+            "t": 0.10851,
+            "homeProb": 0.511,
+            "awayProb": 0.489,
+            "homeScore": 0.0,
+            "awayScore": 28.98332,
+            "sigma": 156.13982118
+          },
+          {
+            "t": 0.10862,
+            "homeProb": 0.5111,
+            "awayProb": 0.4889,
+            "homeScore": 0.0,
+            "awayScore": 28.98776,
+            "sigma": 156.12698844
+          },
+          {
+            "t": 0.10981,
+            "homeProb": 0.5121,
+            "awayProb": 0.4879,
+            "homeScore": 0.0,
+            "awayScore": 29.03444,
+            "sigma": 155.99215722
+          },
+          {
+            "t": 0.11135,
+            "homeProb": 0.5133,
+            "awayProb": 0.4867,
+            "homeScore": 0.0,
+            "awayScore": 29.09556,
+            "sigma": 155.81585521
+          },
+          {
+            "t": 0.11214,
+            "homeProb": 0.514,
+            "awayProb": 0.486,
+            "homeScore": 0.0,
+            "awayScore": 29.12668,
+            "sigma": 155.72619279
+          },
+          {
+            "t": 0.11313,
+            "homeProb": 0.5148,
+            "awayProb": 0.4852,
+            "homeScore": 0.0,
+            "awayScore": 29.16556,
+            "sigma": 155.61427117
+          },
+          {
+            "t": 0.11397,
+            "homeProb": 0.5155,
+            "awayProb": 0.4845,
+            "homeScore": 0.0,
+            "awayScore": 29.19888,
+            "sigma": 155.51844228
+          },
+          {
+            "t": 0.11482,
+            "homeProb": 0.5162,
+            "awayProb": 0.4838,
+            "homeScore": 0.0,
+            "awayScore": 29.23224,
+            "sigma": 155.42257939
+          },
+          {
+            "t": 0.11566,
+            "homeProb": 0.5169,
+            "awayProb": 0.4831,
+            "homeScore": 0.0,
+            "awayScore": 29.26556,
+            "sigma": 155.32691254
+          },
+          {
+            "t": 0.11659,
+            "homeProb": 0.5176,
+            "awayProb": 0.4824,
+            "homeScore": 0.0,
+            "awayScore": 29.30224,
+            "sigma": 155.22169251
+          },
+          {
+            "t": 0.11749,
+            "homeProb": 0.5184,
+            "awayProb": 0.4816,
+            "homeScore": 0.0,
+            "awayScore": 29.33776,
+            "sigma": 155.11989401
+          },
+          {
+            "t": 0.11853,
+            "homeProb": 0.5193,
+            "awayProb": 0.4807,
+            "homeScore": 0.0,
+            "awayScore": 29.37888,
+            "sigma": 155.00216192
+          },
+          {
+            "t": 0.11977,
+            "homeProb": 0.5203,
+            "awayProb": 0.4797,
+            "homeScore": 0.0,
+            "awayScore": 29.42776,
+            "sigma": 154.86237381
+          },
+          {
+            "t": 0.12092,
+            "homeProb": 0.5212,
+            "awayProb": 0.4788,
+            "homeScore": 0.0,
+            "awayScore": 29.47332,
+            "sigma": 154.73223905
+          },
+          {
+            "t": 0.12202,
+            "homeProb": 0.5222,
+            "awayProb": 0.4778,
+            "homeScore": 0.0,
+            "awayScore": 29.51668,
+            "sigma": 154.60853086
+          },
+          {
+            "t": 0.12326,
+            "homeProb": 0.5232,
+            "awayProb": 0.4768,
+            "homeScore": 0.0,
+            "awayScore": 29.56556,
+            "sigma": 154.46924103
+          },
+          {
+            "t": 0.12455,
+            "homeProb": 0.5243,
+            "awayProb": 0.4757,
+            "homeScore": 0.0,
+            "awayScore": 29.61668,
+            "sigma": 154.32375812
+          },
+          {
+            "t": 0.1257,
+            "homeProb": 0.5252,
+            "awayProb": 0.4748,
+            "homeScore": 0.0,
+            "awayScore": 29.66224,
+            "sigma": 154.19426267
+          },
+          {
+            "t": 0.127,
+            "homeProb": 0.5263,
+            "awayProb": 0.4737,
+            "homeScore": 0.0,
+            "awayScore": 29.71332,
+            "sigma": 154.04926224
+          },
+          {
+            "t": 0.12813,
+            "homeProb": 0.5273,
+            "awayProb": 0.4727,
+            "homeScore": 0.0,
+            "awayScore": 29.75776,
+            "sigma": 153.92326982
+          },
+          {
+            "t": 0.12953,
+            "homeProb": 0.5285,
+            "awayProb": 0.4715,
+            "homeScore": 0.0,
+            "awayScore": 29.81332,
+            "sigma": 153.76595978
+          },
+          {
+            "t": 0.13029,
+            "homeProb": 0.5291,
+            "awayProb": 0.4709,
+            "homeScore": 0.0,
+            "awayScore": 29.84332,
+            "sigma": 153.68111585
+          },
+          {
+            "t": 0.13094,
+            "homeProb": 0.5296,
+            "awayProb": 0.4704,
+            "homeScore": 0.0,
+            "awayScore": 29.86888,
+            "sigma": 153.60888244
+          },
+          {
+            "t": 0.13173,
+            "homeProb": 0.5303,
+            "awayProb": 0.4697,
+            "homeScore": 0.0,
+            "awayScore": 29.9,
+            "sigma": 153.52100298
+          },
+          {
+            "t": 0.13249,
+            "homeProb": 0.5309,
+            "awayProb": 0.4691,
+            "homeScore": 0.0,
+            "awayScore": 29.93,
+            "sigma": 153.43635572
+          },
+          {
+            "t": 0.13303,
+            "homeProb": 0.5314,
+            "awayProb": 0.4686,
+            "homeScore": 0.0,
+            "awayScore": 29.95112,
+            "sigma": 153.376805
+          },
+          {
+            "t": 0.13335,
+            "homeProb": 0.5317,
+            "awayProb": 0.4683,
+            "homeScore": 0.0,
+            "awayScore": 29.96332,
+            "sigma": 153.34242087
+          },
+          {
+            "t": 0.1345,
+            "homeProb": 0.5326,
+            "awayProb": 0.4674,
+            "homeScore": 0.0,
+            "awayScore": 30.00888,
+            "sigma": 153.21411596
+          },
+          {
+            "t": 0.13474,
+            "homeProb": 0.5335,
+            "awayProb": 0.4665,
+            "homeScore": 0.0,
+            "awayScore": 30.05,
+            "sigma": 153.09845066
+          },
+          {
+            "t": 0.13474,
+            "homeProb": 0.5335,
+            "awayProb": 0.4665,
+            "homeScore": 0.0,
+            "awayScore": 30.05,
+            "sigma": 153.09845066
+          }
+        ],
+        "sigmaTeam": 0.49,
+        "windows": [
+          {
+            "label": "周四夜赛",
+            "x0": 0.025,
+            "x1": 0.13474,
+            "awayScore": 30.05,
+            "homeScore": 0.0,
+            "awayStarters": 2,
+            "homeStarters": 0,
+            "pending": false,
+            "live": false
+          },
+          {
+            "label": "周六午场",
+            "x0": 0.13474,
+            "x1": 0.26386,
+            "awayScore": 30.05,
+            "homeScore": 0.0,
+            "awayStarters": 2,
+            "homeStarters": 1,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周六夜赛",
+            "x0": 0.26386,
+            "x1": 0.3736,
+            "awayScore": 30.05,
+            "homeScore": 0.0,
+            "awayStarters": 2,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日早场",
+            "x0": 0.3736,
+            "x1": 0.61517,
+            "awayScore": 30.05,
+            "homeScore": 0.0,
+            "awayStarters": 2,
+            "homeStarters": 10,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日下午",
+            "x0": 0.61517,
+            "x1": 0.76114,
+            "awayScore": 30.05,
+            "homeScore": 0.0,
+            "awayStarters": 3,
+            "homeStarters": 1,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日夜赛",
+            "x0": 0.76114,
+            "x1": 0.89026,
+            "awayScore": 30.05,
+            "homeScore": 0.0,
+            "awayStarters": 1,
+            "homeStarters": 2,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周一夜赛",
+            "x0": 0.89026,
+            "x1": 1.0,
+            "awayScore": 30.05,
+            "homeScore": 0.0,
+            "awayStarters": 2,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          }
+        ],
+        "jumpEvents": [
+          {
+            "actor": "J.Brown",
+            "actorRole": "scorer",
+            "subject": "J.Brown",
+            "subjectRole": "defender",
+            "target": null,
+            "label": "J.Brown 拾回 J.Herbert 的掉球",
+            "isTouchdown": false,
+            "impact": 1,
+            "pointIndex": 61,
+            "t": 0.09098,
+            "category": "play",
+            "playId": 2542,
+            "gameId": "2026_15_SF_LAC",
+            "side": "away",
+            "rosterSide": "away",
+            "nflTeam": "SF",
+            "isContext": false,
+            "deltaWp": 0.0199,
+            "source": "nflverse pbp 2026_15_SF_LAC play 2542"
+          }
+        ],
+        "calibration": {
+          "applied": true,
+          "finalHome": 0.0,
+          "finalAway": 30.05,
+          "note": "截至已发布完赛 NFL 场次的终点按 ESPN statSourceId=0 官方分校准；中间节点按源码比赛进度摊入残差，是近似回溯，不是官方逐档真值；Fantasy 整周尚未结束。",
+          "players": [
+            {
+              "id": 3138826,
+              "name": "Fred Warner",
+              "side": "away",
+              "pbpScore": 9.5,
+              "officialScore": 9.5,
+              "residual": 0.0
+            },
+            {
+              "id": 4693644,
+              "name": "Ji'Ayir Brown",
+              "side": "away",
+              "pbpScore": 16.55,
+              "officialScore": 20.55,
+              "residual": 4.0
+            }
+          ]
+        },
+        "dstSeries": []
+      }
+    },
+    {
+      "id": 104,
+      "homeTeamId": 11,
+      "awayTeamId": 7,
+      "projectionBaseline": {
+        "asOf": "2026-12-19T01:04:27.280533+00:00",
+        "policy": "sum_of_current_baseline_starter_projections",
+        "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
+        "historicalPregameTotals": [],
+        "home": {
+          "teamId": 11,
+          "playerProjectionSum": 237.24299612,
+          "snapshotLiveProjection": 237.24,
+          "players": [
+            {
+              "id": 4242335,
+              "name": "Jonathan Taylor",
+              "projection": 29.1455019
+            },
+            {
+              "id": 2577417,
+              "name": "Dak Prescott",
+              "projection": 26.93183353
+            },
+            {
+              "id": 3916433,
+              "name": "Jakobi Meyers",
+              "projection": 12.44945338
+            },
+            {
+              "id": 4249128,
+              "name": "Quentin Lake",
+              "projection": 17.94115265
+            },
+            {
+              "id": 4040982,
+              "name": "Quinnen Williams",
+              "projection": 9.88104891
+            },
+            {
+              "id": -16016,
+              "name": "Vikings D/ST",
+              "projection": 16.74724675
+            },
+            {
+              "id": 4426385,
+              "name": "Zach Charbonnet",
+              "projection": 27.95656093
+            },
+            {
+              "id": 2976212,
+              "name": "Stefon Diggs",
+              "projection": 14.96151916
+            },
+            {
+              "id": 4869645,
+              "name": "Caleb Douglas",
+              "projection": 15.40242778
+            },
+            {
+              "id": 4240754,
+              "name": "Boye Mafe",
+              "projection": 13.15800637
+            },
+            {
+              "id": 4576297,
+              "name": "AJ Barner",
+              "projection": 10.47380069
+            },
+            {
+              "id": 4429834,
+              "name": "Cedric Gray",
+              "projection": 16.92101142
+            },
+            {
+              "id": 4046675,
+              "name": "Julian Love",
+              "projection": 14.93516812
+            },
+            {
+              "id": 5081335,
+              "name": "Drew Stevens",
+              "projection": 10.33826453
+            }
+          ]
+        },
+        "away": {
+          "teamId": 7,
+          "playerProjectionSum": 230.96389636,
+          "snapshotLiveProjection": 230.96,
+          "players": [
+            {
+              "id": 4431459,
+              "name": "Tyler Warren",
+              "projection": 13.76651577
+            },
+            {
+              "id": 4362628,
+              "name": "Ja'Marr Chase",
+              "projection": 29.34040284
+            },
+            {
+              "id": 4430737,
+              "name": "Kyren Williams",
+              "projection": 20.03984691
+            },
+            {
+              "id": 4259545,
+              "name": "D'Andre Swift",
+              "projection": 19.39782538
+            },
+            {
+              "id": 4047650,
+              "name": "DK Metcalf",
+              "projection": 16.11988268
+            },
+            {
+              "id": 14880,
+              "name": "Kirk Cousins",
+              "projection": 23.34396545
+            },
+            {
+              "id": 4575131,
+              "name": "Jacory Croskey-Merritt",
+              "projection": 19.68578723
+            },
+            {
+              "id": -16026,
+              "name": "Seahawks D/ST",
+              "projection": 17.79686606
+            },
+            {
+              "id": 4361423,
+              "name": "Micah Parsons",
+              "projection": 8.61092245
+            },
+            {
+              "id": 4360234,
+              "name": "Evan McPherson",
+              "projection": 8.44517982
+            },
+            {
+              "id": 4035483,
+              "name": "Dexter Lawrence II",
+              "projection": 8.05390189
+            },
+            {
+              "id": 4602699,
+              "name": "Kamari Lassiter",
+              "projection": 14.91837865
+            },
+            {
+              "id": 4373809,
+              "name": "Jevon Holland",
+              "projection": 14.51605631
+            },
+            {
+              "id": 5085888,
+              "name": "Easton Mascarenas-Arnold",
+              "projection": 16.92836492
+            }
+          ]
+        }
+      },
+      "pbpCurve": {
+        "source": "nflverse-ffl-fit-v1",
+        "computedAt": "2026-12-19T01:04:29.261127+00:00",
+        "points": [
+          {
+            "t": 0.0,
+            "homeProb": 0.5154,
+            "awayProb": 0.4846,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 162.24003619
+          },
+          {
+            "t": 0.025,
+            "homeProb": 0.5154,
+            "awayProb": 0.4846,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 162.24003619
+          },
+          {
+            "t": 0.08349,
+            "homeProb": 0.5154,
+            "awayProb": 0.4846,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 162.24003619
+          }
+        ],
+        "sigmaTeam": 0.49,
+        "windows": [
+          {
+            "label": "周四夜赛",
+            "x0": 0.025,
+            "x1": 0.08349,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 0,
+            "homeStarters": 0,
+            "pending": false,
+            "live": false
+          },
+          {
+            "label": "周六午场",
+            "x0": 0.08349,
+            "x1": 0.24546,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 1,
+            "homeStarters": 3,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周六夜赛",
+            "x0": 0.24546,
+            "x1": 0.34098,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 1,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日早场",
+            "x0": 0.34098,
+            "x1": 0.65778,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 10,
+            "homeStarters": 7,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日下午",
+            "x0": 0.65778,
+            "x1": 0.81974,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 1,
+            "homeStarters": 3,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日夜赛",
+            "x0": 0.81974,
+            "x1": 0.94151,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 1,
+            "homeStarters": 1,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周一夜赛",
+            "x0": 0.94151,
+            "x1": 1.0,
+            "awayScore": 0.0,
+            "homeScore": 0.0,
+            "awayStarters": 0,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          }
+        ],
+        "jumpEvents": [],
+        "calibration": {
+          "applied": true,
+          "finalHome": 0.0,
+          "finalAway": 0.0,
+          "note": "截至已发布完赛 NFL 场次的终点按 ESPN statSourceId=0 官方分校准；中间节点按源码比赛进度摊入残差，是近似回溯，不是官方逐档真值；Fantasy 整周尚未结束。",
+          "players": []
+        },
+        "dstSeries": []
+      }
+    },
+    {
+      "id": 105,
+      "homeTeamId": 2,
+      "awayTeamId": 14,
+      "projectionBaseline": {
+        "asOf": "2026-12-19T01:04:27.280533+00:00",
+        "policy": "sum_of_current_baseline_starter_projections",
+        "note": "球员预计分来自锁定基线，不保证是开赛前冻结值；历史赛前团队总分仅供审计，不用于缩放新版阵容。",
+        "historicalPregameTotals": [],
+        "home": {
+          "teamId": 2,
+          "playerProjectionSum": 219.05559351,
+          "snapshotLiveProjection": 206.64,
+          "players": [
+            {
+              "id": 4612826,
+              "name": "Ladd McConkey",
+              "projection": 17.35649308
+            },
+            {
+              "id": 4432665,
+              "name": "Brock Bowers",
+              "projection": 18.25492736
+            },
+            {
+              "id": 4685702,
+              "name": "Quinshon Judkins",
+              "projection": 0.0
+            },
+            {
+              "id": 3915239,
+              "name": "Josh Hines-Allen",
+              "projection": 11.34465919
+            },
+            {
+              "id": 4571557,
+              "name": "Spencer Shrader",
+              "projection": 11.08406422
+            },
+            {
+              "id": 4569618,
+              "name": "Garrett Wilson",
+              "projection": 17.9536012
+            },
+            {
+              "id": 4569987,
+              "name": "Jaylen Warren",
+              "projection": 24.49667417
+            },
+            {
+              "id": 5081807,
+              "name": "Sonny Styles",
+              "projection": 17.98278897
+            },
+            {
+              "id": 4695883,
+              "name": "Jalen Coker",
+              "projection": 17.68276311
+            },
+            {
+              "id": 4873232,
+              "name": "Mason Graham",
+              "projection": 6.66736066
+            },
+            {
+              "id": -16003,
+              "name": "Bears D/ST",
+              "projection": 16.03422751
+            },
+            {
+              "id": 3915535,
+              "name": "Denzel Ward",
+              "projection": 15.04230728
+            },
+            {
+              "id": 4428522,
+              "name": "Tykee Smith",
+              "projection": 17.26388104
+            },
+            {
+              "id": 3052587,
+              "name": "Baker Mayfield",
+              "projection": 27.89184572
+            }
+          ]
+        },
+        "away": {
+          "teamId": 14,
+          "playerProjectionSum": 204.50685779,
+          "snapshotLiveProjection": 182.94,
+          "players": [
+            {
+              "id": 3043078,
+              "name": "Derrick Henry",
+              "projection": 19.48147402
+            },
+            {
+              "id": 4362759,
+              "name": "Nick Bolton",
+              "projection": 19.05808395
+            },
+            {
+              "id": 3126486,
+              "name": "Deebo Samuel Sr.",
+              "projection": 19.10014011
+            },
+            {
+              "id": 4596334,
+              "name": "Keaton Mitchell",
+              "projection": 5.23938782
+            },
+            {
+              "id": 4685248,
+              "name": "David Bailey",
+              "projection": 15.22143519
+            },
+            {
+              "id": 4360277,
+              "name": "Jalen Redmond",
+              "projection": 8.94634538
+            },
+            {
+              "id": 4723820,
+              "name": "Omar Cooper Jr.",
+              "projection": 11.95177145
+            },
+            {
+              "id": 4831959,
+              "name": "Eli Raridon",
+              "projection": 8.06099058
+            },
+            {
+              "id": 4685720,
+              "name": "Bryce Young",
+              "projection": 27.27853265
+            },
+            {
+              "id": 4685382,
+              "name": "Omarion Hampton",
+              "projection": 17.30314246
+            },
+            {
+              "id": 4426405,
+              "name": "Trent McDuffie",
+              "projection": 14.07803662
+            },
+            {
+              "id": 4362081,
+              "name": "Cameron Dicker",
+              "projection": 8.24459631
+            },
+            {
+              "id": -16023,
+              "name": "Steelers D/ST",
+              "projection": 17.67937392
+            },
+            {
+              "id": 4361964,
+              "name": "Chamarri Conner",
+              "projection": 12.86354733
+            }
+          ]
+        }
+      },
+      "pbpCurve": {
+        "source": "nflverse-ffl-fit-v1",
+        "computedAt": "2026-12-19T01:04:29.261127+00:00",
+        "points": [
+          {
+            "t": 0.0,
+            "homeProb": 0.5395,
+            "awayProb": 0.4605,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 146.84330855
+          },
+          {
+            "t": 0.025,
+            "homeProb": 0.5395,
+            "awayProb": 0.4605,
+            "homeScore": 0.0,
+            "awayScore": 0.0,
+            "sigma": 146.84330855
+          },
+          {
+            "t": 0.025,
+            "homeProb": 0.5396,
+            "awayProb": 0.4604,
+            "homeScore": 0.0,
+            "awayScore": -0.0,
+            "sigma": 146.82041123
+          },
+          {
+            "t": 0.02527,
+            "homeProb": 0.5375,
+            "awayProb": 0.4625,
+            "homeScore": 0.0,
+            "awayScore": 0.8,
+            "sigma": 146.80507058
+          },
+          {
+            "t": 0.02689,
+            "homeProb": 0.5384,
+            "awayProb": 0.4616,
+            "homeScore": 0.0,
+            "awayScore": 0.8,
+            "sigma": 146.56997943
+          },
+          {
+            "t": 0.02847,
+            "homeProb": 0.5323,
+            "awayProb": 0.4677,
+            "homeScore": 0.0,
+            "awayScore": 3.4,
+            "sigma": 146.34116989
+          },
+          {
+            "t": 0.03,
+            "homeProb": 0.5327,
+            "awayProb": 0.4673,
+            "homeScore": 0.0,
+            "awayScore": 3.6,
+            "sigma": 146.11863432
+          },
+          {
+            "t": 0.03149,
+            "homeProb": 0.5336,
+            "awayProb": 0.4664,
+            "homeScore": 0.0,
+            "awayScore": 3.6,
+            "sigma": 145.9028224
+          },
+          {
+            "t": 0.03307,
+            "homeProb": 0.5438,
+            "awayProb": 0.4562,
+            "homeScore": 0.0,
+            "awayScore": 0.2,
+            "sigma": 145.67430631
+          },
+          {
+            "t": 0.03457,
+            "homeProb": 0.5447,
+            "awayProb": 0.4553,
+            "homeScore": 0.0,
+            "awayScore": 0.2,
+            "sigma": 145.45845189
+          },
+          {
+            "t": 0.03615,
+            "homeProb": 0.5456,
+            "awayProb": 0.4544,
+            "homeScore": 0.0,
+            "awayScore": 0.2,
+            "sigma": 145.23013371
+          },
+          {
+            "t": 0.03659,
+            "homeProb": 0.5459,
+            "awayProb": 0.4541,
+            "homeScore": 0.0,
+            "awayScore": 0.2,
+            "sigma": 145.16690768
+          },
+          {
+            "t": 0.03773,
+            "homeProb": 0.5466,
+            "awayProb": 0.4534,
+            "homeScore": 0.0,
+            "awayScore": 0.2,
+            "sigma": 145.001918
+          },
+          {
+            "t": 0.03931,
+            "homeProb": 0.5454,
+            "awayProb": 0.4546,
+            "homeScore": 0.0,
+            "awayScore": 1.0,
+            "sigma": 144.77380523
+          },
+          {
+            "t": 0.04234,
+            "homeProb": 0.5472,
+            "awayProb": 0.4528,
+            "homeScore": 0.0,
+            "awayScore": 1.0,
+            "sigma": 144.33703052
+          },
+          {
+            "t": 0.04361,
+            "homeProb": 0.5441,
+            "awayProb": 0.4559,
+            "homeScore": 0.0,
+            "awayScore": 2.4,
+            "sigma": 144.15340766
+          },
+          {
+            "t": 0.04528,
+            "homeProb": 0.5441,
+            "awayProb": 0.4559,
+            "homeScore": 0.0,
+            "awayScore": 2.8,
+            "sigma": 143.91316052
+          },
+          {
+            "t": 0.04725,
+            "homeProb": 0.5453,
+            "awayProb": 0.4547,
+            "homeScore": 0.0,
+            "awayScore": 2.8,
+            "sigma": 143.62865927
+          },
+          {
+            "t": 0.04927,
+            "homeProb": 0.5448,
+            "awayProb": 0.4552,
+            "homeScore": 0.0,
+            "awayScore": 3.4,
+            "sigma": 143.33795631
+          },
+          {
+            "t": 0.05071,
+            "homeProb": 0.5457,
+            "awayProb": 0.4543,
+            "homeScore": 0.0,
+            "awayScore": 3.4,
+            "sigma": 143.12947617
+          },
+          {
+            "t": 0.05093,
+            "homeProb": 0.5431,
+            "awayProb": 0.4569,
+            "homeScore": 0.0,
+            "awayScore": 4.4,
+            "sigma": 143.09788234
+          },
+          {
+            "t": 0.05216,
+            "homeProb": 0.5439,
+            "awayProb": 0.4561,
+            "homeScore": 0.0,
+            "awayScore": 4.4,
+            "sigma": 142.92131325
+          },
+          {
+            "t": 0.05388,
+            "homeProb": 0.5449,
+            "awayProb": 0.4551,
+            "homeScore": 0.0,
+            "awayScore": 4.4,
+            "sigma": 142.67508854
+          },
+          {
+            "t": 0.0551,
+            "homeProb": 0.5409,
+            "awayProb": 0.4591,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 142.49844831
+          },
+          {
+            "t": 0.05624,
+            "homeProb": 0.5416,
+            "awayProb": 0.4584,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 142.33458127
+          },
+          {
+            "t": 0.05795,
+            "homeProb": 0.5426,
+            "awayProb": 0.4574,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 142.08888716
+          },
+          {
+            "t": 0.05993,
+            "homeProb": 0.5439,
+            "awayProb": 0.4561,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 141.80546627
+          },
+          {
+            "t": 0.0601,
+            "homeProb": 0.544,
+            "awayProb": 0.456,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 141.7803068
+          },
+          {
+            "t": 0.06208,
+            "homeProb": 0.5452,
+            "awayProb": 0.4548,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 141.49707321
+          },
+          {
+            "t": 0.06353,
+            "homeProb": 0.5461,
+            "awayProb": 0.4539,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 141.28940308
+          },
+          {
+            "t": 0.06485,
+            "homeProb": 0.5469,
+            "awayProb": 0.4531,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 141.10083725
+          },
+          {
+            "t": 0.06678,
+            "homeProb": 0.5481,
+            "awayProb": 0.4519,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 140.82435405
+          },
+          {
+            "t": 0.06858,
+            "homeProb": 0.5493,
+            "awayProb": 0.4507,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 140.56680108
+          },
+          {
+            "t": 0.07024,
+            "homeProb": 0.5503,
+            "awayProb": 0.4497,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 140.32814718
+          },
+          {
+            "t": 0.07173,
+            "homeProb": 0.5513,
+            "awayProb": 0.4487,
+            "homeScore": 0.0,
+            "awayScore": 6.12,
+            "sigma": 140.11491226
+          },
+          {
+            "t": 0.07327,
+            "homeProb": 0.5346,
+            "awayProb": 0.4654,
+            "homeScore": 0.0,
+            "awayScore": 12.34,
+            "sigma": 139.89523311
+          },
+          {
+            "t": 0.07467,
+            "homeProb": 0.5355,
+            "awayProb": 0.4645,
+            "homeScore": 0.0,
+            "awayScore": 12.34,
+            "sigma": 139.69483955
+          },
+          {
+            "t": 0.07603,
+            "homeProb": 0.5363,
+            "awayProb": 0.4637,
+            "homeScore": 0.0,
+            "awayScore": 12.34,
+            "sigma": 139.5004002
+          },
+          {
+            "t": 0.07761,
+            "homeProb": 0.5373,
+            "awayProb": 0.4627,
+            "homeScore": 0.0,
+            "awayScore": 12.34,
+            "sigma": 139.27494017
+          },
+          {
+            "t": 0.07946,
+            "homeProb": 0.5373,
+            "awayProb": 0.4627,
+            "homeScore": 0.0,
+            "awayScore": 12.74,
+            "sigma": 139.01220053
+          },
+          {
+            "t": 0.08095,
+            "homeProb": 0.5383,
+            "awayProb": 0.4617,
+            "homeScore": 0.0,
+            "awayScore": 12.74,
+            "sigma": 138.79937623
+          },
+          {
+            "t": 0.08341,
+            "homeProb": 0.5398,
+            "awayProb": 0.4602,
+            "homeScore": 0.0,
+            "awayScore": 12.74,
+            "sigma": 138.44940166
+          },
+          {
+            "t": 0.08551,
+            "homeProb": 0.5393,
+            "awayProb": 0.4607,
+            "homeScore": 0.0,
+            "awayScore": 13.38,
+            "sigma": 138.14939406
+          },
+          {
+            "t": 0.08722,
+            "homeProb": 0.5404,
+            "awayProb": 0.4596,
+            "homeScore": 0.0,
+            "awayScore": 13.38,
+            "sigma": 137.9059904
+          },
+          {
+            "t": 0.08867,
+            "homeProb": 0.5413,
+            "awayProb": 0.4587,
+            "homeScore": 0.0,
+            "awayScore": 13.38,
+            "sigma": 137.70000486
+          },
+          {
+            "t": 0.08929,
+            "homeProb": 0.5405,
+            "awayProb": 0.4595,
+            "homeScore": 0.0,
+            "awayScore": 13.78,
+            "sigma": 137.6128789
+          },
+          {
+            "t": 0.09104,
+            "homeProb": 0.5417,
+            "awayProb": 0.4583,
+            "homeScore": 0.0,
+            "awayScore": 13.78,
+            "sigma": 137.36327825
+          },
+          {
+            "t": 0.09398,
+            "homeProb": 0.5435,
+            "awayProb": 0.4565,
+            "homeScore": 0.0,
+            "awayScore": 13.78,
+            "sigma": 136.94589171
+          },
+          {
+            "t": 0.09626,
+            "homeProb": 0.545,
+            "awayProb": 0.455,
+            "homeScore": 0.0,
+            "awayScore": 13.78,
+            "sigma": 136.62232167
+          },
+          {
+            "t": 0.09789,
+            "homeProb": 0.5461,
+            "awayProb": 0.4539,
+            "homeScore": 0.0,
+            "awayScore": 13.78,
+            "sigma": 136.39212475
+          },
+          {
+            "t": 0.10083,
+            "homeProb": 0.548,
+            "awayProb": 0.452,
+            "homeScore": 0.0,
+            "awayScore": 13.78,
+            "sigma": 135.97572967
+          },
+          {
+            "t": 0.10197,
+            "homeProb": 0.5487,
+            "awayProb": 0.4513,
+            "homeScore": 0.0,
+            "awayScore": 13.78,
+            "sigma": 135.81429979
+          },
+          {
+            "t": 0.10352,
+            "homeProb": 0.5497,
+            "awayProb": 0.4503,
+            "homeScore": 0.0,
+            "awayScore": 13.78,
+            "sigma": 135.59707631
+          },
+          {
+            "t": 0.10387,
+            "homeProb": 0.5558,
+            "awayProb": 0.4442,
+            "homeScore": 0.0,
+            "awayScore": 11.78,
+            "sigma": 135.54725682
+          },
+          {
+            "t": 0.11857,
+            "homeProb": 0.556,
+            "awayProb": 0.444,
+            "homeScore": 0.0,
+            "awayScore": 11.78,
+            "sigma": 135.49766695
+          },
+          {
+            "t": 0.12028,
+            "homeProb": 0.5571,
+            "awayProb": 0.4429,
+            "homeScore": 0.0,
+            "awayScore": 11.78,
+            "sigma": 135.25583811
+          },
+          {
+            "t": 0.12199,
+            "homeProb": 0.5583,
+            "awayProb": 0.4417,
+            "homeScore": 0.0,
+            "awayScore": 11.78,
+            "sigma": 135.01393495
+          },
+          {
+            "t": 0.12335,
+            "homeProb": 0.5592,
+            "awayProb": 0.4408,
+            "homeScore": 0.0,
+            "awayScore": 11.78,
+            "sigma": 134.82190274
+          },
+          {
+            "t": 0.1251,
+            "homeProb": 0.5603,
+            "awayProb": 0.4397,
+            "homeScore": 0.0,
+            "awayScore": 11.78,
+            "sigma": 134.57425241
+          },
+          {
+            "t": 0.12721,
+            "homeProb": 0.5617,
+            "awayProb": 0.4383,
+            "homeScore": 0.0,
+            "awayScore": 11.78,
+            "sigma": 134.27732645
+          },
+          {
+            "t": 0.12743,
+            "homeProb": 0.5619,
+            "awayProb": 0.4381,
+            "homeScore": 0.0,
+            "awayScore": 11.78,
+            "sigma": 134.24637741
+          },
+          {
+            "t": 0.12787,
+            "homeProb": 0.5639,
+            "awayProb": 0.4361,
+            "homeScore": 0.6,
+            "awayScore": 11.78,
+            "sigma": 134.18448686
+          },
+          {
+            "t": 0.13028,
+            "homeProb": 0.5656,
+            "awayProb": 0.4344,
+            "homeScore": 0.6,
+            "awayScore": 11.78,
+            "sigma": 133.84449107
+          },
+          {
+            "t": 0.13221,
+            "homeProb": 0.5669,
+            "awayProb": 0.4331,
+            "homeScore": 0.6,
+            "awayScore": 11.78,
+            "sigma": 133.57280328
+          },
+          {
+            "t": 0.13436,
+            "homeProb": 0.5683,
+            "awayProb": 0.4317,
+            "homeScore": 0.6,
+            "awayScore": 11.78,
+            "sigma": 133.2704431
+          },
+          {
+            "t": 0.13629,
+            "homeProb": 0.5696,
+            "awayProb": 0.4304,
+            "homeScore": 0.6,
+            "awayScore": 11.78,
+            "sigma": 132.99917242
+          },
+          {
+            "t": 0.13656,
+            "homeProb": 0.5791,
+            "awayProb": 0.4209,
+            "homeScore": 3.76,
+            "awayScore": 11.78,
+            "sigma": 132.96211569
+          },
+          {
+            "t": 0.13849,
+            "homeProb": 0.5754,
+            "awayProb": 0.4246,
+            "homeScore": 3.76,
+            "awayScore": 13.5,
+            "sigma": 132.69107155
+          },
+          {
+            "t": 0.14051,
+            "homeProb": 0.5768,
+            "awayProb": 0.4232,
+            "homeScore": 3.76,
+            "awayScore": 13.5,
+            "sigma": 132.40782104
+          },
+          {
+            "t": 0.14301,
+            "homeProb": 0.5785,
+            "awayProb": 0.4215,
+            "homeScore": 3.76,
+            "awayScore": 13.5,
+            "sigma": 132.05727795
+          },
+          {
+            "t": 0.14314,
+            "homeProb": 0.5692,
+            "awayProb": 0.4308,
+            "homeScore": 3.76,
+            "awayScore": 16.66,
+            "sigma": 132.03890764
+          },
+          {
+            "t": 0.14499,
+            "homeProb": 0.5705,
+            "awayProb": 0.4295,
+            "homeScore": 3.76,
+            "awayScore": 16.66,
+            "sigma": 131.78071631
+          },
+          {
+            "t": 0.14705,
+            "homeProb": 0.5719,
+            "awayProb": 0.4281,
+            "homeScore": 3.76,
+            "awayScore": 16.66,
+            "sigma": 131.49199363
+          },
+          {
+            "t": 0.1488,
+            "homeProb": 0.5731,
+            "awayProb": 0.4269,
+            "homeScore": 3.76,
+            "awayScore": 16.66,
+            "sigma": 131.24656568
+          },
+          {
+            "t": 0.14946,
+            "homeProb": 0.5718,
+            "awayProb": 0.4282,
+            "homeScore": 3.76,
+            "awayScore": 17.26,
+            "sigma": 131.15471231
+          },
+          {
+            "t": 0.1506,
+            "homeProb": 0.5726,
+            "awayProb": 0.4274,
+            "homeScore": 3.76,
+            "awayScore": 17.26,
+            "sigma": 130.99513023
+          },
+          {
+            "t": 0.15205,
+            "homeProb": 0.5736,
+            "awayProb": 0.4264,
+            "homeScore": 3.76,
+            "awayScore": 17.26,
+            "sigma": 130.79305362
+          },
+          {
+            "t": 0.15363,
+            "homeProb": 0.5657,
+            "awayProb": 0.4343,
+            "homeScore": 3.76,
+            "awayScore": 20.24,
+            "sigma": 130.57258039
+          },
+          {
+            "t": 0.15521,
+            "homeProb": 0.5668,
+            "awayProb": 0.4332,
+            "homeScore": 3.76,
+            "awayScore": 20.24,
+            "sigma": 130.35224813
+          },
+          {
+            "t": 0.15539,
+            "homeProb": 0.5669,
+            "awayProb": 0.4331,
+            "homeScore": 3.76,
+            "awayScore": 20.24,
+            "sigma": 130.32779998
+          },
+          {
+            "t": 0.15723,
+            "homeProb": 0.5682,
+            "awayProb": 0.4318,
+            "homeScore": 3.76,
+            "awayScore": 20.24,
+            "sigma": 130.07086989
+          },
+          {
+            "t": 0.15965,
+            "homeProb": 0.5699,
+            "awayProb": 0.4301,
+            "homeScore": 3.76,
+            "awayScore": 20.24,
+            "sigma": 129.73475483
+          },
+          {
+            "t": 0.15987,
+            "homeProb": 0.567,
+            "awayProb": 0.433,
+            "homeScore": 3.76,
+            "awayScore": 21.24,
+            "sigma": 129.70419553
+          },
+          {
+            "t": 0.16241,
+            "homeProb": 0.5688,
+            "awayProb": 0.4312,
+            "homeScore": 3.76,
+            "awayScore": 21.24,
+            "sigma": 129.35021874
+          },
+          {
+            "t": 0.16373,
+            "homeProb": 0.5697,
+            "awayProb": 0.4303,
+            "homeScore": 3.76,
+            "awayScore": 21.24,
+            "sigma": 129.16733534
+          },
+          {
+            "t": 0.16504,
+            "homeProb": 0.5706,
+            "awayProb": 0.4294,
+            "homeScore": 3.76,
+            "awayScore": 21.24,
+            "sigma": 128.98433362
+          },
+          {
+            "t": 0.16636,
+            "homeProb": 0.5646,
+            "awayProb": 0.4354,
+            "homeScore": 3.76,
+            "awayScore": 23.5,
+            "sigma": 128.80165289
+          },
+          {
+            "t": 0.16667,
+            "homeProb": 0.5585,
+            "awayProb": 0.4415,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 128.75912241
+          },
+          {
+            "t": 0.16781,
+            "homeProb": 0.5593,
+            "awayProb": 0.4407,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 128.60066844
+          },
+          {
+            "t": 0.16921,
+            "homeProb": 0.5603,
+            "awayProb": 0.4397,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 128.40615835
+          },
+          {
+            "t": 0.17084,
+            "homeProb": 0.5614,
+            "awayProb": 0.4386,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 128.1811283
+          },
+          {
+            "t": 0.17277,
+            "homeProb": 0.5627,
+            "awayProb": 0.4373,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 127.91383643
+          },
+          {
+            "t": 0.17456,
+            "homeProb": 0.564,
+            "awayProb": 0.436,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 127.66490101
+          },
+          {
+            "t": 0.17628,
+            "homeProb": 0.5652,
+            "awayProb": 0.4348,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 127.42816791
+          },
+          {
+            "t": 0.1782,
+            "homeProb": 0.5666,
+            "awayProb": 0.4334,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 127.16151097
+          },
+          {
+            "t": 0.18022,
+            "homeProb": 0.568,
+            "awayProb": 0.432,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 126.88287794
+          },
+          {
+            "t": 0.18202,
+            "homeProb": 0.5693,
+            "awayProb": 0.4307,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 126.63476152
+          },
+          {
+            "t": 0.18404,
+            "homeProb": 0.5707,
+            "awayProb": 0.4293,
+            "homeScore": 3.76,
+            "awayScore": 25.58,
+            "sigma": 126.35682205
+          },
+          {
+            "t": 0.1858,
+            "homeProb": 0.5683,
+            "awayProb": 0.4317,
+            "homeScore": 3.76,
+            "awayScore": 26.78,
+            "sigma": 126.11521885
+          },
+          {
+            "t": 0.18799,
+            "homeProb": 0.5698,
+            "awayProb": 0.4302,
+            "homeScore": 3.76,
+            "awayScore": 26.78,
+            "sigma": 125.81343229
+          },
+          {
+            "t": 0.18918,
+            "homeProb": 0.5659,
+            "awayProb": 0.4341,
+            "homeScore": 3.76,
+            "awayScore": 28.32,
+            "sigma": 125.65060686
+          },
+          {
+            "t": 0.19019,
+            "homeProb": 0.5666,
+            "awayProb": 0.4334,
+            "homeScore": 3.76,
+            "awayScore": 28.32,
+            "sigma": 125.5119498
+          },
+          {
+            "t": 0.19142,
+            "homeProb": 0.5675,
+            "awayProb": 0.4325,
+            "homeScore": 3.76,
+            "awayScore": 28.32,
+            "sigma": 125.34321854
+          },
+          {
+            "t": 0.19159,
+            "homeProb": 0.5713,
+            "awayProb": 0.4287,
+            "homeScore": 4.94,
+            "awayScore": 28.32,
+            "sigma": 125.31915291
+          },
+          {
+            "t": 0.19261,
+            "homeProb": 0.572,
+            "awayProb": 0.428,
+            "homeScore": 4.94,
+            "awayScore": 28.32,
+            "sigma": 125.1806512
+          },
+          {
+            "t": 0.19345,
+            "homeProb": 0.5726,
+            "awayProb": 0.4274,
+            "homeScore": 4.94,
+            "awayScore": 28.32,
+            "sigma": 125.06625775
+          },
+          {
+            "t": 0.19394,
+            "homeProb": 0.573,
+            "awayProb": 0.427,
+            "homeScore": 4.94,
+            "awayScore": 28.32,
+            "sigma": 125.00019857
+          },
+          {
+            "t": 0.19574,
+            "homeProb": 0.5743,
+            "awayProb": 0.4257,
+            "homeScore": 4.94,
+            "awayScore": 28.32,
+            "sigma": 124.7536378
+          },
+          {
+            "t": 0.19611,
+            "homeProb": 0.5755,
+            "awayProb": 0.4245,
+            "homeScore": 4.94,
+            "awayScore": 28.32,
+            "sigma": 124.53128535
+          },
+          {
+            "t": 0.19611,
+            "homeProb": 0.5755,
+            "awayProb": 0.4245,
+            "homeScore": 4.94,
+            "awayScore": 28.32,
+            "sigma": 124.53128535
+          }
+        ],
+        "sigmaTeam": 0.49,
+        "windows": [
+          {
+            "label": "周四夜赛",
+            "x0": 0.025,
+            "x1": 0.19611,
+            "awayScore": 28.32,
+            "homeScore": 4.94,
+            "awayStarters": 4,
+            "homeStarters": 1,
+            "pending": false,
+            "live": false
+          },
+          {
+            "label": "周六午场",
+            "x0": 0.19611,
+            "x1": 0.25212,
+            "awayScore": 28.32,
+            "homeScore": 4.94,
+            "awayStarters": 0,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周六夜赛",
+            "x0": 0.25212,
+            "x1": 0.34358,
+            "awayScore": 28.32,
+            "homeScore": 4.94,
+            "awayStarters": 0,
+            "homeStarters": 1,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日早场",
+            "x0": 0.34358,
+            "x1": 0.60024,
+            "awayScore": 28.32,
+            "homeScore": 4.94,
+            "awayStarters": 3,
+            "homeStarters": 9,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日下午",
+            "x0": 0.60024,
+            "x1": 0.77135,
+            "awayScore": 28.32,
+            "homeScore": 4.94,
+            "awayStarters": 3,
+            "homeStarters": 2,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周日夜赛",
+            "x0": 0.77135,
+            "x1": 0.86281,
+            "awayScore": 28.32,
+            "homeScore": 4.94,
+            "awayStarters": 1,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          },
+          {
+            "label": "周一夜赛",
+            "x0": 0.86281,
+            "x1": 1.0,
+            "awayScore": 28.32,
+            "homeScore": 4.94,
+            "awayStarters": 3,
+            "homeStarters": 0,
+            "pending": true,
+            "live": false
+          }
+        ],
+        "jumpEvents": [
+          {
+            "actor": "D.Samuel",
+            "actorRole": "scorer",
+            "subject": "D.Samuel",
+            "subjectRole": "receiver",
+            "target": null,
+            "label": "D.Samuel 接球推进 29 码",
+            "isTouchdown": false,
+            "impact": 1,
+            "pointIndex": 36,
+            "t": 0.07327,
+            "category": "play",
+            "playId": 1172,
+            "gameId": "2026_15_SF_LAC",
+            "side": "away",
+            "rosterSide": "away",
+            "nflTeam": "SF",
+            "isContext": false,
+            "deltaWp": 0.0167,
+            "source": "nflverse pbp 2026_15_SF_LAC play 1172"
+          }
+        ],
+        "calibration": {
+          "applied": true,
+          "finalHome": 4.94,
+          "finalAway": 28.32,
+          "note": "截至已发布完赛 NFL 场次的终点按 ESPN statSourceId=0 官方分校准；中间节点按源码比赛进度摊入残差，是近似回溯，不是官方逐档真值；Fantasy 整周尚未结束。",
+          "players": [
+            {
+              "id": 3126486,
+              "name": "Deebo Samuel Sr.",
+              "side": "away",
+              "pbpScore": 13.82,
+              "officialScore": 13.82,
+              "residual": 0.0
+            },
+            {
+              "id": 4596334,
+              "name": "Keaton Mitchell",
+              "side": "away",
+              "pbpScore": 2.74,
+              "officialScore": 2.74,
+              "residual": 0.0
+            },
+            {
+              "id": 4685382,
+              "name": "Omarion Hampton",
+              "side": "away",
+              "pbpScore": 12.76,
+              "officialScore": 12.76,
+              "residual": -0.0
+            },
+            {
+              "id": 4362081,
+              "name": "Cameron Dicker",
+              "side": "away",
+              "pbpScore": -1.0,
+              "officialScore": -1.0,
+              "residual": 0.0
+            },
+            {
+              "id": 4612826,
+              "name": "Ladd McConkey",
+              "side": "home",
+              "pbpScore": 4.94,
+              "officialScore": 4.94,
+              "residual": 0.0
+            }
+          ]
+        },
+        "dstSeries": []
+      }
+    }
+  ]
+}

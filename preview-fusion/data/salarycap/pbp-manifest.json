@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "season": 2026,
+  "week": 15,
+  "snapshotFile": "pbp-snapshot.json",
+  "snapshotSha256": "7d9fe090ec6cd9b16633824c8d0985fa22879ca28e8388fdf59f9f328571d0c8",
+  "allowedIds": [
+    100,
+    101,
+    102,
+    103,
+    104,
+    105
+  ],
+  "eventLabel": "AUTO"
+}

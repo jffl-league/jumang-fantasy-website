@@ -5,8 +5,8 @@
   "season": 2026,
   "week": 15,
   "matchupPeriod": 15,
-  "syncedAt": "2026-12-18T04:55:40.403434+00:00",
-  "standingsUpdatedAt": 1797497617887,
+  "syncedAt": "2026-12-19T01:04:27.280533+00:00",
+  "standingsUpdatedAt": 1797583432281,
   "syncMode": "snapshot",
   "teams": [
     {
@@ -62,12 +62,12 @@
           "name": "Trevor Lawrence",
           "position": "QB",
           "nflTeam": "JAX",
-          "slotId": 0,
-          "slot": "QB",
-          "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "slotId": 21,
+          "slot": "IR",
+          "group": "ir",
+          "injuryStatus": "OUT",
           "points": null,
-          "projected": 26.04973145,
+          "projected": 0,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4360310.png"
         },
@@ -93,7 +93,7 @@
           "slotId": 4,
           "slot": "WR",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 20.01635915,
           "scoringContributions": {},
@@ -102,7 +102,7 @@
         {
           "id": 4950400,
           "name": "Arvell Reese",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "NYG",
           "slotId": 10,
           "slot": "LB",
@@ -121,7 +121,7 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 17.46211311,
           "scoringContributions": {},
@@ -144,7 +144,7 @@
         {
           "id": 4567098,
           "name": "Jordan Battle",
-          "position": null,
+          "position": "S",
           "nflTeam": "CIN",
           "slotId": 13,
           "slot": "S",
@@ -172,7 +172,7 @@
         {
           "id": 4912847,
           "name": "Jacob Parrish",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "TB",
           "slotId": 12,
           "slot": "CB",
@@ -245,7 +245,7 @@
         {
           "id": 4570040,
           "name": "Byron Murphy II",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "SEA",
           "slotId": 8,
           "slot": "DT",
@@ -259,7 +259,7 @@
         {
           "id": 4426659,
           "name": "George Karlaftis",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "KC",
           "slotId": 9,
           "slot": "DE",
@@ -309,7 +309,7 @@
         {
           "id": 4371961,
           "name": "Micah McFadden",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "NYG",
           "slotId": 20,
           "slot": "BE",
@@ -319,6 +319,20 @@
           "projected": 16.43857426,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4371961.png"
+        },
+        {
+          "id": 4880281,
+          "name": "Jordyn Tyson",
+          "position": "WR",
+          "nflTeam": "NO",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 11.22085955,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4880281.png"
         }
       ],
       "streak": {
@@ -448,7 +462,7 @@
         {
           "id": 4362851,
           "name": "Ernest Jones IV",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "SEA",
           "slotId": 10,
           "slot": "LB",
@@ -476,7 +490,7 @@
         {
           "id": 4372099,
           "name": "Aidan Hutchinson",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "DET",
           "slotId": 21,
           "slot": "IR",
@@ -504,7 +518,7 @@
         {
           "id": 3919512,
           "name": "Jessie Bates III",
-          "position": null,
+          "position": "S",
           "nflTeam": "JAX",
           "slotId": 20,
           "slot": "BE",
@@ -530,34 +544,6 @@
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4689936.png"
         },
         {
-          "id": -16034,
-          "name": "Texans D/ST",
-          "position": "D/ST",
-          "nflTeam": "HOU",
-          "slotId": 16,
-          "slot": "D/ST",
-          "group": "starter",
-          "injuryStatus": "ACTIVE",
-          "points": null,
-          "projected": 16.9006815,
-          "scoringContributions": {},
-          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16034.png"
-        },
-        {
-          "id": 4880124,
-          "name": "Mansoor Delane",
-          "position": "S",
-          "nflTeam": "KC",
-          "slotId": 20,
-          "slot": "BE",
-          "group": "bench",
-          "injuryStatus": "ACTIVE",
-          "points": null,
-          "projected": 12.50617597,
-          "scoringContributions": {},
-          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4880124.png"
-        },
-        {
           "id": 4360635,
           "name": "Chig Okonkwo",
           "position": "TE",
@@ -567,28 +553,14 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 12.69564741,
+          "projected": 12.75428747,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4360635.png"
         },
         {
-          "id": 3925345,
-          "name": "Minkah Fitzpatrick",
-          "position": null,
-          "nflTeam": "NYJ",
-          "slotId": 20,
-          "slot": "BE",
-          "group": "bench",
-          "injuryStatus": "ACTIVE",
-          "points": null,
-          "projected": 15.18952236,
-          "scoringContributions": {},
-          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3925345.png"
-        },
-        {
           "id": 3050073,
           "name": "Foyesade Oluokun",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "JAX",
           "slotId": 20,
           "slot": "BE",
@@ -602,7 +574,7 @@
         {
           "id": 3915282,
           "name": "Zach Allen",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "DEN",
           "slotId": 8,
           "slot": "DT",
@@ -630,7 +602,7 @@
         {
           "id": 4040605,
           "name": "Nick Bosa",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "SF",
           "slotId": 9,
           "slot": "DE",
@@ -649,7 +621,7 @@
         {
           "id": 4685327,
           "name": "Daylen Everette",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "PIT",
           "slotId": 12,
           "slot": "CB",
@@ -663,7 +635,7 @@
         {
           "id": 4692025,
           "name": "Brian Branch",
-          "position": null,
+          "position": "S",
           "nflTeam": "DET",
           "slotId": 13,
           "slot": "S",
@@ -677,16 +649,30 @@
         {
           "id": 4682909,
           "name": "Justin Walley",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "IND",
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "ACTIVE",
+          "injuryStatus": "QUESTIONABLE",
           "points": null,
           "projected": 16.10486753,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4682909.png"
+        },
+        {
+          "id": -16002,
+          "name": "Bills D/ST",
+          "position": "D/ST",
+          "nflTeam": "BUF",
+          "slotId": 16,
+          "slot": "D/ST",
+          "group": "starter",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 17.80495337,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16002.png"
         }
       ],
       "streak": {
@@ -752,7 +738,7 @@
         {
           "id": 3045282,
           "name": "T.J. Watt",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "PIT",
           "slotId": 9,
           "slot": "DE",
@@ -773,7 +759,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 16.64245781,
+          "projected": 16.4415981,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4258173.png"
         },
@@ -785,7 +771,7 @@
           "slotId": 0,
           "slot": "QB",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 34.00156971,
           "scoringContributions": {},
@@ -819,7 +805,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 19.66971125,
+          "projected": 20.52434614,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4241478.png"
         },
@@ -861,7 +847,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 9.83850083,
+          "projected": 9.39716312,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4686361.png"
         },
@@ -875,14 +861,14 @@
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 17.17376794,
+          "projected": 16.8763753,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16033.png"
         },
         {
           "id": 2971282,
           "name": "DeForest Buckner",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "SF",
           "slotId": 8,
           "slot": "DT",
@@ -908,7 +894,7 @@
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 25.08342282,
+          "projected": 24.95088426,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4432577.png"
         },
@@ -929,7 +915,7 @@
         {
           "id": 4036134,
           "name": "Amani Hooker",
-          "position": null,
+          "position": "S",
           "nflTeam": "BUF",
           "slotId": 13,
           "slot": "S",
@@ -957,7 +943,7 @@
         {
           "id": 4870998,
           "name": "Josiah Trotter",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "TB",
           "slotId": 10,
           "slot": "LB",
@@ -971,14 +957,14 @@
         {
           "id": 4682618,
           "name": "Cooper DeJean",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "PHI",
           "slotId": 12,
           "slot": "CB",
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 13.90653118,
+          "projected": 13.84778086,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4682618.png"
         },
@@ -997,18 +983,18 @@
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16012.png"
         },
         {
-          "id": 4688813,
-          "name": "Josh Downs",
-          "position": "WR",
-          "nflTeam": "KC",
+          "id": 4360569,
+          "name": "Jordan Mason",
+          "position": "RB",
+          "nflTeam": "MIN",
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 13.11787724,
+          "projected": 12.7934328,
           "scoringContributions": {},
-          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4688813.png"
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4360569.png"
         }
       ],
       "streak": {
@@ -1123,7 +1109,7 @@
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 20.82644991,
+          "projected": 18.97188853,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4432620.png"
         },
@@ -1193,14 +1179,14 @@
           "group": "ir",
           "injuryStatus": "QUESTIONABLE",
           "points": null,
-          "projected": 0,
+          "projected": 12.65962235,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/5081432.png"
         },
         {
           "id": 4566094,
           "name": "Jacob Rodriguez",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "MIA",
           "slotId": 10,
           "slot": "LB",
@@ -1214,7 +1200,7 @@
         {
           "id": 3873935,
           "name": "Jamel Dean",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "PIT",
           "slotId": 12,
           "slot": "CB",
@@ -1242,35 +1228,21 @@
         {
           "id": 4362139,
           "name": "Travis Jones",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "BAL",
           "slotId": 8,
           "slot": "DT",
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 5.67525808,
+          "projected": 5.72793127,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4362139.png"
         },
         {
-          "id": 4683188,
-          "name": "Mike Green",
-          "position": "LB",
-          "nflTeam": "BAL",
-          "slotId": 9,
-          "slot": "DE",
-          "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
-          "points": null,
-          "projected": 8.140052,
-          "scoringContributions": {},
-          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4683188.png"
-        },
-        {
           "id": 3125248,
           "name": "Jeremy Reaves",
-          "position": null,
+          "position": "S",
           "nflTeam": "WSH",
           "slotId": 13,
           "slot": "S",
@@ -1294,20 +1266,6 @@
           "projected": 18.07020156,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16030.png"
-        },
-        {
-          "id": 4879194,
-          "name": "Josh Cameron",
-          "position": "WR",
-          "nflTeam": "JAX",
-          "slotId": 20,
-          "slot": "BE",
-          "group": "bench",
-          "injuryStatus": "ACTIVE",
-          "points": null,
-          "projected": 7.40645767,
-          "scoringContributions": {},
-          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4879194.png"
         },
         {
           "id": 2573401,
@@ -1345,11 +1303,25 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 11.42086247,
+          "projected": 11.28989817,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4686422.png"
+        },
+        {
+          "id": 4038849,
+          "name": "DJ Wonnum",
+          "position": "DE",
+          "nflTeam": "DET",
+          "slotId": 9,
+          "slot": "DE",
+          "group": "starter",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 9.74354958,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4038849.png"
         }
       ],
       "streak": {
@@ -1410,7 +1382,7 @@
           "slotId": 2,
           "slot": "RB",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 24.70190068,
           "scoringContributions": {},
@@ -1419,7 +1391,7 @@
         {
           "id": 3122132,
           "name": "Myles Garrett",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "LAR",
           "slotId": 9,
           "slot": "DE",
@@ -1440,14 +1412,14 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 16.66961681,
+          "projected": 16.36061769,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4685415.png"
         },
         {
           "id": 3127287,
           "name": "Budda Baker",
-          "position": null,
+          "position": "S",
           "nflTeam": "ARI",
           "slotId": 20,
           "slot": "BE",
@@ -1475,7 +1447,7 @@
         {
           "id": 4043130,
           "name": "Jordyn Brooks",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "MIA",
           "slotId": 10,
           "slot": "LB",
@@ -1517,7 +1489,7 @@
         {
           "id": 4035369,
           "name": "Jeffery Simmons",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "CHI",
           "slotId": 8,
           "slot": "DT",
@@ -1573,7 +1545,7 @@
         {
           "id": 16716,
           "name": "Aaron Donald",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "LAR",
           "slotId": 20,
           "slot": "BE",
@@ -1615,7 +1587,7 @@
         {
           "id": 4046528,
           "name": "Josh Uche",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "MIA",
           "slotId": 20,
           "slot": "BE",
@@ -1650,7 +1622,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 17.3472504,
+          "projected": 17.21027276,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16014.png"
         },
@@ -1671,7 +1643,7 @@
         {
           "id": 4426403,
           "name": "Nick Cross",
-          "position": null,
+          "position": "S",
           "nflTeam": "WSH",
           "slotId": 13,
           "slot": "S",
@@ -1788,7 +1760,7 @@
         {
           "id": 3915189,
           "name": "Roquan Smith",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "BAL",
           "slotId": 10,
           "slot": "LB",
@@ -1802,28 +1774,28 @@
         {
           "id": 4575517,
           "name": "Kyle Hamilton",
-          "position": null,
+          "position": "S",
           "nflTeam": "BAL",
           "slotId": 13,
           "slot": "S",
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 16.36974847,
+          "projected": 16.42539788,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4575517.png"
         },
         {
           "id": 4685724,
           "name": "Will Anderson Jr.",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "HOU",
           "slotId": 9,
           "slot": "DE",
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 11.97258317,
+          "projected": 12.63754181,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4685724.png"
         },
@@ -1844,12 +1816,12 @@
         {
           "id": 4035495,
           "name": "Derrick Brown",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "CAR",
           "slotId": 8,
           "slot": "DT",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 6.9255437,
           "scoringContributions": {},
@@ -1891,16 +1863,16 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 8.62185139,
+          "projected": 8.53289282,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4366031.png"
         },
         {
           "id": 4610705,
           "name": "Nohl Williams",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "KC",
           "slotId": 12,
           "slot": "CB",
@@ -2019,7 +1991,7 @@
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": 17.16,
-          "projected": 12.44197827,
+          "projected": 13.14749563,
           "scoringContributions": {
             "53": 6,
             "42": 11.16
@@ -2109,7 +2081,7 @@
           "slotId": 2,
           "slot": "RB",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 31.47796257,
           "scoringContributions": {},
@@ -2118,7 +2090,7 @@
         {
           "id": 4954445,
           "name": "Dillon Thieneman",
-          "position": null,
+          "position": "S",
           "nflTeam": "CHI",
           "slotId": 13,
           "slot": "S",
@@ -2160,7 +2132,7 @@
         {
           "id": 3918310,
           "name": "Carl Granderson",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "NO",
           "slotId": 9,
           "slot": "DE",
@@ -2179,7 +2151,7 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 10.47042159,
           "scoringContributions": {},
@@ -2216,7 +2188,7 @@
         {
           "id": 4427635,
           "name": "Adetomiwa Adebawore",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "IND",
           "slotId": 8,
           "slot": "DT",
@@ -2230,7 +2202,7 @@
         {
           "id": 4431519,
           "name": "Barrett Carter",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "CIN",
           "slotId": 10,
           "slot": "LB",
@@ -2338,12 +2310,12 @@
         {
           "id": 4239694,
           "name": "Amik Robertson",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "WSH",
           "slotId": 12,
           "slot": "CB",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 15.0701849,
           "scoringContributions": {},
@@ -2471,12 +2443,12 @@
           "name": "Brenton Strange",
           "position": "TE",
           "nflTeam": "JAX",
-          "slotId": 6,
-          "slot": "TE",
-          "group": "starter",
+          "slotId": 20,
+          "slot": "BE",
+          "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 9.07152385,
+          "projected": 8.47297138,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4430539.png"
         },
@@ -2504,7 +2476,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 12.90730643,
+          "projected": 12.98615599,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3929630.png"
         },
@@ -2525,7 +2497,7 @@
         {
           "id": 4428863,
           "name": "Evan Williams",
-          "position": null,
+          "position": "S",
           "nflTeam": "GB",
           "slotId": 13,
           "slot": "S",
@@ -2539,14 +2511,14 @@
         {
           "id": 4361366,
           "name": "Tommy Togiai",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "HOU",
           "slotId": 8,
           "slot": "DT",
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 8.01683604,
+          "projected": 8.13896662,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4361366.png"
         },
@@ -2567,7 +2539,7 @@
         {
           "id": 4870805,
           "name": "Anthony Hill Jr.",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "TEN",
           "slotId": 10,
           "slot": "LB",
@@ -2581,7 +2553,7 @@
         {
           "id": 5151083,
           "name": "Will Lee III",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "CAR",
           "slotId": 12,
           "slot": "CB",
@@ -2595,7 +2567,7 @@
         {
           "id": 4565190,
           "name": "Dallas Turner",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "MIN",
           "slotId": 9,
           "slot": "DE",
@@ -2644,7 +2616,7 @@
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 12.18923798,
+          "projected": 12.04962572,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4432708.png"
         },
@@ -2658,7 +2630,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 19.89671205,
+          "projected": 19.7596933,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16020.png"
         },
@@ -2675,6 +2647,20 @@
           "projected": 16.6521775,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/5081397.png"
+        },
+        {
+          "id": 4372780,
+          "name": "Tommy Tremble",
+          "position": "TE",
+          "nflTeam": "CAR",
+          "slotId": 6,
+          "slot": "TE",
+          "group": "starter",
+          "injuryStatus": "ACTIVE",
+          "points": null,
+          "projected": 11.94256599,
+          "scoringContributions": {},
+          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4372780.png"
         }
       ],
       "streak": {
@@ -2740,7 +2726,7 @@
         {
           "id": 3916655,
           "name": "Maxx Crosby",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "LV",
           "slotId": 9,
           "slot": "DE",
@@ -2759,9 +2745,9 @@
           "slotId": 2,
           "slot": "RB",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 22.06095605,
+          "projected": 21.83928016,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4882093.png"
         },
@@ -2773,7 +2759,7 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "OUT",
           "points": null,
           "projected": 0,
           "scoringContributions": {},
@@ -2824,7 +2810,7 @@
         {
           "id": 3138826,
           "name": "Fred Warner",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "SF",
           "slotId": 10,
           "slot": "LB",
@@ -2842,7 +2828,7 @@
         {
           "id": 4686772,
           "name": "Christian Gonzalez",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "NE",
           "slotId": 20,
           "slot": "BE",
@@ -2856,7 +2842,7 @@
         {
           "id": 4685759,
           "name": "Jalen Carter",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "PHI",
           "slotId": 8,
           "slot": "DT",
@@ -2891,7 +2877,7 @@
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 13.61426372,
+          "projected": 13.80367822,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4429059.png"
         },
@@ -2968,7 +2954,7 @@
         {
           "id": 4869523,
           "name": "Nick Emmanwori",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "SEA",
           "slotId": 12,
           "slot": "CB",
@@ -2982,7 +2968,7 @@
         {
           "id": 4693644,
           "name": "Ji'Ayir Brown",
-          "position": null,
+          "position": "S",
           "nflTeam": "SF",
           "slotId": 13,
           "slot": "S",
@@ -3112,14 +3098,14 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 13.85349085,
+          "projected": 12.44945338,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/3916433.png"
         },
         {
           "id": 4249128,
           "name": "Quentin Lake",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "LAR",
           "slotId": 12,
           "slot": "CB",
@@ -3133,7 +3119,7 @@
         {
           "id": 4040982,
           "name": "Quinnen Williams",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "DAL",
           "slotId": 8,
           "slot": "DT",
@@ -3168,7 +3154,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 16.94417419,
+          "projected": 16.74724675,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16016.png"
         },
@@ -3196,7 +3182,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 14.84117975,
+          "projected": 14.96151916,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/2976212.png"
         },
@@ -3215,23 +3201,9 @@
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4869645.png"
         },
         {
-          "id": 5082424,
-          "name": "Dominic Zvada",
-          "position": "K",
-          "nflTeam": "NYG",
-          "slotId": 20,
-          "slot": "BE",
-          "group": "bench",
-          "injuryStatus": "ACTIVE",
-          "points": null,
-          "projected": 0,
-          "scoringContributions": {},
-          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/5082424.png"
-        },
-        {
           "id": 4240754,
           "name": "Boye Mafe",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "CIN",
           "slotId": 9,
           "slot": "DE",
@@ -3273,7 +3245,7 @@
         {
           "id": 4429834,
           "name": "Cedric Gray",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "TEN",
           "slotId": 10,
           "slot": "LB",
@@ -3301,7 +3273,7 @@
         {
           "id": 4046675,
           "name": "Julian Love",
-          "position": null,
+          "position": "S",
           "nflTeam": "SEA",
           "slotId": 13,
           "slot": "S",
@@ -3315,7 +3287,7 @@
         {
           "id": 4567224,
           "name": "Colby Wooden",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "NO",
           "slotId": 20,
           "slot": "BE",
@@ -3336,7 +3308,7 @@
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 17.05605864,
+          "projected": 16.99602165,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16008.png"
         },
@@ -3488,7 +3460,7 @@
         {
           "id": 4362506,
           "name": "Greg Rousseau",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "BUF",
           "slotId": 21,
           "slot": "IR",
@@ -3551,14 +3523,14 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 17.9674742,
+          "projected": 17.79686606,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/-16026.png"
         },
         {
           "id": 4243256,
           "name": "Devin Lloyd",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "CAR",
           "slotId": 21,
           "slot": "IR",
@@ -3572,12 +3544,12 @@
         {
           "id": 4361423,
           "name": "Micah Parsons",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "GB",
           "slotId": 9,
           "slot": "DE",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 8.61092245,
           "scoringContributions": {},
@@ -3600,7 +3572,7 @@
         {
           "id": 4035483,
           "name": "Dexter Lawrence II",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "CIN",
           "slotId": 8,
           "slot": "DT",
@@ -3614,14 +3586,14 @@
         {
           "id": 4602699,
           "name": "Kamari Lassiter",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "HOU",
           "slotId": 12,
           "slot": "CB",
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 15.00013536,
+          "projected": 14.91837865,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4602699.png"
         },
@@ -3642,12 +3614,12 @@
         {
           "id": 4373809,
           "name": "Jevon Holland",
-          "position": null,
+          "position": "S",
           "nflTeam": "NYG",
           "slotId": 13,
           "slot": "S",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 14.51747305,
           "scoringContributions": {},
@@ -3670,7 +3642,7 @@
         {
           "id": 5085888,
           "name": "Easton Mascarenas-Arnold",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "CLE",
           "slotId": 10,
           "slot": "LB",
@@ -3738,7 +3710,7 @@
           "group": "starter",
           "injuryStatus": "ACTIVE",
           "points": 4.94,
-          "projected": 17.51708657,
+          "projected": 17.35649308,
           "scoringContributions": {
             "68": -2,
             "53": 3,
@@ -3755,7 +3727,7 @@
           "slotId": 6,
           "slot": "TE",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 18.25492645,
           "scoringContributions": {},
@@ -3769,7 +3741,7 @@
           "slotId": 2,
           "slot": "RB",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "OUT",
           "points": null,
           "projected": 0,
           "scoringContributions": {},
@@ -3827,7 +3799,7 @@
           "group": "bench",
           "injuryStatus": "ACTIVE",
           "points": null,
-          "projected": 7.17752235,
+          "projected": 7.31229714,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4241985.png"
         },
@@ -3848,7 +3820,7 @@
         {
           "id": 2612151,
           "name": "Alex Singleton",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "DEN",
           "slotId": 20,
           "slot": "BE",
@@ -3862,7 +3834,7 @@
         {
           "id": 3915239,
           "name": "Josh Hines-Allen",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "JAX",
           "slotId": 9,
           "slot": "DE",
@@ -3918,7 +3890,7 @@
         {
           "id": 5081807,
           "name": "Sonny Styles",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "WSH",
           "slotId": 10,
           "slot": "LB",
@@ -3928,20 +3900,6 @@
           "projected": 17.98278897,
           "scoringContributions": {},
           "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/5081807.png"
-        },
-        {
-          "id": 4433970,
-          "name": "J.J. McCarthy",
-          "position": "QB",
-          "nflTeam": "NYG",
-          "slotId": 20,
-          "slot": "BE",
-          "group": "bench",
-          "injuryStatus": "ACTIVE",
-          "points": null,
-          "projected": 22.03592272,
-          "scoringContributions": {},
-          "photo": "https://a.espncdn.com/i/headshots/nfl/players/full/4433970.png"
         },
         {
           "id": 4695883,
@@ -3974,7 +3932,7 @@
         {
           "id": 4873232,
           "name": "Mason Graham",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "CLE",
           "slotId": 8,
           "slot": "DT",
@@ -4002,7 +3960,7 @@
         {
           "id": 3915535,
           "name": "Denzel Ward",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "CLE",
           "slotId": 12,
           "slot": "CB",
@@ -4016,12 +3974,12 @@
         {
           "id": 4428522,
           "name": "Tykee Smith",
-          "position": null,
+          "position": "S",
           "nflTeam": "TB",
           "slotId": 13,
           "slot": "S",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 17.26386241,
           "scoringContributions": {},
@@ -4119,7 +4077,7 @@
         {
           "id": 4362759,
           "name": "Nick Bolton",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "KC",
           "slotId": 10,
           "slot": "LB",
@@ -4138,7 +4096,7 @@
           "slotId": 4,
           "slot": "WR",
           "group": "starter",
-          "injuryStatus": "ACTIVE",
+          "injuryStatus": "QUESTIONABLE",
           "points": 13.82,
           "projected": 19.10307334,
           "scoringContributions": {
@@ -4170,7 +4128,7 @@
         {
           "id": 4875196,
           "name": "Byron Young",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "LAR",
           "slotId": 20,
           "slot": "BE",
@@ -4184,7 +4142,7 @@
         {
           "id": 4685248,
           "name": "David Bailey",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "NYJ",
           "slotId": 9,
           "slot": "DE",
@@ -4212,7 +4170,7 @@
         {
           "id": 4360277,
           "name": "Jalen Redmond",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "MIN",
           "slotId": 8,
           "slot": "DT",
@@ -4288,12 +4246,12 @@
         {
           "id": 4426405,
           "name": "Trent McDuffie",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "LAR",
           "slotId": 12,
           "slot": "CB",
           "group": "starter",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 14.07808495,
           "scoringContributions": {},
@@ -4361,7 +4319,7 @@
         {
           "id": 4361964,
           "name": "Chamarri Conner",
-          "position": null,
+          "position": "S",
           "nflTeam": "KC",
           "slotId": 13,
           "slot": "S",
@@ -4375,7 +4333,7 @@
         {
           "id": 3045373,
           "name": "Jalen Ramsey",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "PIT",
           "slotId": 20,
           "slot": "BE",
@@ -4481,7 +4439,7 @@
         {
           "id": 3728281,
           "name": "Blake Cashman",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "MIN",
           "slotId": 20,
           "slot": "BE",
@@ -4495,7 +4453,7 @@
         {
           "id": 4575431,
           "name": "Devon Witherspoon",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "SEA",
           "slotId": 20,
           "slot": "BE",
@@ -4537,7 +4495,7 @@
         {
           "id": 4426340,
           "name": "Nakobe Dean",
-          "position": "CB",
+          "position": "LB",
           "nflTeam": "LV",
           "slotId": 10,
           "slot": "LB",
@@ -4565,7 +4523,7 @@
         {
           "id": 4426686,
           "name": "Dane Belton",
-          "position": null,
+          "position": "S",
           "nflTeam": "NYJ",
           "slotId": 13,
           "slot": "S",
@@ -4579,7 +4537,7 @@
         {
           "id": 4371973,
           "name": "Roger McCreary",
-          "position": "S",
+          "position": "CB",
           "nflTeam": "DET",
           "slotId": 12,
           "slot": "CB",
@@ -4652,7 +4610,7 @@
         {
           "id": 13977,
           "name": "Cameron Heyward",
-          "position": "DE",
+          "position": "DT",
           "nflTeam": "PIT",
           "slotId": 8,
           "slot": "DT",
@@ -4671,7 +4629,7 @@
           "slotId": 20,
           "slot": "BE",
           "group": "bench",
-          "injuryStatus": "QUESTIONABLE",
+          "injuryStatus": "ACTIVE",
           "points": null,
           "projected": 0,
           "scoringContributions": {},
@@ -4694,7 +4652,7 @@
         {
           "id": 4431586,
           "name": "Chop Robinson",
-          "position": "LB",
+          "position": "DE",
           "nflTeam": "MIA",
           "slotId": 9,
           "slot": "DE",
@@ -4766,12 +4724,12 @@
         "home": {
           "teamId": 12,
           "points": 41.14,
-          "projected": 278.35,
+          "projected": 252.31,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -0.65,
-            "previous": 279,
-            "baselineAt": "2026-12-17T10:00:48.143545+00:00"
+            "delta": 11.74,
+            "previous": 240.57,
+            "baselineAt": null
           }
         },
         "away": null
@@ -4786,30 +4744,30 @@
         "home": {
           "teamId": 1,
           "points": 0,
-          "projected": 270.65,
+          "projected": 272.26,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 2.18,
-            "previous": 268.47,
-            "baselineAt": "2026-12-17T16:27:17.522297+00:00"
+            "delta": 0,
+            "previous": 272.26,
+            "baselineAt": null
           }
         },
         "away": {
           "teamId": 10,
           "points": 0,
-          "projected": 239.81,
+          "projected": 239.38,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 9.03,
-            "previous": 230.78,
-            "baselineAt": "2026-12-17T10:00:48.143545+00:00"
+            "delta": 0,
+            "previous": 239.38,
+            "baselineAt": null
           }
         }
       },
       "winProbability": {
-        "home": 0.57,
-        "away": 0.43,
-        "at": "2026-12-17T16:27:17.525420+00:00",
+        "home": 0.58,
+        "away": 0.42,
+        "at": "2026-12-19T01:04:27.284998+00:00",
         "source": "ESPN winProbability"
       }
     },
@@ -4822,22 +4780,22 @@
         "home": {
           "teamId": 6,
           "points": 27.39,
-          "projected": 236.19,
+          "projected": 236.35,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -4.49,
-            "previous": 240.68,
-            "baselineAt": "2026-12-17T10:00:48.143545+00:00"
+            "delta": 0.66,
+            "previous": 235.69,
+            "baselineAt": null
           }
         },
         "away": {
           "teamId": 5,
           "points": 0,
-          "projected": 244.78,
+          "projected": 245.56,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": null,
-            "previous": null,
+            "delta": 0,
+            "previous": 245.56,
             "baselineAt": null
           }
         }
@@ -4858,12 +4816,12 @@
         "home": {
           "teamId": 8,
           "points": 56.56,
-          "projected": 274.57,
+          "projected": 275.56,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -5.76,
-            "previous": 280.33,
-            "baselineAt": "2026-12-17T10:00:48.143545+00:00"
+            "delta": 9.81,
+            "previous": 265.75,
+            "baselineAt": null
           }
         },
         "away": {
@@ -4872,9 +4830,9 @@
           "projected": 240.25,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -7.44,
-            "previous": 247.69,
-            "baselineAt": "2026-12-17T10:00:48.143545+00:00"
+            "delta": -4.7,
+            "previous": 244.95,
+            "baselineAt": null
           }
         }
       },
@@ -4894,23 +4852,23 @@
         "home": {
           "teamId": 3,
           "points": 0,
-          "projected": 238.43,
+          "projected": 241.35,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 4.52,
-            "previous": 233.91,
-            "baselineAt": "2026-12-17T16:27:17.522297+00:00"
+            "delta": 0,
+            "previous": 241.35,
+            "baselineAt": null
           }
         },
         "away": {
           "teamId": 13,
           "points": 30.05,
-          "projected": 228.68,
+          "projected": 228.47,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -6.07,
-            "previous": 234.75,
-            "baselineAt": "2026-12-17T02:51:16.844943+00:00"
+            "delta": -6.09,
+            "previous": 234.56,
+            "baselineAt": null
           }
         }
       },
@@ -4930,22 +4888,22 @@
         "home": {
           "teamId": 11,
           "points": 0,
-          "projected": 238.68,
+          "projected": 237.24,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": 9.68,
-            "previous": 229,
-            "baselineAt": "2026-12-17T10:00:48.143545+00:00"
+            "delta": 0,
+            "previous": 237.24,
+            "baselineAt": null
           }
         },
         "away": {
           "teamId": 7,
           "points": 0,
-          "projected": 231.17,
+          "projected": 230.96,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": null,
-            "previous": null,
+            "delta": 0,
+            "previous": 230.96,
             "baselineAt": null
           }
         }
@@ -4966,12 +4924,12 @@
         "home": {
           "teamId": 2,
           "points": 4.94,
-          "projected": 206.65,
+          "projected": 206.64,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -1.75,
-            "previous": 208.4,
-            "baselineAt": "2026-12-17T10:00:48.143545+00:00"
+            "delta": -12.42,
+            "previous": 219.06,
+            "baselineAt": null
           }
         },
         "away": {
@@ -4980,9 +4938,9 @@
           "projected": 182.94,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -5.64,
-            "previous": 188.58,
-            "baselineAt": "2026-12-17T10:00:48.143545+00:00"
+            "delta": -21.57,
+            "previous": 204.51,
+            "baselineAt": null
           }
         }
       },
@@ -5002,12 +4960,12 @@
         "home": {
           "teamId": 4,
           "points": 28.42,
-          "projected": 192.76,
+          "projected": 192.78,
           "adjustment": 0.0,
           "projectionChange": {
-            "delta": -4.99,
-            "previous": 197.75,
-            "baselineAt": "2026-12-17T16:27:17.522297+00:00"
+            "delta": -1.34,
+            "previous": 194.12,
+            "baselineAt": null
           }
         },
         "away": null
@@ -5268,7 +5226,7 @@
     "name": "巨蟒工资帽盟"
   },
   "lastSync": {
-    "syncedAt": "2026-12-18T04:55:40.403434+00:00",
-    "checkpoint": "B"
+    "syncedAt": "2026-12-19T01:04:27.280533+00:00",
+    "checkpoint": null
   }
 }
