@@ -65,13 +65,20 @@ _TRANSIENT_ERROR_MARKERS = (
     "bad gateway",
     "service unavailable",
     "gateway timeout",
+    "check and set region failed",
 )
+_AMBIGUOUS_TOKEN_ERROR_MARKER = "invalid edgeone_pages_api_token"
 
 
 def _is_transient_deploy_error(stdout: str, stderr: str) -> bool:
     """判定是否为跨区访问 EdgeOne 网关导致的瞬态超时/5xx 错误。"""
     combined = f"{stdout}\n{stderr}".lower()
     return any(marker in combined for marker in _TRANSIENT_ERROR_MARKERS)
+
+
+def _is_ambiguous_token_error(stdout: str, stderr: str) -> bool:
+    """edgeone CLI 在区域探测超时时偶发误报 Invalid EDGEONE_PAGES_API_TOKEN，允许复核 1 次。"""
+    return _AMBIGUOUS_TOKEN_ERROR_MARKER in f"{stdout}\n{stderr}".lower()
 
 
 def resolve_deploy_config(
@@ -189,7 +196,8 @@ def deploy_site(
     cli_bin: str | None = None,
     runner: Callable[..., Any] = subprocess.run,
     max_retries: int = 4,
-    retry_delay: float = 3.0,
+    retry_delay: float = 10.0,
+    max_retry_delay: float = 60.0,
     attempt_timeout: float | None = 180.0,
 ) -> int:
     """校验静态站白名单与凭据泄露后，执行 zip 打包或 EdgeOne Makers 一键部署。"""
@@ -342,16 +350,30 @@ def deploy_site(
                 proc = subprocess.CompletedProcess(cmd, 124, stdout=out_part, stderr=combined_err)
             if proc.returncode == 0:
                 break
+            delay = min(max_retry_delay, retry_delay * (2**attempt))
             if attempt < max_retries and _is_transient_deploy_error(
                 proc.stdout or "", proc.stderr or ""
             ):
                 if not json_only:
                     say(
                         "[DEPLOY] 检测到 EdgeOne 网关瞬态错误，%gs 后进行第 %d/%d 次重试..."
-                        % (retry_delay * (attempt + 1), attempt + 1, max_retries)
+                        % (delay, attempt + 1, max_retries)
                     )
-                if retry_delay > 0:
-                    time.sleep(retry_delay * (attempt + 1))
+                if delay > 0:
+                    time.sleep(delay)
+                continue
+            if (
+                attempt == 0
+                and max_retries > 0
+                and _is_ambiguous_token_error(proc.stdout or "", proc.stderr or "")
+            ):
+                if not json_only:
+                    say(
+                        "[DEPLOY] EdgeOne 返回疑似被网络超时掩盖的鉴权报错，%gs 后复核重试 1 次..."
+                        % delay
+                    )
+                if delay > 0:
+                    time.sleep(delay)
                 continue
             break
 

@@ -336,7 +336,10 @@ class TestEdgeOneDeploy(unittest.TestCase):
                     )
                 if calls == 2:
                     return subprocess.CompletedProcess(
-                        cmd, 1, stdout="Request failed with status code 522", stderr=""
+                        cmd,
+                        1,
+                        stdout="check and set region failed\nInvalid EDGEONE_PAGES_API_TOKEN",
+                        stderr="",
                     )
                 if calls == 3:
                     return subprocess.CompletedProcess(
@@ -352,21 +355,27 @@ class TestEdgeOneDeploy(unittest.TestCase):
                 )
 
             buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
+            with (
+                mock.patch("src.deploy.edgeone.time.sleep") as mock_sleep,
+                contextlib.redirect_stdout(buf),
+            ):
                 rc = edgeone.deploy_site(
                     root,
                     token="tok",
                     cli_bin="edgeone",
                     runner=_four_transient_then_ok,
-                    retry_delay=0.0,
                 )
             self.assertEqual(rc, 0)
             self.assertEqual(calls, 5)
+            self.assertEqual(
+                [c.args[0] for c in mock_sleep.call_args_list],
+                [10.0, 20.0, 40.0, 60.0],
+            )
             res = _last_sync_result(buf.getvalue())
             self.assertEqual(res["status"], "DEPLOYED")
             self.assertEqual(res["attempts"], 5)
 
-            # Invalid EDGEONE_PAGES_API_TOKEN must fail fast on attempt 1
+            # Bare Invalid EDGEONE_PAGES_API_TOKEN performs at most 1 recheck retry
             auth_calls = 0
 
             def _bad_token_runner(cmd, **_kw):
@@ -377,16 +386,51 @@ class TestEdgeOneDeploy(unittest.TestCase):
                 )
 
             buf2 = io.StringIO()
-            with contextlib.redirect_stdout(buf2):
+            with (
+                mock.patch("src.deploy.edgeone.time.sleep") as mock_sleep2,
+                contextlib.redirect_stdout(buf2),
+            ):
                 rc2 = edgeone.deploy_site(
                     root,
                     token="tok",
                     cli_bin="edgeone",
                     runner=_bad_token_runner,
-                    retry_delay=0.0,
                 )
             self.assertEqual(rc2, 4)
-            self.assertEqual(auth_calls, 1)
+            self.assertEqual(auth_calls, 2)
+            self.assertEqual([c.args[0] for c in mock_sleep2.call_args_list], [10.0])
+
+            # Ambiguous Invalid EDGEONE_PAGES_API_TOKEN can recover on the single recheck
+            recover_calls = 0
+
+            def _recover_on_recheck_runner(cmd, **_kw):
+                nonlocal recover_calls
+                recover_calls += 1
+                if recover_calls == 1:
+                    return subprocess.CompletedProcess(
+                        cmd, 1, stdout="Invalid EDGEONE_PAGES_API_TOKEN", stderr=""
+                    )
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout='{"status":"success","url":"https://recheck-ok.edgeone.dev"}\n',
+                    stderr="",
+                )
+
+            buf3 = io.StringIO()
+            with (
+                mock.patch("src.deploy.edgeone.time.sleep") as mock_sleep3,
+                contextlib.redirect_stdout(buf3),
+            ):
+                rc3 = edgeone.deploy_site(
+                    root,
+                    token="tok",
+                    cli_bin="edgeone",
+                    runner=_recover_on_recheck_runner,
+                )
+            self.assertEqual(rc3, 0)
+            self.assertEqual(recover_calls, 2)
+            self.assertEqual([c.args[0] for c in mock_sleep3.call_args_list], [10.0])
 
 
 if __name__ == "__main__":
