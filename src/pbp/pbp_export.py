@@ -317,10 +317,7 @@ def export(args: argparse.Namespace) -> dict[str, Any]:
                     "ESPN statSourceId=1 prediction differs from baseline: " + p["name"],
                 )
                 ptid = resolve_nfl_pro_team_id(p["nflTeam"])
-                if ptid is None and str(p.get("nflTeam") or "").strip().upper() in {"", "FA"}:
-                    # 自由球员没有 NFL 球队与比赛，无 PBP 可归属，直接跳过该球员。
-                    continue
-                require(ptid is not None and ptid > 0, "Unmapped NFL team: " + str(p["nflTeam"]))
+                require(ptid is not None and ptid > 0, "Unmapped NFL team: " + p["nflTeam"])
                 assert ptid is not None
                 gm = game_by_tid.get(ptid)
                 if gm and gm.get("is_completed"):
