@@ -375,14 +375,14 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
     def data_root_compat(filename: str, request: Request) -> Response:
         if not _is_safe_segment(filename):
             raise HTTPException(status_code=404, detail="Not found")
-        store = _open_store_if_ready(config)
-        if store is not None:
-            target: tuple[str, str] | None = None
-            if filename in SHARED_DATA_MAP:
-                target = (SHARED_LEAGUE_SLUG, SHARED_DATA_MAP[filename])
-            elif filename in LEAGUE_DATA_MAP:
-                target = (config.default_league, LEAGUE_DATA_MAP[filename])
-            if target is not None:
+        target: tuple[str, str] | None = None
+        if filename in SHARED_DATA_MAP:
+            target = (SHARED_LEAGUE_SLUG, SHARED_DATA_MAP[filename])
+        elif filename in LEAGUE_DATA_MAP:
+            target = (config.default_league, LEAGUE_DATA_MAP[filename])
+        if target is not None:
+            store = _open_store_if_ready(config)
+            if store is not None:
                 with store:
                     doc = store.get_document(target[0], target[1])
                 if doc is not None:
@@ -396,12 +396,13 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
     def data_league_compat(slug: str, filename: str, request: Request) -> Response:
         if not _is_safe_segment(slug) or not _is_safe_segment(filename):
             raise HTTPException(status_code=404, detail="Not found")
-        store = _open_store_if_ready(config)
-        if store is not None and filename in LEAGUE_DATA_MAP:
-            with store:
-                doc = store.get_document(slug, LEAGUE_DATA_MAP[filename])
-            if doc is not None:
-                return _doc_response(doc, request)
+        if filename in LEAGUE_DATA_MAP:
+            store = _open_store_if_ready(config)
+            if store is not None:
+                with store:
+                    doc = store.get_document(slug, LEAGUE_DATA_MAP[filename])
+                if doc is not None:
+                    return _doc_response(doc, request)
         fallback = _safe_static_file(config.site_dir / "data", slug, filename)
         if fallback is not None:
             return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
