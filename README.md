@@ -283,4 +283,7 @@ npm run check:all
 - [x] **支持 Linux 仓库外凭据目录 `/etc/jffl/env.d/*.env` 加载**：
   - 升级 [src/common/config.py](src/common/config.py) 的 `load_dotenv_if_present`，按 **`进程环境变量 > /etc/jffl/env.d/*.env（支持 JFFL_ENV_DIR 覆盖，按文件名字典序）> 项目根目录 .env`** 注入凭据；
   - 目录缺失或无权限（如普通开发账号）时静默跳过，模板空值占位不覆盖后续回退，并补充离线单元测试 [tests/test_fetch_espn_auto.py](tests/test_fetch_espn_auto.py)。
+- [x] **升级数据存储层至 SQLite 3（WAL 模式）**：
+  - 新增 [src/db/](src/db/)（`schema.py` / `store.py` / `ingest.py` / `cli.py`）与统一 CLI `python -m src.cli db ingest|status`；
+  - 支持多盟文档库、历史周次快照留存（`league_snapshots`）、858 名球员结构化索引检索（`atlas_players`）与同步运行记录（`sync_runs`），保留现有 JSON 落盘兼容并补充离线单元测试 [tests/test_db.py](tests/test_db.py)。
 - [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。

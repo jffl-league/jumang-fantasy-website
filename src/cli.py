@@ -57,6 +57,7 @@ COMMANDS: dict[str, tuple[str, SubcommandHandler]] = {
         "球员数据图鉴数据源体检与分片构建（inspect / build）",
         _lazy_handler("src.atlas.cli"),
     ),
+    "db": ("SQLite 数据库导入与状态查询（ingest / status）", _lazy_handler("src.db.cli")),
     "check": ("放行体检与离线逻辑自检（--self-test）", _lazy_handler("src.league.release_cli")),
     "pack": ("生成腾讯云静态部署 zip 并执行凭据防泄露校验", _pack_handler),
     "deploy": ("一键部署静态站到腾讯云 EdgeOne Makers", _lazy_handler("src.deploy.edgeone")),
