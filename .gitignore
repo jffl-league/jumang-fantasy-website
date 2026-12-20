@@ -35,6 +35,10 @@ espn_raw/
 .build-state.json
 .build-state.*.json
 logs/
+/data/
+*.db
+*.db-wal
+*.db-shm
 *.duckdb
 *.duckdb.wal
 *.duckdb.tmp

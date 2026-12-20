@@ -1,0 +1,293 @@
+"""离线单元测试：FastAPI 后端（纯 ASGI 调用，零 httpx 依赖）与发布回滚器。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import tempfile
+import unittest
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from src.db import ingest_workspace
+from src.deploy.live import run_release
+from src.server import ServerConfig, create_app
+from tests.test_db import _build_synthetic_workspace
+
+
+def _asgi_get(
+    app: Any,
+    url_path: str,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, dict[str, str], bytes]:
+    parsed = urlsplit(url_path)
+    raw_headers = [
+        (k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in (headers or {}).items()
+    ]
+    scope: dict[str, Any] = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": parsed.path,
+        "raw_path": parsed.path.encode("latin-1"),
+        "query_string": parsed.query.encode("latin-1"),
+        "headers": raw_headers,
+        "client": ("127.0.0.1", 12345),
+        "server": ("127.0.0.1", 8765),
+    }
+
+    sent_request = False
+    status_code = 500
+    resp_headers: dict[str, str] = {}
+    body_chunks: list[bytes] = []
+
+    async def _run() -> None:
+        done = asyncio.Event()
+
+        async def receive() -> dict[str, Any]:
+            nonlocal sent_request
+            if not sent_request:
+                sent_request = True
+                return {"type": "http.request", "body": b"", "more_body": False}
+            await done.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict[str, Any]) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = int(message["status"])
+                for k, v in message.get("headers", []):
+                    resp_headers[k.decode("latin-1").lower()] = v.decode("latin-1")
+            elif message["type"] == "http.response.body":
+                chunk = message.get("body", b"")
+                if chunk:
+                    body_chunks.append(chunk)
+                if not message.get("more_body", False):
+                    done.set()
+
+        await app(scope, receive, send)
+
+    asyncio.run(_run())
+    return status_code, resp_headers, b"".join(body_chunks)
+
+
+class TestFastApiServer(unittest.TestCase):
+    def _setup_app(
+        self, tmp: str, *, ingest: bool = True, env_name: str = "dev"
+    ) -> tuple[Path, Path, Path, Any]:
+        root = Path(tmp) / "ws"
+        db_path = Path(tmp) / "test.db"
+        site_dir = Path(tmp) / "dist"
+        _build_synthetic_workspace(root)
+
+        # Build minimal dist/ WITHOUT data JSONs to prove /data/* & /atlas/data/* come from SQLite
+        (site_dir / "bundles").mkdir(parents=True)
+        (site_dir / "atlas").mkdir(parents=True)
+        (site_dir / "index.html").write_text(
+            "<html><body>JFFL HOME</body></html>", encoding="utf-8"
+        )
+        (site_dir / "atlas" / "index.html").write_text(
+            "<html><body>JFFL ATLAS</body></html>", encoding="utf-8"
+        )
+        (site_dir / "bundles" / "main-abc.js").write_text("console.log('ok');", encoding="utf-8")
+
+        if ingest:
+            ingest_workspace(root, db_path=db_path)
+
+        cfg = ServerConfig(
+            root=root,
+            db_path=db_path,
+            site_dir=site_dir,
+            env_name=env_name,
+            default_league="elite",
+        )
+        return root, db_path, site_dir, create_app(cfg)
+
+    def test_health_without_db(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, _, app = self._setup_app(tmp, ingest=False, env_name="prod")
+            status, headers, body = _asgi_get(app, "/api/health")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("x-jffl-env"), "prod")
+            payload = json.loads(body.decode("utf-8"))
+            self.assertEqual(payload["status"], "ok")
+            self.assertEqual(payload["env"], "prod")
+            self.assertFalse(payload["dbReady"])
+            self.assertIsNone(payload["db"])
+
+            rc_missing, _, _ = _asgi_get(app, "/api/league")
+            self.assertEqual(rc_missing, 503)
+
+    def test_api_endpoints_etag_and_304(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, _, app = self._setup_app(tmp)
+
+            status, headers, body = _asgi_get(app, "/api/health")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("x-jffl-env"), "dev")
+            health = json.loads(body.decode("utf-8"))
+            self.assertTrue(health["dbReady"])
+            self.assertEqual(health["db"]["counts"]["atlas_players"], 3)
+
+            # Default & named league docs + ETag 304
+            st, hdr, b = _asgi_get(app, "/api/league")
+            self.assertEqual(st, 200)
+            self.assertEqual(json.loads(b.decode("utf-8"))["leagueName"], "精英盟")
+            etag = hdr.get("etag")
+            self.assertIsNotNone(etag)
+            assert etag is not None
+            st_304, _, b_304 = _asgi_get(app, "/api/league", headers={"If-None-Match": etag})
+            self.assertEqual(st_304, 304)
+            self.assertEqual(b_304, b"")
+
+            st_rk, _, b_rk = _asgi_get(app, "/api/league/rookie")
+            self.assertEqual(st_rk, 200)
+            self.assertEqual(json.loads(b_rk.decode("utf-8"))["leagueName"], "新人盟")
+
+            st_snap, _, b_snap = _asgi_get(app, "/api/snapshots/elite")
+            self.assertEqual(st_snap, 200)
+            self.assertTrue(len(json.loads(b_snap.decode("utf-8"))["snapshots"]) >= 1)
+
+            st_rep, _, b_rep = _asgi_get(app, "/api/report?season=2026&week=15")
+            self.assertEqual(st_rep, 200)
+            self.assertEqual(json.loads(b_rep.decode("utf-8"))["week"], 15)
+
+            st_runs, _, b_runs = _asgi_get(app, "/api/sync/runs?league=elite&limit=2")
+            self.assertEqual(st_runs, 200)
+            self.assertEqual(len(json.loads(b_runs.decode("utf-8"))["runs"]), 2)
+
+            # Atlas queries
+            st_idx, _, _ = _asgi_get(app, "/api/atlas/index")
+            self.assertEqual(st_idx, 200)
+
+            st_pl, _, b_pl = _asgi_get(app, "/api/atlas/players?pos=QB&league=rookie")
+            self.assertEqual(st_pl, 200)
+            pl_ids = [p["id"] for p in json.loads(b_pl.decode("utf-8"))["players"]]
+            self.assertEqual(pl_ids, ["p-burrow", "p-allen"])
+
+            st_one, _, b_one = _asgi_get(app, "/api/atlas/players/p-warner")
+            self.assertEqual(st_one, 200)
+            self.assertEqual(json.loads(b_one.decode("utf-8"))["team"], "SF")
+
+            st_miss, _, _ = _asgi_get(app, "/api/atlas/players/no-such-player")
+            self.assertEqual(st_miss, 404)
+
+    def test_transparent_data_compat_static_and_traversal_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, _, app = self._setup_app(tmp)
+
+            # Served from SQLite even though dist/data does not exist
+            st, _, b = _asgi_get(app, "/data/league.json")
+            self.assertEqual(st, 200)
+            self.assertEqual(json.loads(b.decode("utf-8"))["leagueName"], "精英盟")
+
+            st_rk, _, b_rk = _asgi_get(app, "/data/rookie/league.json")
+            self.assertEqual(st_rk, 200)
+            self.assertEqual(json.loads(b_rk.decode("utf-8"))["leagueName"], "新人盟")
+
+            st_qb, _, b_qb = _asgi_get(app, "/atlas/data/players-qb.json")
+            self.assertEqual(st_qb, 200)
+            qb = json.loads(b_qb.decode("utf-8"))
+            self.assertEqual(qb["label"], "四分卫")
+            self.assertEqual(len(qb["players"]), 2)
+
+            # Path traversal rejected
+            st_trav, _, _ = _asgi_get(app, "/data/../index.html")
+            self.assertEqual(st_trav, 404)
+            st_trav2, _, _ = _asgi_get(app, "/data/rookie/..%2F..%2Findex.html")
+            self.assertEqual(st_trav2, 404)
+
+            # Static HTML and immutable bundle cache header
+            st_home, _, b_home = _asgi_get(app, "/")
+            self.assertEqual(st_home, 200)
+            self.assertIn(b"JFFL HOME", b_home)
+
+            st_atlas, _, b_atlas = _asgi_get(app, "/atlas/")
+            self.assertEqual(st_atlas, 200)
+            self.assertIn(b"JFFL ATLAS", b_atlas)
+
+            st_js, hdr_js, _ = _asgi_get(app, "/bundles/main-abc.js")
+            self.assertEqual(st_js, 200)
+            self.assertIn("immutable", hdr_js.get("cache-control", ""))
+
+
+class TestLiveRelease(unittest.TestCase):
+    def test_release_dry_run_and_happy_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            live_dir = Path(tmp) / "live"
+            live_dir.mkdir()
+            calls: list[list[str]] = []
+
+            def fake_runner(cmd: Sequence[str], _cwd: Path) -> tuple[int, str]:
+                calls.append(list(cmd))
+                if cmd[:2] == ["git", "rev-parse"]:
+                    return 0, "1111111111111111111111111111111111111111"
+                return 0, "ok"
+
+            rc_dry, res_dry = run_release(
+                live_dir,
+                dry_run=True,
+                runner=fake_runner,
+            )
+            self.assertEqual(rc_dry, 0)
+            self.assertEqual(res_dry["status"], "DRY_RUN_OK")
+            self.assertEqual(res_dry["prevCommit"], "1111111")
+
+            calls.clear()
+            rc_ok, res_ok = run_release(
+                live_dir,
+                db_path=Path(tmp) / "prod.db",
+                runner=fake_runner,
+                ingest_fn=lambda _r, _d: {"atlasPlayers": 858},
+                health_checker=lambda _u, _t: (True, "ok"),
+            )
+            self.assertEqual(rc_ok, 0)
+            self.assertEqual(res_ok["status"], "RELEASE_OK")
+            self.assertEqual(res_ok["atlasPlayers"], 858)
+            self.assertIn(["git", "fetch", "origin", "prod"], calls)
+            self.assertIn(["npm", "run", "build:web"], calls)
+            self.assertIn(["pm2", "reload", "jffl-prod", "--update-env"], calls)
+
+    def test_release_auto_rolls_back_on_health_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            live_dir = Path(tmp) / "live"
+            live_dir.mkdir()
+            head_calls = 0
+            calls: list[list[str]] = []
+            ingest_calls = 0
+
+            def fake_runner(cmd: Sequence[str], _cwd: Path) -> tuple[int, str]:
+                nonlocal head_calls
+                calls.append(list(cmd))
+                if cmd[:2] == ["git", "rev-parse"]:
+                    head_calls += 1
+                    return 0, "aaaaaaa000" if head_calls == 1 else "bbbbbbb000"
+                return 0, "ok"
+
+            def fake_ingest(_r: Path, _d: Path) -> dict[str, Any]:
+                nonlocal ingest_calls
+                ingest_calls += 1
+                return {"atlasPlayers": 858}
+
+            rc, res = run_release(
+                live_dir,
+                db_path=Path(tmp) / "prod.db",
+                runner=fake_runner,
+                ingest_fn=fake_ingest,
+                health_checker=lambda _u, _t: (False, "connection refused"),
+            )
+            self.assertEqual(rc, 1)
+            self.assertEqual(res["status"], "ROLLED_BACK")
+            self.assertTrue(res["rolledBack"])
+            self.assertEqual(res["prevCommit"], "aaaaaaa")
+            self.assertEqual(res["failedCommit"], "bbbbbbb")
+            self.assertIn(["git", "reset", "--hard", "aaaaaaa000"], calls)
+            self.assertEqual(ingest_calls, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

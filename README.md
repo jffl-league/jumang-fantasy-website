@@ -280,4 +280,22 @@ npm run check:all
   - 修复 `src/pbp/pbp_export.py` 遇自由球员首发（`nflTeam == "FA"` / `proTeamId == 0`，如新人盟 W15 `Jauan Jennings`）误报 `ValueError: Unmapped NFL team: FA` 的问题，改为放行 `pro_team_id = None`，并兼容完赛 DNP（空 `0.0` 块 / `IR`/`OUT` / `projected == 0`）与缺 `statSourceId=1` 且 `projected == 0` 的首发球员，同时保留非 `FA` 非法球队缩写与有预测完赛缺实际分块的严格校验；
   - 对齐 `src/pbp/baseline.py` 的 `proTeamId == 0` 归一化为 `"FA"`，限定 `src/pbp/play_scoring.py` D/ST 吉祥物名称兜底仅对 `D/ST` 生效，并在 `src/league/reconcile.py` 中排除自由球员进入 `missingBlocks`；
   - 加固 `src/deploy/edgeone.py`：默认瞬态网络重试由 2 次提升至 4 次（最多 5 次尝试，指数退避 `10s / 20s / 40s / 60s`，新增 `--max-retries` 与单次 180s 超时捕获），扩展 Node/undici/EdgeOne 常见网络波动特征及 `check and set region failed` 识别；对疑似被 CLI 吞错掩盖的裸 `Invalid EDGEONE_PAGES_API_TOKEN` 复核重试 1 次（其它鉴权失败快速失败），补充离线单测。
-- [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。
+### 阶段 C：腾讯云自托管后端化与双环境运维
+
+- [x] **支持 Linux 仓库外凭据目录 `/etc/jffl/env.d/*.env` 加载**：
+  - 升级 [src/common/config.py](src/common/config.py) 的 `load_dotenv_if_present`，按 **`进程环境变量 > /etc/jffl/env.d/*.env（支持 JFFL_ENV_DIR 覆盖，按文件名字典序）> 项目根目录 .env`** 注入凭据；
+  - 目录缺失或无权限（如普通开发账号）时静默跳过，模板空值占位不覆盖后续回退，并补充离线单元测试 [tests/test_fetch_espn_auto.py](tests/test_fetch_espn_auto.py)。
+- [x] **升级数据存储层至 SQLite 3（WAL 模式）**：
+  - 新增 [src/db/](src/db/)（`schema.py` / `store.py` / `ingest.py` / `cli.py`）与统一 CLI `python -m src.cli db ingest|status`；
+  - 支持多盟文档库、历史周次快照留存（`league_snapshots`）、858 名球员结构化索引检索（`atlas_players`）与同步运行记录（`sync_runs`），保留现有 JSON 落盘兼容并补充离线单元测试 [tests/test_db.py](tests/test_db.py)。
+- [x] **新增 FastAPI 后端服务、PM2 双环境托管与回滚发布器**：
+  - 新增 [src/server/](src/server/)（`app.py` / `cli.py`）与 `python -m src.cli serve`，提供 `/api/health`、`/api/leagues`、`/api/league/{slug}`、`/api/report/{slug}`、`/api/pbp/{slug}`、`/api/atlas/players`、`/api/snapshots/{slug}`、`/api/sync/runs` 等接口（带 `ETag / 304` 与 `X-JFFL-Env`），并透明接管 `/data/*` 与 `/atlas/data/*`；
+  - 新增 [ecosystem.config.cjs](ecosystem.config.cjs)（`jffl-prod` `:8765` 与 `jffl-dev` `:8766` 双实例隔离库）及 [src/deploy/live.py](src/deploy/live.py)（`python -m src.cli release`：构建 → 入库 → 重载 → 健康验收 → 失败自动回滚），补充离线 ASGI 单测 [tests/test_server.py](tests/test_server.py)。
+- [ ] **Phase 1 上线与 EdgeOne 切流**：
+  - 管理员账号补齐 `sudo` 权限，填入 `/etc/jffl/env.d/main.env`（`coowner:jffl 640`）ESPN 凭据，并放行防火墙 TCP `80` / `443` / `8080`（隔离 `8765` / `8766` / `5432`）；
+  - 合入 PR #27 后在服务器安装 `fastapi` / `uvicorn` 至 `/srv/jffl/.venv`，配置 Nginx 双站（`:80` → `jffl-prod:8765`、`:8080` → `jffl-dev:8766`）并启动 PM2 双实例；
+  - 通过 IP 与 `/api/health` 验收 `prod` / `dev` 双站正常后，在 EdgeOne 控制台切换域名源站至腾讯云实现无感升级。
+- [ ] **Phase 2 本机定时同步迁移**：配置 `jffl` 服务账号的 `cron` / `systemd timer` 执行 6 检查点同步 + `db ingest` + 长图构建，稳定运行后暂停 GitHub Actions `Sync ESPN Data`。
+- [ ] **Phase 2 服务器安全与内存瘦身**：确认全员 SSH 公钥免密稳定后关闭 `PermitRootLogin` 与 `PasswordAuthentication`；确认无依赖后停用闲置 PostgreSQL 服务。
+- [ ] **Phase 2 通知与可选自动发版**：新增 `src/common/notify.py` 接入企业微信 / 飞书群机器人推送同步与告警结果（读取 `sync_runs`）；按需新增 `push prod` SSH 自动触发 `src.cli release` 工作流。
+- [ ] **后续功能规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。

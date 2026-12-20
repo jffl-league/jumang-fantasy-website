@@ -1,0 +1,51 @@
+'use strict';
+
+const path = require('node:path');
+
+const ROOT = process.env.JFFL_ROOT || __dirname;
+const DATA_DIR = process.env.JFFL_DATA_DIR || path.join(ROOT, 'data');
+const LOGS_DIR = process.env.JFFL_LOGS_DIR || path.join(ROOT, 'logs');
+const PYTHON_BIN = process.env.JFFL_PYTHON || path.join(ROOT, '.venv', 'bin', 'python');
+
+module.exports = {
+  apps: [
+    {
+      name: 'jffl-prod',
+      cwd: path.join(ROOT, '.live-release'),
+      script: PYTHON_BIN,
+      args: '-m src.cli serve --host 127.0.0.1 --port 8765 --env prod --auto-ingest',
+      interpreter: 'none',
+      instances: 1,
+      exec_mode: 'fork',
+      autorestart: true,
+      max_memory_restart: '600M',
+      env: {
+        JFFL_APP_ENV: 'prod',
+        JFFL_DB_PATH: path.join(DATA_DIR, 'prod.db'),
+        PYTHONUNBUFFERED: '1',
+      },
+      out_file: path.join(LOGS_DIR, 'pm2-prod.out.log'),
+      error_file: path.join(LOGS_DIR, 'pm2-prod.err.log'),
+      merge_logs: true,
+    },
+    {
+      name: 'jffl-dev',
+      cwd: ROOT,
+      script: PYTHON_BIN,
+      args: '-m src.cli serve --host 127.0.0.1 --port 8766 --env dev --auto-ingest',
+      interpreter: 'none',
+      instances: 1,
+      exec_mode: 'fork',
+      autorestart: true,
+      max_memory_restart: '600M',
+      env: {
+        JFFL_APP_ENV: 'dev',
+        JFFL_DB_PATH: path.join(DATA_DIR, 'dev.db'),
+        PYTHONUNBUFFERED: '1',
+      },
+      out_file: path.join(LOGS_DIR, 'pm2-dev.out.log'),
+      error_file: path.join(LOGS_DIR, 'pm2-dev.err.log'),
+      merge_logs: true,
+    },
+  ],
+};

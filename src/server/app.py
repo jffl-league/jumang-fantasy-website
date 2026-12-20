@@ -1,0 +1,472 @@
+"""FastAPI 应用：SQLite (WAL) 数据 API、ETag 缓存与静态站透明托管。"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from src.common.config import REPO_ROOT, get_default_league_slug
+from src.db.schema import default_db_path
+from src.db.store import SHARED_LEAGUE_SLUG, JfflStore, StoredDocument
+
+SHARED_DATA_MAP: dict[str, str] = {
+    "leagues.json": "leagues",
+    "bye-weeks.json": "bye-weeks",
+    "pbp-verified-events.json": "pbp-verified-events",
+}
+
+LEAGUE_DATA_MAP: dict[str, str] = {
+    "league.json": "league",
+    "friend-report.json": "friend-report",
+    "matchup-history.json": "matchup-history",
+    "pbp-manifest.json": "pbp-manifest",
+    "pbp-seed.json": "pbp-seed",
+    "pbp-snapshot.json": "pbp-snapshot",
+    "sync-status.json": "sync-status",
+    "scoring.json": "scoring",
+}
+
+ALLOWED_DATA_KINDS: frozenset[str] = frozenset(LEAGUE_DATA_MAP.values()) | {"bye-weeks"}
+
+
+@dataclass(frozen=True)
+class ServerConfig:
+    """FastAPI 服务运行配置。"""
+
+    root: Path
+    db_path: Path
+    site_dir: Path
+    env_name: str
+    default_league: str
+
+
+def _resolve_site_dir(root: Path, site_dir: Path | None) -> Path:
+    if site_dir is not None:
+        return site_dir.resolve()
+    env_site = os.environ.get("JFFL_SITE_DIR", "").strip()
+    if env_site:
+        return Path(env_site).resolve()
+    dist_dir = root / "dist"
+    if (dist_dir / "index.html").is_file():
+        return dist_dir.resolve()
+    return (root / "preview-fusion").resolve()
+
+
+def resolve_server_config(
+    *,
+    root: Path | None = None,
+    db_path: Path | None = None,
+    site_dir: Path | None = None,
+    env_name: str | None = None,
+) -> ServerConfig:
+    """解析服务配置（显式参数 > 环境变量 > 默认路径）。"""
+    env_root = os.environ.get("JFFL_ROOT", "").strip()
+    work_root = (
+        root.resolve()
+        if root is not None
+        else (Path(env_root).resolve() if env_root else REPO_ROOT)
+    )
+    resolved_db = db_path.resolve() if db_path is not None else default_db_path(work_root).resolve()
+    resolved_site = _resolve_site_dir(work_root, site_dir)
+    resolved_env = (
+        env_name.strip() if env_name is not None else os.environ.get("JFFL_APP_ENV", "dev").strip()
+    ) or "dev"
+    default_league = get_default_league_slug(work_root)
+    return ServerConfig(
+        root=work_root,
+        db_path=resolved_db,
+        site_dir=resolved_site,
+        env_name=resolved_env,
+        default_league=default_league,
+    )
+
+
+def _resolve_git_commit(root: Path) -> str | None:
+    """无子进程读取当前 Git 短 SHA（兼容普通仓库与 worktree `.git` 文件）。"""
+    dot_git = root / ".git"
+    try:
+        if dot_git.is_file():
+            raw = dot_git.read_text(encoding="utf-8").strip()
+            if not raw.startswith("gitdir:"):
+                return None
+            git_dir = Path(raw[len("gitdir:") :].strip())
+            if not git_dir.is_absolute():
+                git_dir = (root / git_dir).resolve()
+        elif dot_git.is_dir():
+            git_dir = dot_git
+        else:
+            return None
+
+        head_file = git_dir / "HEAD"
+        if not head_file.is_file():
+            return None
+        head = head_file.read_text(encoding="utf-8").strip()
+        if not head.startswith("ref: "):
+            return head[:7] if head else None
+        ref = head[len("ref: ") :].strip()
+        for candidate_dir in (git_dir, git_dir.parent.parent):
+            ref_file = candidate_dir / ref
+            if ref_file.is_file():
+                sha = ref_file.read_text(encoding="utf-8").strip()
+                return sha[:7] if sha else None
+            packed = candidate_dir / "packed-refs"
+            if packed.is_file():
+                for line in packed.read_text(encoding="utf-8").splitlines():
+                    if line.startswith("#") or " " not in line:
+                        continue
+                    sha, ref_name = line.split(" ", 1)
+                    if ref_name.strip() == ref:
+                        return sha.strip()[:7]
+    except OSError:
+        return None
+    return None
+
+
+def _etag_matches(header_value: str | None, etag: str) -> bool:
+    if not header_value:
+        return False
+    for token in header_value.split(","):
+        cleaned = token.strip()
+        if cleaned == "*" or cleaned == etag or cleaned == f"W/{etag}":
+            return True
+    return False
+
+
+def _raw_json_response(raw_json: str, digest_hex: str, request: Request) -> Response:
+    etag = f'"{digest_hex[:16]}"'
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return Response(content=raw_json, media_type="application/json; charset=utf-8", headers=headers)
+
+
+def _doc_response(doc: StoredDocument, request: Request) -> Response:
+    return _raw_json_response(doc.payload_json, doc.sha256, request)
+
+
+def _payload_response(payload: Any, request: Request) -> Response:
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return _raw_json_response(raw, digest, request)
+
+
+def _is_safe_segment(segment: str) -> bool:
+    if not segment or segment in (".", ".."):
+        return False
+    return "/" not in segment and "\\" not in segment and "\x00" not in segment
+
+
+def _safe_static_file(base: Path, *parts: str) -> Path | None:
+    if not all(_is_safe_segment(p) for p in parts):
+        return None
+    try:
+        resolved_base = base.resolve()
+        target = resolved_base.joinpath(*parts).resolve()
+        if not target.is_relative_to(resolved_base) or not target.is_file():
+            return None
+    except OSError:
+        return None
+    return target
+
+
+def _open_store_if_ready(config: ServerConfig) -> JfflStore | None:
+    if not config.db_path.is_file():
+        return None
+    return JfflStore(config.db_path)
+
+
+def _serve_league_doc(
+    config: ServerConfig,
+    slug: str,
+    kind: str,
+    request: Request,
+    *,
+    season: int | None = None,
+    week: int | None = None,
+) -> Response:
+    store = _open_store_if_ready(config)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Database not initialized")
+    with store:
+        if season is not None and week is not None:
+            doc = store.get_snapshot(slug, season, week, kind)
+        else:
+            doc = store.get_document(slug, kind)
+    if doc is None:
+        raise HTTPException(status_code=404, detail=f"Document not found: {slug}/{kind}")
+    return _doc_response(doc, request)
+
+
+def _register_api_routes(app: FastAPI, config: ServerConfig) -> None:
+    @app.get("/api/health")
+    def health() -> JSONResponse:
+        store = _open_store_if_ready(config)
+        db_summary: dict[str, Any] | None = None
+        if store is not None:
+            with store:
+                db_summary = store.status_summary()
+        return JSONResponse(
+            {
+                "status": "ok",
+                "env": config.env_name,
+                "commit": _resolve_git_commit(config.root),
+                "defaultLeague": config.default_league,
+                "siteDir": str(config.site_dir),
+                "dbReady": db_summary is not None,
+                "db": db_summary,
+            }
+        )
+
+    @app.get("/api/leagues")
+    def api_leagues(request: Request) -> Response:
+        return _serve_league_doc(config, SHARED_LEAGUE_SLUG, "leagues", request)
+
+    @app.get("/api/league")
+    def api_default_league(
+        request: Request,
+        season: int | None = None,
+        week: int | None = None,
+    ) -> Response:
+        return _serve_league_doc(
+            config, config.default_league, "league", request, season=season, week=week
+        )
+
+    @app.get("/api/league/{slug}")
+    def api_league(
+        slug: str,
+        request: Request,
+        season: int | None = None,
+        week: int | None = None,
+    ) -> Response:
+        return _serve_league_doc(config, slug, "league", request, season=season, week=week)
+
+    @app.get("/api/report")
+    def api_default_report(
+        request: Request,
+        season: int | None = None,
+        week: int | None = None,
+    ) -> Response:
+        return _serve_league_doc(
+            config, config.default_league, "friend-report", request, season=season, week=week
+        )
+
+    @app.get("/api/report/{slug}")
+    def api_report(
+        slug: str,
+        request: Request,
+        season: int | None = None,
+        week: int | None = None,
+    ) -> Response:
+        return _serve_league_doc(config, slug, "friend-report", request, season=season, week=week)
+
+    @app.get("/api/pbp/{slug}")
+    def api_pbp(
+        slug: str,
+        request: Request,
+        season: int | None = None,
+        week: int | None = None,
+    ) -> Response:
+        return _serve_league_doc(config, slug, "pbp-snapshot", request, season=season, week=week)
+
+    @app.get("/api/data/{slug}/{kind}")
+    def api_data(
+        slug: str,
+        kind: str,
+        request: Request,
+        season: int | None = None,
+        week: int | None = None,
+    ) -> Response:
+        if kind not in ALLOWED_DATA_KINDS:
+            raise HTTPException(status_code=404, detail=f"Unsupported data kind: {kind}")
+        target_slug = SHARED_LEAGUE_SLUG if kind == "bye-weeks" else slug
+        return _serve_league_doc(config, target_slug, kind, request, season=season, week=week)
+
+    @app.get("/api/snapshots/{slug}")
+    def api_snapshots(
+        slug: str,
+        season: int | None = None,
+        kind: str | None = None,
+    ) -> JSONResponse:
+        store = _open_store_if_ready(config)
+        if store is None:
+            raise HTTPException(status_code=503, detail="Database not initialized")
+        with store:
+            items = store.list_snapshots(slug, season=season, kind=kind)
+        return JSONResponse({"league": slug, "snapshots": items})
+
+    @app.get("/api/atlas/index")
+    def api_atlas_index(request: Request, season: int | None = None) -> Response:
+        store = _open_store_if_ready(config)
+        if store is None:
+            raise HTTPException(status_code=503, detail="Database not initialized")
+        with store:
+            doc = store.get_atlas_index(season=season)
+        if doc is None:
+            raise HTTPException(status_code=404, detail="Atlas index not found")
+        return _doc_response(doc, request)
+
+    @app.get("/api/atlas/players")
+    def api_atlas_players(
+        request: Request,
+        season: int | None = None,
+        pos: str | None = None,
+        raw_pos: str | None = None,
+        team: str | None = None,
+        q: str | None = None,
+        league: str = "elite",
+        limit: int = Query(default=100, ge=1, le=1000),
+        offset: int = Query(default=0, ge=0),
+    ) -> Response:
+        store = _open_store_if_ready(config)
+        if store is None:
+            raise HTTPException(status_code=503, detail="Database not initialized")
+        with store:
+            result = store.query_atlas_players(
+                season=season,
+                position=pos,
+                raw_position=raw_pos,
+                team=team,
+                q=q,
+                league=league,
+                limit=limit,
+                offset=offset,
+            )
+        return _payload_response(result, request)
+
+    @app.get("/api/atlas/players/{player_id}")
+    def api_atlas_player(
+        player_id: str,
+        request: Request,
+        season: int | None = None,
+    ) -> Response:
+        store = _open_store_if_ready(config)
+        if store is None:
+            raise HTTPException(status_code=503, detail="Database not initialized")
+        with store:
+            player = store.get_atlas_player(player_id, season=season)
+        if player is None:
+            raise HTTPException(status_code=404, detail=f"Player not found: {player_id}")
+        return _payload_response(player, request)
+
+    @app.get("/api/sync/runs")
+    def api_sync_runs(
+        league: str | None = None,
+        limit: int = Query(default=20, ge=1, le=200),
+    ) -> JSONResponse:
+        store = _open_store_if_ready(config)
+        if store is None:
+            raise HTTPException(status_code=503, detail="Database not initialized")
+        with store:
+            runs = store.list_sync_runs(league_slug=league, limit=limit)
+        return JSONResponse({"runs": runs})
+
+
+def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
+    @app.get("/data/{filename}")
+    def data_root_compat(filename: str, request: Request) -> Response:
+        if not _is_safe_segment(filename):
+            raise HTTPException(status_code=404, detail="Not found")
+        target: tuple[str, str] | None = None
+        if filename in SHARED_DATA_MAP:
+            target = (SHARED_LEAGUE_SLUG, SHARED_DATA_MAP[filename])
+        elif filename in LEAGUE_DATA_MAP:
+            target = (config.default_league, LEAGUE_DATA_MAP[filename])
+        if target is not None:
+            store = _open_store_if_ready(config)
+            if store is not None:
+                with store:
+                    doc = store.get_document(target[0], target[1])
+                if doc is not None:
+                    return _doc_response(doc, request)
+        fallback = _safe_static_file(config.site_dir / "data", filename)
+        if fallback is not None:
+            return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
+        raise HTTPException(status_code=404, detail="Not found")
+
+    @app.get("/data/{slug}/{filename}")
+    def data_league_compat(slug: str, filename: str, request: Request) -> Response:
+        if not _is_safe_segment(slug) or not _is_safe_segment(filename):
+            raise HTTPException(status_code=404, detail="Not found")
+        if filename in LEAGUE_DATA_MAP:
+            store = _open_store_if_ready(config)
+            if store is not None:
+                with store:
+                    doc = store.get_document(slug, LEAGUE_DATA_MAP[filename])
+                if doc is not None:
+                    return _doc_response(doc, request)
+        fallback = _safe_static_file(config.site_dir / "data", slug, filename)
+        if fallback is not None:
+            return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
+        raise HTTPException(status_code=404, detail="Not found")
+
+    @app.get("/atlas/data/atlas-index.json")
+    def atlas_index_compat(request: Request) -> Response:
+        store = _open_store_if_ready(config)
+        if store is not None:
+            with store:
+                doc = store.get_atlas_index()
+            if doc is not None:
+                return _doc_response(doc, request)
+        fallback = _safe_static_file(config.site_dir / "atlas" / "data", "atlas-index.json")
+        if fallback is not None:
+            return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
+        raise HTTPException(status_code=404, detail="Not found")
+
+    @app.get("/atlas/data/players-{pos}.json")
+    def atlas_pos_compat(pos: str, request: Request) -> Response:
+        if not _is_safe_segment(pos):
+            raise HTTPException(status_code=404, detail="Not found")
+        store = _open_store_if_ready(config)
+        if store is not None:
+            with store:
+                bundle = store.get_atlas_position_bundle(pos)
+            if bundle is not None:
+                return _payload_response(bundle, request)
+        fallback = _safe_static_file(
+            config.site_dir / "atlas" / "data", f"players-{pos.lower()}.json"
+        )
+        if fallback is not None:
+            return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+def create_app(config: ServerConfig) -> FastAPI:
+    """构建并返回完整的 FastAPI 实例（API + DB 透明数据路由 + 静态站）。"""
+    app = FastAPI(title="JFFL Server", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+    @app.middleware("http")
+    async def cache_and_env_headers(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        response = await call_next(request)
+        path = request.url.path
+        if path.startswith("/api/"):
+            response.headers["X-JFFL-Env"] = config.env_name
+        elif path.startswith("/bundles/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif path == "/sw.js":
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    _register_api_routes(app, config)
+    _register_data_compat_routes(app, config)
+
+    if config.site_dir.is_dir():
+        app.mount("/", StaticFiles(directory=str(config.site_dir), html=True), name="static")
+
+    return app
+
+
+def app_from_env() -> FastAPI:
+    """供 uvicorn `--factory src.server.app:app_from_env` 调用的工厂函数。"""
+    return create_app(resolve_server_config())

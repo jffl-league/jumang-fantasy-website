@@ -1,4 +1,4 @@
-"""项目配置文件、双层规则合并、LeagueContext 与根目录 .env 加载（进程环境变量优先级始终最高）。"""
+"""项目配置文件、双层规则合并、LeagueContext 与凭据加载（进程环境变量 > /etc/jffl/env.d/*.env > 根目录 .env）。"""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_SYSTEM_ENV_DIR = Path("/etc/jffl/env.d")
 
 
 @dataclass(frozen=True)
@@ -246,15 +247,9 @@ def resolve_league_context(root: Path | None = None, league: str | None = None) 
     )
 
 
-def load_dotenv_if_present(root: Path) -> bool:
-    """若项目根目录存在 .env，将其中的键值对注入当前进程环境变量（不覆盖已有变量）。"""
-    env_file = root / ".env"
-    if not env_file.is_file():
-        return False
-    try:
-        content = env_file.read_text(encoding="utf-8")
-    except OSError:
-        return False
+def _parse_dotenv_lines(content: str) -> dict[str, str]:
+    """解析 dotenv 文本为键值对（跳过空行与注释，剥离可选 export 与成对引号）。"""
+    parsed: dict[str, str] = {}
     for raw_line in content.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
@@ -270,5 +265,66 @@ def load_dotenv_if_present(root: Path) -> bool:
             continue
         if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
             val = val[1:-1]
-        os.environ.setdefault(key, val)
-    return True
+        parsed[key] = val
+    return parsed
+
+
+def _read_env_file(path: Path) -> dict[str, str] | None:
+    """读取单个 env 文件；文件不存在或无权限等 OSError 时返回 None。"""
+    try:
+        if not path.is_file():
+            return None
+        content = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return _parse_dotenv_lines(content)
+
+
+def _resolve_system_env_dir(env_dir: Path | None) -> Path | None:
+    """解析系统级凭据目录（支持显式参数与 JFFL_ENV_DIR 覆盖）。"""
+    if env_dir is not None:
+        return env_dir
+    if "JFFL_ENV_DIR" in os.environ:
+        raw = os.environ["JFFL_ENV_DIR"].strip()
+        return Path(raw) if raw else None
+    return DEFAULT_SYSTEM_ENV_DIR if os.name == "posix" else None
+
+
+def _load_system_env_dir(env_dir: Path | None) -> tuple[bool, dict[str, str]]:
+    """按文件名字典序读取 *.env；目录缺失或无权限时静默跳过。"""
+    if env_dir is None:
+        return False, {}
+    try:
+        env_files = sorted(env_dir.glob("*.env"))
+    except OSError:
+        return False, {}
+    loaded_any = False
+    merged: dict[str, str] = {}
+    for env_file in env_files:
+        parsed = _read_env_file(env_file)
+        if parsed is None:
+            continue
+        loaded_any = True
+        for key, val in parsed.items():
+            if val != "":
+                merged[key] = val
+    return loaded_any, merged
+
+
+def _inject_env_defaults(values: dict[str, str]) -> None:
+    """将非空键值对注入进程环境变量（不覆盖已存在的非空值）。"""
+    for key, val in values.items():
+        if val != "" and not os.environ.get(key):
+            os.environ[key] = val
+
+
+def load_dotenv_if_present(root: Path, *, env_dir: Path | None = None) -> bool:
+    """按优先级加载凭据：进程环境变量 > /etc/jffl/env.d/*.env > 项目根目录 .env。"""
+    sys_loaded, sys_values = _load_system_env_dir(_resolve_system_env_dir(env_dir))
+    _inject_env_defaults(sys_values)
+
+    local_values = _read_env_file(root / ".env")
+    if local_values is not None:
+        _inject_env_defaults(local_values)
+
+    return sys_loaded or (local_values is not None)
