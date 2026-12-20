@@ -3,3 +3,5 @@ pyarrow==26.0.1
 duckdb==2.0.1
 tzdata==2026.6
 requests>=2.31,<3
+fastapi>=0.115,<1
+uvicorn[standard]>=0.32,<1

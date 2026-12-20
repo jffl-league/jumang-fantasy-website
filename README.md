@@ -286,4 +286,7 @@ npm run check:all
 - [x] **升级数据存储层至 SQLite 3（WAL 模式）**：
   - 新增 [src/db/](src/db/)（`schema.py` / `store.py` / `ingest.py` / `cli.py`）与统一 CLI `python -m src.cli db ingest|status`；
   - 支持多盟文档库、历史周次快照留存（`league_snapshots`）、858 名球员结构化索引检索（`atlas_players`）与同步运行记录（`sync_runs`），保留现有 JSON 落盘兼容并补充离线单元测试 [tests/test_db.py](tests/test_db.py)。
+- [x] **新增 FastAPI 后端服务、PM2 双环境托管与回滚发布器**：
+  - 新增 [src/server/](src/server/)（`app.py` / `cli.py`）与 `python -m src.cli serve`，提供 `/api/health`、`/api/leagues`、`/api/league/{slug}`、`/api/report/{slug}`、`/api/pbp/{slug}`、`/api/atlas/players`、`/api/snapshots/{slug}`、`/api/sync/runs` 等接口（带 `ETag / 304` 与 `X-JFFL-Env`），并透明接管 `/data/*` 与 `/atlas/data/*`；
+  - 新增 [ecosystem.config.cjs](ecosystem.config.cjs)（`jffl-prod` `:8765` 与 `jffl-dev` `:8766` 双实例隔离库）及 [src/deploy/live.py](src/deploy/live.py)（`python -m src.cli release`：构建 → 入库 → 重载 → 健康验收 → 失败自动回滚），补充离线 ASGI 单测 [tests/test_server.py](tests/test_server.py)。
 - [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。
