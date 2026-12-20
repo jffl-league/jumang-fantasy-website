@@ -114,7 +114,8 @@ class TestCheckpointWindow(unittest.TestCase):
 class TestCredentialsAndDotenv(unittest.TestCase):
     def test_load_dotenv_missing_returns_false(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertFalse(load_dotenv_if_present(Path(tmp)))
+            with mock.patch.dict(os.environ, {"JFFL_ENV_DIR": ""}, clear=False):
+                self.assertFalse(load_dotenv_if_present(Path(tmp)))
 
     def test_load_dotenv_parses_and_preserves_env_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -131,7 +132,9 @@ class TestCredentialsAndDotenv(unittest.TestCase):
                 + "\n",
                 encoding="utf-8",
             )
-            with mock.patch.dict(os.environ, {"ESPN_SWID": "%7BFROM-OS%7D"}, clear=True):
+            with mock.patch.dict(
+                os.environ, {"ESPN_SWID": "%7BFROM-OS%7D", "JFFL_ENV_DIR": ""}, clear=True
+            ):
                 loaded = load_dotenv_if_present(root)
                 self.assertTrue(loaded)
                 # Pre-existing OS env must win over .env
@@ -141,6 +144,78 @@ class TestCredentialsAndDotenv(unittest.TestCase):
                 swid, s2 = read_cookies()
                 self.assertEqual(swid, "{FROM-OS}")
                 self.assertEqual(s2, "from-dotenv-s2")
+
+    def test_load_dotenv_three_tier_precedence_and_env_d_ordering(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "repo"
+            env_d = base / "env.d"
+            root.mkdir()
+            env_d.mkdir()
+            (env_d / "01-main.env").write_text(
+                "\n".join(
+                    [
+                        "ESPN_SWID=from-01",
+                        "ESPN_S2=from-01-s2",
+                        "EDGEONE_API_TOKEN=",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (env_d / "02-override.env").write_text(
+                "ESPN_S2=from-02-s2\n",
+                encoding="utf-8",
+            )
+            (root / ".env").write_text(
+                "\n".join(
+                    [
+                        "ESPN_SWID=from-local",
+                        "ESPN_S2=from-local-s2",
+                        "EDGEONE_API_TOKEN=from-local-token",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {"ESPN_SWID": "from-os"}, clear=True):
+                loaded = load_dotenv_if_present(root, env_dir=env_d)
+                self.assertTrue(loaded)
+                # Tier 1: os.environ wins over env.d and .env
+                self.assertEqual(os.environ["ESPN_SWID"], "from-os")
+                # Tier 2: env.d wins over .env, and later filename overrides earlier
+                self.assertEqual(os.environ["ESPN_S2"], "from-02-s2")
+                # Empty placeholder in env.d does not block Tier 3 fallback
+                self.assertEqual(os.environ["EDGEONE_API_TOKEN"], "from-local-token")
+
+    def test_load_dotenv_uses_jffl_env_dir_env_var(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "repo"
+            env_d = base / "custom_env_d"
+            root.mkdir()
+            env_d.mkdir()
+            (env_d / "main.env").write_text("ESPN_S2=from-env-dir-var\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"JFFL_ENV_DIR": str(env_d)}, clear=True):
+                loaded = load_dotenv_if_present(root)
+                self.assertTrue(loaded)
+                self.assertEqual(os.environ["ESPN_S2"], "from-env-dir-var")
+
+    def test_load_dotenv_skips_unreadable_env_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "repo"
+            env_d = base / "locked_env_d"
+            root.mkdir()
+            env_d.mkdir()
+            (root / ".env").write_text("ESPN_S2=from-local-fallback\n", encoding="utf-8")
+            with (
+                mock.patch.dict(os.environ, {}, clear=True),
+                mock.patch.object(Path, "glob", side_effect=PermissionError("denied")),
+            ):
+                loaded = load_dotenv_if_present(root, env_dir=env_d)
+                self.assertTrue(loaded)
+                self.assertEqual(os.environ["ESPN_S2"], "from-local-fallback")
 
     def test_cookie_problem_and_redact(self) -> None:
         self.assertIsNone(cookie_problem("{ABC-123}", "valid_s2_token"))

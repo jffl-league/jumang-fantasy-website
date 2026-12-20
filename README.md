@@ -280,4 +280,7 @@ npm run check:all
   - 修复 `src/pbp/pbp_export.py` 遇自由球员首发（`nflTeam == "FA"` / `proTeamId == 0`，如新人盟 W15 `Jauan Jennings`）误报 `ValueError: Unmapped NFL team: FA` 的问题，改为放行 `pro_team_id = None`，并兼容完赛 DNP（空 `0.0` 块 / `IR`/`OUT` / `projected == 0`）与缺 `statSourceId=1` 且 `projected == 0` 的首发球员，同时保留非 `FA` 非法球队缩写与有预测完赛缺实际分块的严格校验；
   - 对齐 `src/pbp/baseline.py` 的 `proTeamId == 0` 归一化为 `"FA"`，限定 `src/pbp/play_scoring.py` D/ST 吉祥物名称兜底仅对 `D/ST` 生效，并在 `src/league/reconcile.py` 中排除自由球员进入 `missingBlocks`；
   - 加固 `src/deploy/edgeone.py`：默认瞬态网络重试由 2 次提升至 4 次（最多 5 次尝试，指数退避 `10s / 20s / 40s / 60s`，新增 `--max-retries` 与单次 180s 超时捕获），扩展 Node/undici/EdgeOne 常见网络波动特征及 `check and set region failed` 识别；对疑似被 CLI 吞错掩盖的裸 `Invalid EDGEONE_PAGES_API_TOKEN` 复核重试 1 次（其它鉴权失败快速失败），补充离线单测。
+- [x] **支持 Linux 仓库外凭据目录 `/etc/jffl/env.d/*.env` 加载**：
+  - 升级 [src/common/config.py](src/common/config.py) 的 `load_dotenv_if_present`，按 **`进程环境变量 > /etc/jffl/env.d/*.env（支持 JFFL_ENV_DIR 覆盖，按文件名字典序）> 项目根目录 .env`** 注入凭据；
+  - 目录缺失或无权限（如普通开发账号）时静默跳过，模板空值占位不覆盖后续回退，并补充离线单元测试 [tests/test_fetch_espn_auto.py](tests/test_fetch_espn_auto.py)。
 - [ ] **后续规划**：D/ST 范特西专项图鉴、周报阵容点击直达球员图鉴、跨赛季切换（待 2027 新赛季开始后接入）。
