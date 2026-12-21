@@ -1707,3 +1707,73 @@ test('match-detail orderStarters aligns slots for 15-slot and 14-slot leagues an
   assert.doesNotMatch(rosterHtml, /FA · /);
   assert.doesNotMatch(rosterHtml, /null/);
 });
+
+test('pbp-chart sha256Hex matches Node SHA-256 across empty, multi-block, and UTF-8 inputs', () => {
+  const cases = ['', 'abc', 'a'.repeat(64), 'jffl-block-'.repeat(20), '巨蟒范特西季后赛W15'];
+  const enc = new TextEncoder();
+  for (const input of cases) {
+    const bytes = enc.encode(input);
+    const expected = crypto.createHash('sha256').update(bytes).digest('hex');
+    assert.equal(PbpChart.sha256Hex(bytes), expected);
+  }
+});
+
+test('standings oddsLabel shows 100%/0% when locked and preserves >99%/<1% otherwise', () => {
+  assert.equal(Standings.oddsLabel(1), '>99%');
+  assert.equal(Standings.oddsLabel(0), '<1%');
+  assert.equal(Standings.oddsLabel(1, { locked: true }), '100%');
+  assert.equal(Standings.oddsLabel(0, { locked: true }), '0%');
+  assert.equal(Standings.oddsLabel(0.994, { locked: true }), '>99%');
+  assert.equal(Standings.oddsLabel(0.004, { locked: true }), '<1%');
+
+  const leagueData = {
+    playoffs: { teamCount: 7 },
+    divisions: [{ id: 1, name: 'Division A' }],
+    rules: { divisions: 4, relegation: { enabled: true, teams: 4, relegated: 3 } },
+    oddsModel: { status: 'ready', remainingGames: 0 },
+  };
+  const teams = Array.from({ length: 16 }, (_, i) => ({
+    id: i + 1,
+    rank: i + 1,
+    name: `Team ${i + 1}`,
+  }));
+  const clinchedRow = Standings.standingsRow(
+    {
+      id: 1,
+      rank: 1,
+      name: 'Top Seed',
+      divisionId: 1,
+      wins: 12,
+      losses: 2,
+      ties: 0,
+      pointsFor: 2500,
+      pointsAgainst: 2100,
+      playoffOdds: 1.0,
+      divisionTitleOdds: 1.0,
+      qualification: { divisionClinched: true, playoffClinched: true, eliminated: false },
+    },
+    { league: leagueData, teams, manager: () => 'Mgr' }
+  );
+  assert.match(clinchedRow, />100%<\/strong>/);
+  assert.match(clinchedRow, /分区冠 100%/);
+
+  const elimRow = Standings.standingsRow(
+    {
+      id: 8,
+      rank: 8,
+      name: 'Out Seed',
+      divisionId: 1,
+      wins: 5,
+      losses: 9,
+      ties: 0,
+      pointsFor: 1900,
+      pointsAgainst: 2200,
+      playoffOdds: 0.0,
+      divisionTitleOdds: 0.0,
+      qualification: { divisionClinched: false, playoffClinched: false, eliminated: true },
+    },
+    { league: leagueData, teams, manager: () => 'Mgr' }
+  );
+  assert.match(elimRow, />0%<\/strong>/);
+  assert.match(elimRow, /分区冠 0%/);
+});

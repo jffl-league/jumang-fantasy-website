@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import tempfile
 import unittest
@@ -213,6 +214,59 @@ class TestFastApiServer(unittest.TestCase):
             st_js, hdr_js, _ = _asgi_get(app, "/bundles/main-abc.js")
             self.assertEqual(st_js, 200)
             self.assertIn("immutable", hdr_js.get("cache-control", ""))
+
+    def test_pbp_manifest_sha256_matches_served_snapshot_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, db_path, site_dir, _ = self._setup_app(tmp, ingest=False)
+            data_dir = root / "preview-fusion" / "data"
+            pretty_snapshot = json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "season": 2026,
+                    "week": 15,
+                    "matchups": [{"id": 114, "pbpCurve": {"points": []}}],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            disk_sha = hashlib.sha256(pretty_snapshot.encode("utf-8")).hexdigest()
+            (data_dir / "pbp-snapshot.json").write_text(pretty_snapshot, encoding="utf-8")
+            (data_dir / "pbp-manifest.json").write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "season": 2026,
+                        "week": 15,
+                        "snapshotFile": "pbp-snapshot.json",
+                        "snapshotSha256": disk_sha,
+                        "allowedIds": [114],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            ingest_workspace(root, db_path=db_path)
+            app = create_app(
+                ServerConfig(
+                    root=root,
+                    db_path=db_path,
+                    site_dir=site_dir,
+                    env_name="dev",
+                    default_league="elite",
+                )
+            )
+            st_m, _, body_m = _asgi_get(app, "/data/pbp-manifest.json")
+            st_s, _, body_s = _asgi_get(app, "/data/pbp-snapshot.json")
+            self.assertEqual(st_m, 200)
+            self.assertEqual(st_s, 200)
+            manifest = json.loads(body_m.decode("utf-8"))
+            served_sha = hashlib.sha256(body_s).hexdigest()
+            self.assertEqual(manifest["snapshotSha256"], served_sha)
+            # Disk file hash remains unchanged so build-long.cjs stays consistent.
+            self.assertEqual(
+                hashlib.sha256((data_dir / "pbp-snapshot.json").read_bytes()).hexdigest(),
+                disk_sha,
+            )
 
 
 class TestLiveRelease(unittest.TestCase):

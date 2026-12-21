@@ -341,8 +341,18 @@
     delete $('#detail-content').dataset.openMatchId;
     const t = byIdFn(id);
     if (!t) return;
+    const regularSeasonComplete =
+      leagueData.oddsModel?.status === 'ready' && leagueData.oddsModel.remainingGames === 0;
+    const q = t.qualification || {};
+    const playoffLocked = Boolean(
+      regularSeasonComplete || q.playoffClinched || q.divisionClinched || q.eliminated
+    );
+    const divisionLocked = Boolean(regularSeasonComplete || q.divisionClinched || q.eliminated);
+    const modelNote = regularSeasonComplete
+      ? `常规赛已结束，以上为最终席位结果（${stamp(leagueData.oddsModel?.sourceAsOf)}）。`
+      : `基于 ${stamp(leagueData.oddsModel?.sourceAsOf)} 的快照；不代表锁定或出局。`;
     show(
-      `<div class="team-profile"><h2>${esc(t.name)}</h2><p>经理：${esc(managerFn(t))}</p><p>ESPN 昵称：${esc(nicknameFn(t) || '未提供')}</p><p>排名 ${t.rank ?? '—'} · ${t.wins} 胜 ${t.losses} 负 ${t.ties} 平</p><p>总得分 ${fixed(t.pointsFor)} · 总失分 ${fixed(t.pointsAgainst)}</p>${leagueData.oddsModel?.status === 'ready' ? `<div class="team-model-summary"><b>JFFL 模型估计</b><p>晋级概率 ${esc(st.oddsLabel(t.playoffOdds))} · 分区冠军 ${esc(st.oddsLabel(t.divisionTitleOdds))}</p><p>最可能战绩 ${st.recordText(t.projectedRecord)} · 平均预期胜场 ${fixed(t.expectedWins)}</p><small>基于 ${stamp(leagueData.oddsModel.sourceAsOf)} 的快照；不代表锁定或出局。</small></div>` : ''}</div><p class="section-note">第 ${leagueData.week} 周 · ${stamp(leagueData.syncedAt)}（北京时间）</p>${roster(t)}`,
+      `<div class="team-profile"><h2>${esc(t.name)}</h2><p>经理：${esc(managerFn(t))}</p><p>ESPN 昵称：${esc(nicknameFn(t) || '未提供')}</p><p>排名 ${t.rank ?? '—'} · ${t.wins} 胜 ${t.losses} 负 ${t.ties} 平</p><p>总得分 ${fixed(t.pointsFor)} · 总失分 ${fixed(t.pointsAgainst)}</p>${leagueData.oddsModel?.status === 'ready' ? `<div class="team-model-summary"><b>JFFL 模型估计</b><p>晋级概率 ${esc(st.oddsLabel(t.playoffOdds, { locked: playoffLocked }))} · 分区冠军 ${esc(st.oddsLabel(t.divisionTitleOdds, { locked: divisionLocked }))}</p><p>最可能战绩 ${st.recordText(t.projectedRecord)} · 平均预期胜场 ${fixed(t.expectedWins)}</p><small>${modelNote}</small></div>` : ''}</div><p class="section-note">第 ${leagueData.week} 周 · ${stamp(leagueData.syncedAt)}（北京时间）</p>${roster(t)}`,
       'TEAM & ROSTER · ESPN'
     );
   }

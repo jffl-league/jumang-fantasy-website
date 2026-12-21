@@ -103,8 +103,12 @@
     return `近期：${{ WIN: 'W', LOSS: 'L', TIE: 'T' }[s.streakType] || '—'}${s.streakLength}`;
   };
 
-  function oddsLabel(p) {
+  function oddsLabel(p, { locked = false } = {}) {
     if (typeof p !== 'number' || !Number.isFinite(p)) return '—';
+    if (locked) {
+      if (p <= 0) return '0%';
+      if (p >= 1) return '100%';
+    }
     if (p < 0.01) return '<1%';
     if (p > 0.99) return '>99%';
     return Math.round(p * 100) + '%';
@@ -176,19 +180,25 @@
           ? (tenths(t.pointsFor) - tenths(t.pointsAgainst)) / 10
           : null;
     const extra = root.JFFLFusion?.advancement ? root.JFFLFusion.advancement(t, stamp) : '';
+    const regularSeasonComplete =
+      leagueData.oddsModel?.status === 'ready' && leagueData.oddsModel.remainingGames === 0;
+    const q = t.qualification || {};
+    const playoffLocked = Boolean(
+      regularSeasonComplete || q.playoffClinched || q.divisionClinched || q.eliminated
+    );
+    const divisionLocked = Boolean(regularSeasonComplete || q.divisionClinched || q.eliminated);
     const cutoff = t.rank === leagueData.playoffs?.teamCount,
       relegationCutoff =
         rules.relegationEnabled && t.rank === teamList.length - rules.relegationTeams,
       seat = root.JFFLSeatStatus.classify(t, {
         teamCount: teamList.length,
         playoffPlaces: leagueData.playoffs?.teamCount || 7,
-        regularSeasonComplete:
-          leagueData.oddsModel?.status === 'ready' && leagueData.oddsModel.remainingGames === 0,
+        regularSeasonComplete,
         relegation: rules.relegation,
         thresholds: rules.seatThresholds,
         multiDivision: rules.multiDivision,
       });
-    return `<tr class="${cutoff ? 'qualification-cutoff' : ''} ${relegationCutoff ? 'relegation-cutoff' : ''}"><td class="seed-cell">#${t.rank ?? '—'}</td><td>${rankTeam(t, managerFn)}</td><td><strong>${esc(division?.name || '分区待确认')}</strong><small>分区 ${recordText(t.divisionRecord)}</small></td><td><strong>${recordText(t)}</strong> <span>(${winRate(t)})</span><small>${streakText(t)}</small></td><td><strong>${rankNumber(t.pointsFor)}</strong> / ${rankNumber(t.pointsAgainst)}<small class="${delta === null ? '' : delta >= 0 ? 'metric-positive' : 'metric-negative'}">净胜 ${delta === null ? '—' : (delta > 0 ? '+' : '') + rankNumber(delta)}</small></td><td><strong>${recordText(t.projectedRecord)}</strong><small>${typeof t.modelExpectedSeed === 'number' ? '平均种子 #' + t.modelExpectedSeed.toFixed(1) : '模型待更新'}</small></td><td><strong class="${oddsClass(t.playoffOdds)}">${esc(oddsLabel(t.playoffOdds))}</strong>${typeof t.playoffOdds === 'number' ? `<span class="odds-track" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, t.playoffOdds * 100))}%"></span></span>` : ''}<small>${rules.multiDivision ? '分区冠' : '头名'} ${esc(oddsLabel(t.divisionTitleOdds))}</small></td><td class="seat-cell ${extra ? 'has-advancement' : ''}"><span class="baseline-seat"><span class="seat-label seat-${seat.tone}" title="${esc(seat.reason)}"><span aria-hidden="true">${seat.icon}</span><span>${esc(seat.label)}</span></span><small>${esc(seat.detail)}</small></span>${extra ? `<span hidden class="friend-only">${extra}</span>` : ''}</td></tr>`;
+    return `<tr class="${cutoff ? 'qualification-cutoff' : ''} ${relegationCutoff ? 'relegation-cutoff' : ''}"><td class="seed-cell">#${t.rank ?? '—'}</td><td>${rankTeam(t, managerFn)}</td><td><strong>${esc(division?.name || '分区待确认')}</strong><small>分区 ${recordText(t.divisionRecord)}</small></td><td><strong>${recordText(t)}</strong> <span>(${winRate(t)})</span><small>${streakText(t)}</small></td><td><strong>${rankNumber(t.pointsFor)}</strong> / ${rankNumber(t.pointsAgainst)}<small class="${delta === null ? '' : delta >= 0 ? 'metric-positive' : 'metric-negative'}">净胜 ${delta === null ? '—' : (delta > 0 ? '+' : '') + rankNumber(delta)}</small></td><td><strong>${recordText(t.projectedRecord)}</strong><small>${typeof t.modelExpectedSeed === 'number' ? '平均种子 #' + t.modelExpectedSeed.toFixed(1) : '模型待更新'}</small></td><td><strong class="${oddsClass(t.playoffOdds)}">${esc(oddsLabel(t.playoffOdds, { locked: playoffLocked }))}</strong>${typeof t.playoffOdds === 'number' ? `<span class="odds-track" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, t.playoffOdds * 100))}%"></span></span>` : ''}<small>${rules.multiDivision ? '分区冠' : '头名'} ${esc(oddsLabel(t.divisionTitleOdds, { locked: divisionLocked }))}</small></td><td class="seat-cell ${extra ? 'has-advancement' : ''}"><span class="baseline-seat"><span class="seat-label seat-${seat.tone}" title="${esc(seat.reason)}"><span aria-hidden="true">${seat.icon}</span><span>${esc(seat.label)}</span></span><small>${esc(seat.detail)}</small></span>${extra ? `<span hidden class="friend-only">${extra}</span>` : ''}</td></tr>`;
   }
 
   function renderRanks(ctx) {
