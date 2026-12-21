@@ -18,6 +18,8 @@ from zoneinfo import ZoneInfo
 
 from src.common.config import load_league_config
 from src.common.io import atomic_write
+from src.common.logging import collect_runtime_secrets
+from src.common.protocol import redact
 from src.db.ingest import ingest_workspace
 from src.pbp.nflverse import ASSET_NAME, RELEASE_TAG, probe_release_etag
 
@@ -39,6 +41,35 @@ WEEK_OPEN_START_MIN = 18 * 60 + 5  # 18:05 BJT
 WEEK_OPEN_END_MIN = 18 * 60 + 25  # 18:25 BJT
 DEFAULT_PAUSE_FILE = Path("/etc/jffl/sync.paused")
 DEFAULT_ENV_FILE = Path("/etc/jffl/env.d/main.env")
+AUTO_SYNC_LOG_MAX_BYTES = 5 * 1024 * 1024
+AUTO_SYNC_LOG_BACKUPS = 3
+
+
+def _append_rotating_log(
+    path: Path,
+    line: str,
+    *,
+    max_bytes: int = AUTO_SYNC_LOG_MAX_BYTES,
+    backup_count: int = AUTO_SYNC_LOG_BACKUPS,
+) -> None:
+    """追加一行 UTF-8 日志并按大小安全轮转（无常驻文件句柄泄露）。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    encoded = (line + "\n").encode("utf-8")
+    if path.is_file() and path.stat().st_size + len(encoded) > max_bytes:
+        if backup_count > 0:
+            oldest = path.with_name(f"{path.name}.{backup_count}")
+            if oldest.exists():
+                oldest.unlink()
+            for idx in range(backup_count - 1, 0, -1):
+                src = path.with_name(f"{path.name}.{idx}")
+                dst = path.with_name(f"{path.name}.{idx + 1}")
+                if src.exists():
+                    src.replace(dst)
+            path.replace(path.with_name(f"{path.name}.1"))
+        else:
+            path.unlink()
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
 
 
 def _to_naive_utc(dt: datetime | None) -> datetime:
@@ -294,6 +325,9 @@ class AutoSyncScheduler:
         pause_file: Path | None = None,
         env_file: Path | None = None,
         state_file: Path | None = None,
+        log_file: Path | None = None,
+        log_max_bytes: int = AUTO_SYNC_LOG_MAX_BYTES,
+        log_backups: int = AUTO_SYNC_LOG_BACKUPS,
         season: int | None = None,
         enabled: bool = False,
         schedule_loader: Callable[[Path, int], list[tuple[date, datetime]]] | None = None,
@@ -309,6 +343,15 @@ class AutoSyncScheduler:
         self.pause_file = pause_file
         self.env_file = env_file
         self.state_file = state_file or (self.db_path.parent / "sync-scheduler-state.json")
+        if log_file is not None:
+            self.log_file = log_file.resolve()
+        elif self.db_path.parent.name == "data":
+            self.log_file = (self.db_path.parent.parent / "logs" / "auto-sync.log").resolve()
+        else:
+            self.log_file = (self.db_path.parent / "auto-sync.log").resolve()
+        self._log_max_bytes = max(128, int(log_max_bytes))
+        self._log_backups = max(0, int(log_backups))
+        self._last_logged_wait_key: tuple[str, str | None] | None = None
         if season is None:
             cfg = load_league_config(self.root)
             season = int(cfg.get("defaultSeason", 2026))
@@ -411,6 +454,32 @@ class AutoSyncScheduler:
                 last_run_detail=self._last_run_detail,
             )
 
+    def _log(self, level: str, message: str, *, now: datetime | None = None) -> None:
+        ts_utc = _to_naive_utc(now if now is not None else self._clock()).replace(microsecond=0)
+        ts_bjt = ts_utc.replace(tzinfo=UTC).astimezone(BJT_TZ).strftime("%Y-%m-%d %H:%M:%S BJT")
+        ts_iso = format_utc_iso(ts_utc) or ""
+        safe_msg = redact(message, *collect_runtime_secrets())
+        line = f"[{ts_bjt} | {ts_iso}] [{level}] {safe_msg}"
+        try:
+            _append_rotating_log(
+                self.log_file,
+                line,
+                max_bytes=self._log_max_bytes,
+                backup_count=self._log_backups,
+            )
+        except OSError:
+            pass
+        if self.enabled:
+            print(f"[AUTO-SYNC] {line}", flush=True)
+
+    def _log_wait_once(
+        self, key: tuple[str, str | None], level: str, message: str, *, now: datetime
+    ) -> None:
+        if self._last_logged_wait_key == key:
+            return
+        self._last_logged_wait_key = key
+        self._log(level, message, now=now)
+
     def start(self) -> bool:
         if not self.enabled:
             return False
@@ -420,11 +489,17 @@ class AutoSyncScheduler:
             self._stop_event.clear()
             lo, hi = self._startup_grace_range
             grace = self._rng.uniform(lo, hi) if hi > lo else max(0.0, lo)
-            self._startup_grace_until = _to_naive_utc(self._clock()) + timedelta(seconds=grace)
+            now = _to_naive_utc(self._clock())
+            self._startup_grace_until = now + timedelta(seconds=grace)
             self._phase = "startup_grace"
             t = threading.Thread(target=self._loop, name="jffl-auto-sync", daemon=True)
             self._thread = t
             t.start()
+            self._log(
+                "INFO",
+                f"scheduler started: season={self.season} grace={grace:.0f}s state_file={self.state_file}",
+                now=now,
+            )
             return True
 
     def stop(self, timeout: float = 2.0) -> None:
@@ -433,6 +508,7 @@ class AutoSyncScheduler:
             t = self._thread
         if t is not None and t.is_alive():
             t.join(timeout=timeout)
+            self._log("INFO", "scheduler stopped")
 
     def _apply_circuit_result(self, now: datetime, result: dict[str, Any]) -> None:
         reason = str(result.get("status") or "CIRCUIT_OPEN")
@@ -449,6 +525,10 @@ class AutoSyncScheduler:
             self._cooldown_until = now + timedelta(seconds=COOLDOWN_RATE_LIMIT_SECONDS)
             self._phase = "cooldown_rate_limit"
             self._last_run_detail = "触发限流/拒绝，自动冷却 6 小时"
+        self._last_logged_wait_key = None
+        self._log(
+            "ERROR", f"circuit tripped: status={reason} detail={self._last_run_detail}", now=now
+        )
         self._save_state()
 
     def _check_cooldown(self, now: datetime) -> str | None:
@@ -461,6 +541,8 @@ class AutoSyncScheduler:
             ):
                 self._cooldown_reason = None
                 self._auth_hold_env_mtime = None
+                self._last_logged_wait_key = None
+                self._log("INFO", "env updated, auth_hold cooldown cleared", now=now)
                 self._save_state()
                 return None
             self._phase = "cooldown_auth_hold"
@@ -471,6 +553,8 @@ class AutoSyncScheduler:
         if self._cooldown_reason is not None:
             self._cooldown_reason = None
             self._cooldown_until = None
+            self._last_logged_wait_key = None
+            self._log("INFO", "cooldown cleared, resuming normal schedule", now=now)
             self._save_state()
         return None
 
@@ -483,6 +567,8 @@ class AutoSyncScheduler:
         open_utc = compute_weekly_open_utc(gdate, season=self.season)
         if now < open_utc or now >= open_utc + timedelta(hours=6):
             return None
+        self._last_logged_wait_key = None
+        self._log("INFO", f"weekly open sync triggered: gameday={iso_day}", now=now)
         res = self._sync_runner()
         if res.get("circuitTripped"):
             self._apply_circuit_result(now, res)
@@ -492,6 +578,11 @@ class AutoSyncScheduler:
         self._last_run_status = str(res.get("status") or "OK")
         self._last_run_detail = f"开新周轻量刷新 ({iso_day})"
         self._phase = "week_opened"
+        self._log(
+            "INFO" if int(res.get("exitCode") or 0) == 0 else "WARN",
+            f"weekly open sync finished: gameday={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')}",
+            now=now,
+        )
         self._save_state()
         return "week_opened"
 
@@ -505,6 +596,11 @@ class AutoSyncScheduler:
             self._next_check_at = now + timedelta(seconds=wait_sec)
             self._phase = "retry_scheduled"
             self._last_run_detail = f"{detail}（{round(wait_sec / 60)} 分钟后第 {next_attempt}/{MAX_PROBE_RETRIES} 次复查）"
+            self._log(
+                "INFO",
+                f"retry scheduled: gameday={gdate.isoformat()} attempt={next_attempt}/{MAX_PROBE_RETRIES} wait={round(wait_sec / 60)}m nextCheckAtUtc={format_utc_iso(self._next_check_at)} detail={detail}",
+                now=now,
+            )
             return "retry_scheduled"
         self._target_gameday = None
         self._retry_attempt = 0
@@ -512,6 +608,11 @@ class AutoSyncScheduler:
         self._exhausted_date = gdate
         self._phase = "exhausted"
         self._last_run_detail = f"{gdate.isoformat()} 探测次数已满，停止今日重试"
+        self._log(
+            "WARN",
+            f"probe retries exhausted: gameday={gdate.isoformat()} detail={detail}",
+            now=now,
+        )
         return "exhausted"
 
     def run_once(self, *, now_utc: datetime | None = None) -> str:
@@ -521,18 +622,37 @@ class AutoSyncScheduler:
         with self._lock:
             if self.pause_file is not None and self.pause_file.exists():
                 self._phase = "paused"
+                self._log_wait_once(
+                    ("paused", None),
+                    "INFO",
+                    f"paused by sentinel file: {self.pause_file}",
+                    now=now,
+                )
                 return "paused_by_sentinel"
             if self._startup_grace_until is not None and now < self._startup_grace_until:
                 self._phase = "startup_grace"
                 return "startup_grace"
             cd = self._check_cooldown(now)
             if cd is not None:
+                until_s = format_utc_iso(self._cooldown_until)
+                self._log_wait_once(
+                    (cd, until_s),
+                    "WARN",
+                    f"in cooldown: reason={cd} untilUtc={until_s or 'env_update'}",
+                    now=now,
+                )
                 return cd
 
             games_pq = self.root / "_pbp_cache" / ASSET_NAME["games"]
             schedule = self._schedule_loader(games_pq, self.season)
             if not schedule:
                 self._phase = "idle_no_schedule"
+                self._log_wait_once(
+                    ("idle_no_schedule", None),
+                    "INFO",
+                    f"no schedule loaded from {games_pq}, staying idle",
+                    now=now,
+                )
                 return "idle_no_schedule"
 
             last_synced = self._last_synced_gameday
@@ -557,19 +677,33 @@ class AutoSyncScheduler:
                     self._target_gameday = gdate
                     self._next_check_at = effective_start
                     self._phase = "retry_scheduled" if self._retry_attempt > 0 else "waiting_window"
+                    next_iso = format_utc_iso(effective_start)
+                    self._log_wait_once(
+                        ("waiting_window", f"{iso_day}@{next_iso}"),
+                        "INFO",
+                        f"waiting window: gameday={iso_day} nextCheckAtUtc={next_iso} phase={self._phase}",
+                        now=now,
+                    )
                     return "waiting_window"
 
                 # Ignore stale game days older than 4 days
                 if now - kickoff_utc > timedelta(days=4):
                     continue
 
+                self._last_logged_wait_key = None
                 pbp_asset = ASSET_NAME["pbp"].format(season=self.season)
                 probe = self._probe_fn(RELEASE_TAG["pbp"], pbp_asset, self._last_pbp_etag)
                 p_status = str(probe.get("status") or "error")
+                self._log(
+                    "INFO",
+                    f"probe {RELEASE_TAG['pbp']}/{pbp_asset}: gameday={iso_day} status={p_status} etag={probe.get('etag')}",
+                    now=now,
+                )
                 if p_status in ("not_modified", "not_found", "error"):
                     return self._schedule_backoff(now, gdate, f"nflverse 暂未就绪 ({p_status})")
 
                 # Upstream PBP updated -> trigger single multi-league ESPN sync
+                self._log("INFO", f"sync pipeline triggered: gameday={iso_day}", now=now)
                 res = self._sync_runner()
                 if res.get("circuitTripped"):
                     self._apply_circuit_result(now, res)
@@ -586,20 +720,31 @@ class AutoSyncScheduler:
                     self._retry_attempt = 0
                     self._phase = "synced"
                     self._last_run_detail = f"{iso_day} 已随 nflverse PBP 更新同步完成"
+                    self._log(
+                        "INFO",
+                        f"sync pipeline completed: gameday={iso_day} status={self._last_run_status} etag={self._last_pbp_etag}",
+                        now=now,
+                    )
                     self._save_state()
                     return "synced"
 
+                self._log(
+                    "WARN",
+                    f"sync pipeline failed: gameday={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')}",
+                    now=now,
+                )
                 return self._schedule_backoff(now, gdate, f"同步异常 ({self._last_run_status})")
 
             self._target_gameday = None
             self._next_check_at = None
             self._phase = "idle"
+            self._log_wait_once(("idle", None), "INFO", "no upcoming game day, idle", now=now)
             return "idle"
 
     def _loop(self) -> None:
         while not self._stop_event.is_set():
             try:
                 self.run_once()
-            except Exception:
-                pass
+            except Exception as exc:
+                self._log("ERROR", f"scheduler loop exception: {type(exc).__name__}: {exc}")
             self._stop_event.wait(timeout=60.0)
