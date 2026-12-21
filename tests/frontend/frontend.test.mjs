@@ -831,6 +831,27 @@ test('consolation-ladder builds decoupled #8-BYE staggered bracket with exact-pa
   assert.deepEqual(flattenRanks(fullLive.rounds[2]), [8, 9, 10, 11, 12, 13, 14, 15, 16]);
   assert.equal(fullLive.rounds[2][0].top.ladderRank, 8);
   assert.equal(fullLive.rounds[2][1].top.ladderRank, 9);
+
+  // 6) Align with backend tier whitelist: LOSERS_BRACKET and CONSOLATION_LADDER advance normally
+  const altTierMatchups = w15Matchups.map((m, idx) =>
+    idx === 1
+      ? { ...m, playoffTierType: 'LOSERS_BRACKET' }
+      : idx === 2
+        ? { ...m, playoffTierType: 'CONSOLATION_LADDER' }
+        : m
+  );
+  const altLive = ConsolationLadder.buildPlan(
+    teams16,
+    { ...baseSettings, consolationMatchups: altTierMatchups },
+    15
+  );
+  assert.ok(altLive);
+  assert.equal(altLive.hasLiveW15, true);
+  assert.equal(altLive.pendingSync, false);
+  assert.equal(altLive.rounds[1][0].bottom.team.id, 109);
+  assert.equal(altLive.rounds[1][1].top.team.id, 110);
+  assert.equal(altLive.rounds[1][1].bottom.team.id, 112);
+  assert.equal(altLive.rounds[1][2].top.team.id, 111);
 });
 
 test('pwa install state hides when installed or standalone and handles native/iOS flows', () => {
