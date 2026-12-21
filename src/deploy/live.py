@@ -1,15 +1,18 @@
-"""生产/测试槽安全发布器：`python -m src.cli release`（拉取 → 构建 → 入库 → 重载 → 健康验收 → 失败自动回滚）。"""
+"""生产/测试槽安全发布器：`python -m src.cli release`（拉取 → 构建 → 保护数据 → 重载 → 健康验收 → 失败自动回滚）。"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +23,41 @@ from src.db.schema import default_db_path
 CmdRunner = Callable[[Sequence[str], Path], tuple[int, str]]
 IngestFn = Callable[[Path, Path], dict[str, Any]]
 HealthChecker = Callable[[str, float], tuple[bool, str]]
+
+
+@dataclass(frozen=True)
+class ReleaseTarget:
+    """`--target prod|dev` 预设发布参数。"""
+
+    live_dir: Path
+    branch: str
+    db_path: Path
+    pm2_app: str
+    health_url: str
+    mirror_from: Path | None
+
+
+def _resolve_target_defaults(root: Path, target: str) -> ReleaseTarget:
+    base = root.resolve()
+    if target == "prod":
+        return ReleaseTarget(
+            live_dir=(base / ".live-release").resolve(),
+            branch="prod",
+            db_path=(base / "data" / "prod.db").resolve(),
+            pm2_app="jffl-prod",
+            health_url="http://127.0.0.1:8765/api/health",
+            mirror_from=None,
+        )
+    if target == "dev":
+        return ReleaseTarget(
+            live_dir=base,
+            branch="dev",
+            db_path=(base / "data" / "dev.db").resolve(),
+            pm2_app="jffl-dev",
+            health_url="http://127.0.0.1:8766/api/health",
+            mirror_from=(base / ".live-release").resolve(),
+        )
+    raise ValueError(f"未知发布目标: {target}")
 
 
 def _default_runner(cmd: Sequence[str], cwd: Path) -> tuple[int, str]:
@@ -65,10 +103,14 @@ def _find_ecosystem_file(live_dir: Path) -> Path:
 
 
 def _reload_pm2(pm2_app: str, live_dir: Path, runner: CmdRunner) -> tuple[int, str]:
+    eco = _find_ecosystem_file(live_dir)
+    if eco.is_file():
+        return runner(
+            ["pm2", "startOrReload", str(eco), "--only", pm2_app, "--update-env"], live_dir
+        )
     rc, out = runner(["pm2", "reload", pm2_app, "--update-env"], live_dir)
     if rc == 0:
         return 0, out
-    eco = _find_ecosystem_file(live_dir)
     return runner(["pm2", "start", str(eco), "--only", pm2_app, "--update-env"], live_dir)
 
 
@@ -82,6 +124,9 @@ def run_release(
     skip_pull: bool = False,
     skip_pm2: bool = False,
     dry_run: bool = False,
+    preserve_data: bool = True,
+    force_ingest: bool = False,
+    mirror_from: Path | None = None,
     runner: CmdRunner | None = None,
     ingest_fn: IngestFn | None = None,
     health_checker: HealthChecker | None = None,
@@ -98,6 +143,28 @@ def run_release(
         return 1, {"status": "FAIL", "stage": "git_head", "error": prev_sha}
     prev_sha = prev_sha.strip()
 
+    data_dir = work_dir / "preview-fusion" / "data"
+    mirror_root = mirror_from.resolve() if mirror_from is not None else None
+    mirror_ready = mirror_root is not None and (mirror_root / "preview-fusion" / "data").is_dir()
+    db_existed_before = target_db.is_file()
+    ingest_source: Path | None
+    if mirror_ready and mirror_root is not None:
+        ingest_source = mirror_root
+        should_ingest = True
+    elif force_ingest or not db_existed_before:
+        ingest_source = work_dir
+        should_ingest = True
+    else:
+        ingest_source = None
+        should_ingest = False
+
+    will_preserve_data = preserve_data and data_dir.is_dir()
+    mirror_from_out = (
+        str(mirror_root)
+        if (should_ingest and ingest_source != work_dir and mirror_root is not None)
+        else None
+    )
+
     if dry_run:
         return 0, {
             "status": "DRY_RUN_OK",
@@ -109,10 +176,19 @@ def run_release(
             "prevCommit": prev_sha[:7],
             "skipPull": skip_pull,
             "skipPm2": skip_pm2,
+            "dataPreserved": will_preserve_data,
+            "dbIngested": should_ingest,
+            "mirrorFrom": mirror_from_out,
         }
 
     pulled = False
     new_sha = prev_sha
+    tmp_ctx: tempfile.TemporaryDirectory[str] | None = None
+    backup_data: Path | None = None
+
+    def _restore_runtime_data() -> None:
+        if backup_data is not None and backup_data.is_dir():
+            shutil.copytree(backup_data, data_dir, dirs_exist_ok=True)
 
     def _rollback(stage: str, error: str) -> tuple[int, dict[str, Any]]:
         rolled_back = False
@@ -122,13 +198,18 @@ def run_release(
             if r_git != 0:
                 rollback_errors.append(f"git reset: {o_git}")
             else:
+                try:
+                    _restore_runtime_data()
+                except Exception as exc:
+                    rollback_errors.append(f"restore_data: {exc}")
                 r_build, o_build = run_cmd(["npm", "run", "build:web"], work_dir)
                 if r_build != 0:
                     rollback_errors.append(f"build:web: {o_build}")
-                try:
-                    do_ingest(work_dir, target_db)
-                except Exception as exc:
-                    rollback_errors.append(f"ingest: {exc}")
+                if should_ingest and ingest_source == work_dir:
+                    try:
+                        do_ingest(work_dir, target_db)
+                    except Exception as exc:
+                        rollback_errors.append(f"ingest: {exc}")
                 if not skip_pm2:
                     r_pm2, o_pm2 = _reload_pm2(pm2_app, work_dir, run_cmd)
                     if r_pm2 != 0:
@@ -144,64 +225,92 @@ def run_release(
             "rollbackErrors": rollback_errors,
         }
 
-    if not skip_pull:
-        rc_fetch, out_fetch = run_cmd(["git", "fetch", "origin", branch], work_dir)
-        if rc_fetch != 0:
-            return 1, {"status": "FAIL", "stage": "git_fetch", "error": out_fetch}
-        rc_reset, out_reset = run_cmd(["git", "reset", "--hard", f"origin/{branch}"], work_dir)
-        if rc_reset != 0:
-            return 1, {"status": "FAIL", "stage": "git_reset", "error": out_reset}
-        pulled = True
-        rc_new, out_new = run_cmd(["git", "rev-parse", "HEAD"], work_dir)
-        if rc_new == 0:
-            new_sha = out_new.strip()
-
-    rc_build, out_build = run_cmd(["npm", "run", "build:web"], work_dir)
-    if rc_build != 0:
-        return _rollback("build_web", out_build)
-
     try:
-        ingest_res = do_ingest(work_dir, target_db)
-    except Exception as exc:
-        return _rollback("db_ingest", str(exc))
+        if not skip_pull:
+            if will_preserve_data:
+                tmp_ctx = tempfile.TemporaryDirectory(prefix="jffl-release-data-")
+                backup_data = Path(tmp_ctx.name) / "data"
+                shutil.copytree(data_dir, backup_data)
 
-    if not skip_pm2:
-        rc_pm2, out_pm2 = _reload_pm2(pm2_app, work_dir, run_cmd)
-        if rc_pm2 != 0:
-            return _rollback("pm2_reload", out_pm2)
-        ok, detail = check_health(health_url, 15.0)
-        if not ok:
-            return _rollback("health_check", detail)
+            rc_fetch, out_fetch = run_cmd(["git", "fetch", "origin", branch], work_dir)
+            if rc_fetch != 0:
+                return 1, {"status": "FAIL", "stage": "git_fetch", "error": out_fetch}
+            rc_reset, out_reset = run_cmd(["git", "reset", "--hard", f"origin/{branch}"], work_dir)
+            if rc_reset != 0:
+                return 1, {"status": "FAIL", "stage": "git_reset", "error": out_reset}
+            pulled = True
+            rc_new, out_new = run_cmd(["git", "rev-parse", "HEAD"], work_dir)
+            if rc_new == 0:
+                new_sha = out_new.strip()
+            try:
+                _restore_runtime_data()
+            except Exception as exc:
+                return _rollback("restore_data", str(exc))
 
-    return 0, {
-        "status": "RELEASE_OK",
-        "liveDir": str(work_dir),
-        "branch": branch,
-        "prevCommit": prev_sha[:7],
-        "newCommit": new_sha[:7],
-        "dbPath": str(target_db),
-        "atlasPlayers": ingest_res.get("atlasPlayers"),
-        "pm2App": pm2_app,
-        "skipPull": skip_pull,
-        "skipPm2": skip_pm2,
-    }
+        rc_build, out_build = run_cmd(["npm", "run", "build:web"], work_dir)
+        if rc_build != 0:
+            return _rollback("build_web", out_build)
+
+        ingest_res: dict[str, Any] = {}
+        if should_ingest and ingest_source is not None:
+            try:
+                ingest_res = do_ingest(ingest_source, target_db)
+            except Exception as exc:
+                return _rollback("db_ingest", str(exc))
+
+        if not skip_pm2:
+            rc_pm2, out_pm2 = _reload_pm2(pm2_app, work_dir, run_cmd)
+            if rc_pm2 != 0:
+                return _rollback("pm2_reload", out_pm2)
+            ok, detail = check_health(health_url, 15.0)
+            if not ok:
+                return _rollback("health_check", detail)
+
+        return 0, {
+            "status": "RELEASE_OK",
+            "liveDir": str(work_dir),
+            "branch": branch,
+            "prevCommit": prev_sha[:7],
+            "newCommit": new_sha[:7],
+            "dbPath": str(target_db),
+            "atlasPlayers": ingest_res.get("atlasPlayers"),
+            "pm2App": pm2_app,
+            "skipPull": skip_pull,
+            "skipPm2": skip_pm2,
+            "dataPreserved": bool(backup_data is not None),
+            "dbIngested": should_ingest,
+            "mirrorFrom": mirror_from_out,
+        }
+    finally:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m src.cli release",
-        description="安全更新 JFFL 服务槽（构建 / 入库 / PM2 重载 / 健康验收 / 失败自动回滚）",
+        description="安全更新 JFFL 服务槽（保护实时数据 / 构建 / PM2 重载 / 健康验收 / 失败自动回滚）",
+    )
+    parser.add_argument("--root", default=str(REPO_ROOT), help="项目主目录（搭配 --target 使用）")
+    parser.add_argument(
+        "--target",
+        choices=("prod", "dev"),
+        default=None,
+        help="预设发布目标（prod 或 dev，可被显式参数覆盖）",
     )
     parser.add_argument(
-        "--live-dir", default=str(REPO_ROOT), help="目标工作树目录（如 /srv/jffl/.live-release）"
+        "--live-dir", default=None, help="目标工作树目录（如 /srv/jffl/.live-release）"
     )
-    parser.add_argument("--branch", default="prod", help="拉取的目标分支（默认 prod）")
+    parser.add_argument("--branch", default=None, help="拉取的目标分支（默认 prod）")
     parser.add_argument("--db", default=None, help="目标 SQLite 数据库路径")
-    parser.add_argument("--pm2-app", default="jffl-prod", help="PM2 进程名（默认 jffl-prod）")
+    parser.add_argument("--pm2-app", default=None, help="PM2 进程名（默认 jffl-prod）")
+    parser.add_argument("--health-url", default=None, help="健康检查地址")
+    parser.add_argument("--mirror-from", default=None, help="可选：从该工作树镜像数据到目标库")
+    parser.add_argument("--ingest", action="store_true", help="即使数据库已存在也强制重新入库")
     parser.add_argument(
-        "--health-url",
-        default="http://127.0.0.1:8765/api/health",
-        help="健康检查地址",
+        "--no-preserve-data",
+        action="store_true",
+        help="不在 git reset 前后保护运行时 preview-fusion/data/",
     )
     parser.add_argument("--skip-pull", action="store_true", help="跳过 git fetch/reset")
     parser.add_argument("--skip-pm2", action="store_true", help="跳过 PM2 重载与健康检查")
@@ -211,15 +320,34 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    if args.target is not None:
+        preset = _resolve_target_defaults(Path(args.root), args.target)
+        live_dir = Path(args.live_dir) if args.live_dir else preset.live_dir
+        branch = args.branch or preset.branch
+        db_path = Path(args.db) if args.db else preset.db_path
+        pm2_app = args.pm2_app or preset.pm2_app
+        health_url = args.health_url or preset.health_url
+        mirror_from = Path(args.mirror_from) if args.mirror_from else preset.mirror_from
+    else:
+        live_dir = Path(args.live_dir) if args.live_dir else REPO_ROOT
+        branch = args.branch or "prod"
+        db_path = Path(args.db) if args.db else None
+        pm2_app = args.pm2_app or "jffl-prod"
+        health_url = args.health_url or "http://127.0.0.1:8765/api/health"
+        mirror_from = Path(args.mirror_from) if args.mirror_from else None
+
     rc, result = run_release(
-        Path(args.live_dir),
-        branch=args.branch,
-        db_path=Path(args.db) if args.db else None,
-        pm2_app=args.pm2_app,
-        health_url=args.health_url,
+        live_dir,
+        branch=branch,
+        db_path=db_path,
+        pm2_app=pm2_app,
+        health_url=health_url,
         skip_pull=args.skip_pull,
         skip_pm2=args.skip_pm2,
         dry_run=args.dry_run,
+        preserve_data=not args.no_preserve_data,
+        force_ingest=args.ingest,
+        mirror_from=mirror_from,
     )
     print(f"RELEASE_LIVE_RESULT {json.dumps(result, ensure_ascii=False, sort_keys=True)}")
     return rc

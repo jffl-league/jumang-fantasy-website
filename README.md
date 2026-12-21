@@ -244,6 +244,27 @@ npm run check:all
    即可立即回退至上一个稳定版本。
 3. **CI 门禁保障**：每次对 `dev` / `prod` 发起 Pull Request 或推送时，[ci.yml](.github/workflows/ci.yml) 会自动跑通 `npm run check:all`，确认全项绿勾后再合并上线。
 
+### 5.2 服务器日常发版与运维手册
+
+服务器运维入口统一收口在 `scripts/ops/`（相对定位，支持 `JFFL_ROOT`、`JFFL_USER`、`JFFL_PYTHON` 环境变量覆盖），日常只需记住以下 4 条命令：
+
+| 脚本 | 执行命令 | 作用 |
+| --- | --- | --- |
+| [deploy-dev.sh](scripts/ops/deploy-dev.sh) | `sudo bash /srv/jffl/scripts/ops/deploy-dev.sh` | 拉取 `origin/dev` → 构建 `dist/` → 热重载 `jffl-dev`（`:8080`）→ 健康检查（失败自动回滚）→ 从 `.live-release` 镜像最新数据到 `dev.db` |
+| [deploy-prod.sh](scripts/ops/deploy-prod.sh) | `sudo bash /srv/jffl/scripts/ops/deploy-prod.sh` | 拉取 `origin/prod` 到 `.live-release` → 构建 `dist/` → 热重载 `jffl-prod`（`:80`）→ 健康检查（失败自动回滚） |
+| [sync-now.sh](scripts/ops/sync-now.sh) | `sudo bash /srv/jffl/scripts/ops/sync-now.sh` | 手动触发一次全盟限速同步（`flock` 防并发、凭据体检、盟间随机抖动、`401/403/429` 熔断、`build:web`、`prod.db` 入库 + `dev.db` 镜像） |
+| [status.sh](scripts/ops/status.sh) | `bash /srv/jffl/scripts/ops/status.sh` | 只读总览：双环境 Git 版本、`/api/health`（含自动调度器计划时间）、双库 `db status`、`_pbp_cache/` 与熔断开关状态 |
+
+**代码与数据分离保障**：
+
+- 发版默认**保护**运行时 `preview-fusion/data/`（最新赛况 JSON 与 `周报长图.png`），在 `git reset --hard` 前后自动备份与恢复；若需强制放弃本地数据可显式传 `--no-preserve-data`。
+- 发版与 PM2 重启**不会覆盖已存在的 SQLite 数据库**（仅在库文件缺失或显式传 `--ingest` 时入库）；`deploy-dev.sh` 会额外从 `.live-release` 镜像最新数据到 `dev.db`。
+- 人工一键暂停 / 恢复后台自动同步：
+  ```bash
+  sudo touch /etc/jffl/sync.paused   # 暂停自动同步（立即生效）
+  sudo rm -f /etc/jffl/sync.paused   # 恢复自动同步
+  ```
+
 ---
 
 ## 6. 待办事项

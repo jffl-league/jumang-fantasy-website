@@ -288,6 +288,127 @@ class TestLiveRelease(unittest.TestCase):
             self.assertIn(["git", "reset", "--hard", "aaaaaaa000"], calls)
             self.assertEqual(ingest_calls, 2)
 
+    def test_release_preserves_existing_db_and_runtime_data(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            live_dir = Path(tmp) / "live"
+            data_dir = live_dir / "preview-fusion" / "data"
+            data_dir.mkdir(parents=True)
+            live_png = data_dir / "周报长图.png"
+            live_png.write_bytes(b"LIVE_PNG_V2")
+
+            db_path = Path(tmp) / "prod.db"
+            db_path.write_bytes(b"existing-db")
+
+            ingest_calls = 0
+
+            def fake_runner(cmd: Sequence[str], _cwd: Path) -> tuple[int, str]:
+                if cmd[:2] == ["git", "rev-parse"]:
+                    return 0, "1111111111"
+                if cmd[:3] == ["git", "reset", "--hard"]:
+                    live_png.write_bytes(b"STALE_GIT_PNG")
+                    (data_dir / "new-file.json").write_bytes(b"{}")
+                    return 0, "ok"
+                return 0, "ok"
+
+            def fake_ingest(_r: Path, _d: Path) -> dict[str, Any]:
+                nonlocal ingest_calls
+                ingest_calls += 1
+                return {"atlasPlayers": 858}
+
+            rc, res = run_release(
+                live_dir,
+                db_path=db_path,
+                runner=fake_runner,
+                ingest_fn=fake_ingest,
+                health_checker=lambda _u, _t: (True, "ok"),
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(res["dataPreserved"])
+            self.assertFalse(res["dbIngested"])
+            self.assertEqual(ingest_calls, 0)
+            self.assertEqual(live_png.read_bytes(), b"LIVE_PNG_V2")
+            self.assertTrue((data_dir / "new-file.json").is_file())
+
+            rc_force, res_force = run_release(
+                live_dir,
+                db_path=db_path,
+                force_ingest=True,
+                runner=fake_runner,
+                ingest_fn=fake_ingest,
+                health_checker=lambda _u, _t: (True, "ok"),
+            )
+            self.assertEqual(rc_force, 0)
+            self.assertTrue(res_force["dbIngested"])
+            self.assertEqual(ingest_calls, 1)
+
+    def test_release_dev_target_uses_start_or_reload_and_mirror(self) -> None:
+        from src.deploy.live import _resolve_target_defaults
+        from src.deploy.live import main as release_main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            mirror_data = root / ".live-release" / "preview-fusion" / "data"
+            mirror_data.mkdir(parents=True)
+            (mirror_data / "league.json").write_text("{}", encoding="utf-8")
+            (root / "data").mkdir(parents=True)
+            (root / "data" / "dev.db").write_bytes(b"existing-dev-db")
+            eco = root / "ecosystem.config.cjs"
+            eco.write_text("module.exports = { apps: [] };\n", encoding="utf-8")
+
+            preset = _resolve_target_defaults(root, "dev")
+            calls: list[list[str]] = []
+            ingest_args: list[tuple[Path, Path]] = []
+
+            def fake_runner(cmd: Sequence[str], _cwd: Path) -> tuple[int, str]:
+                calls.append(list(cmd))
+                if cmd[:2] == ["git", "rev-parse"]:
+                    return 0, "2222222222"
+                return 0, "ok"
+
+            def fake_ingest(src_root: Path, dst_db: Path) -> dict[str, Any]:
+                ingest_args.append((src_root, dst_db))
+                return {"atlasPlayers": 858}
+
+            rc, res = run_release(
+                preset.live_dir,
+                branch=preset.branch,
+                db_path=preset.db_path,
+                pm2_app=preset.pm2_app,
+                health_url=preset.health_url,
+                mirror_from=preset.mirror_from,
+                runner=fake_runner,
+                ingest_fn=fake_ingest,
+                health_checker=lambda _u, _t: (True, "ok"),
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(res["dbIngested"])
+            self.assertEqual(res["mirrorFrom"], str((root / ".live-release").resolve()))
+            self.assertIn(
+                ["pm2", "startOrReload", str(eco.resolve()), "--only", "jffl-dev", "--update-env"],
+                calls,
+            )
+            self.assertEqual(
+                ingest_args,
+                [((root / ".live-release").resolve(), (root / "data" / "dev.db").resolve())],
+            )
+
+            from unittest.mock import patch
+
+            with patch(
+                "src.deploy.live.run_release", return_value=(0, {"status": "DRY_RUN_OK"})
+            ) as mock_rel:
+                self.assertEqual(
+                    release_main(["--root", str(root), "--target", "dev", "--dry-run"]),
+                    0,
+                )
+            mock_rel.assert_called_once()
+            _, kwargs = mock_rel.call_args
+            self.assertEqual(kwargs["branch"], "dev")
+            self.assertEqual(kwargs["pm2_app"], "jffl-dev")
+            self.assertEqual(kwargs["mirror_from"], (root / ".live-release").resolve())
+            self.assertTrue(kwargs["preserve_data"])
+            self.assertFalse(kwargs["force_ingest"])
+
 
 if __name__ == "__main__":
     unittest.main()
