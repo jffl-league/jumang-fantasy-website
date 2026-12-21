@@ -93,6 +93,10 @@ def _default_health_checker(url: str, timeout_sec: float = 15.0) -> tuple[bool, 
 
 
 def _find_ecosystem_file(live_dir: Path) -> Path:
+    if live_dir.name == ".live-release":
+        parent_candidate = live_dir.parent / "ecosystem.config.cjs"
+        if parent_candidate.is_file():
+            return parent_candidate
     candidate = live_dir / "ecosystem.config.cjs"
     if candidate.is_file():
         return candidate

@@ -234,6 +234,7 @@ def run_prod_sync_pipeline(
             "--all-leagues",
             "--allow-delayed",
             "--force",
+            "--write-status",
             "--json-only",
         ]
         proc = subprocess.run(
@@ -270,12 +271,24 @@ def run_prod_sync_pipeline(
                 "circuitTripped": False,
             }
 
+        raw_leagues = parsed.get("leagues")
+        failed_parts: list[str] = []
+        if isinstance(raw_leagues, dict):
+            for slug, info in raw_leagues.items():
+                if isinstance(info, dict) and int(info.get("exitCode") or 0) != 0:
+                    failed_parts.append(
+                        f"{slug}(exit={info.get('exitCode')},status={info.get('status')})"
+                    )
+        tail_msg = combined.strip()[-300:]
+        detail = "; ".join(failed_parts)
+        if tail_msg:
+            detail = f"{detail} | {tail_msg}" if detail else tail_msg
         return {
             "status": str(parsed.get("status") or "SYNC_FAILED"),
             "exitCode": proc.returncode,
             "changed": False,
             "circuitTripped": False,
-            "detail": combined.strip()[-300:],
+            "detail": detail,
         }
 
 
@@ -367,6 +380,7 @@ class AutoSyncScheduler:
                 self.root,
                 self.db_path,
                 mirror_db_path=self.mirror_db_path,
+                lock_path=self.log_file.parent / "sync.lock",
             )
         )
         self._clock = clock or (lambda: datetime.now(UTC).replace(tzinfo=None))
@@ -712,25 +726,35 @@ class AutoSyncScheduler:
                 self._last_run_at = now
                 self._last_run_status = str(res.get("status") or "OK")
                 if int(res.get("exitCode") or 0) == 0:
-                    self._last_synced_gameday = iso_day
+                    covered_day = iso_day
+                    for sched_day, sched_ko in schedule:
+                        if now - sched_ko > timedelta(days=4):
+                            continue
+                        sched_start = compute_probe_start_utc(
+                            sched_day, sched_ko, season=self.season
+                        )
+                        if sched_start <= now and sched_day.isoformat() > covered_day:
+                            covered_day = sched_day.isoformat()
+                    self._last_synced_gameday = covered_day
                     if probe.get("etag"):
                         self._last_pbp_etag = str(probe["etag"])
                     self._target_gameday = None
                     self._next_check_at = None
                     self._retry_attempt = 0
                     self._phase = "synced"
-                    self._last_run_detail = f"{iso_day} 已随 nflverse PBP 更新同步完成"
+                    self._last_run_detail = f"{covered_day} 已随 nflverse PBP 更新同步完成"
                     self._log(
                         "INFO",
-                        f"sync pipeline completed: gameday={iso_day} status={self._last_run_status} etag={self._last_pbp_etag}",
+                        f"sync pipeline completed: gameday={covered_day} status={self._last_run_status} etag={self._last_pbp_etag}",
                         now=now,
                     )
                     self._save_state()
                     return "synced"
 
+                fail_detail = str(res.get("detail") or "")
                 self._log(
                     "WARN",
-                    f"sync pipeline failed: gameday={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')}",
+                    f"sync pipeline failed: gameday={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')} detail={fail_detail}",
                     now=now,
                 )
                 return self._schedule_backoff(now, gdate, f"同步异常 ({self._last_run_status})")

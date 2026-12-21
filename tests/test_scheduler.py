@@ -381,6 +381,49 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertTrue(rot.with_name("rot.log.2").is_file())
             self.assertFalse(rot.with_name("rot.log.3").exists())
 
+    def test_fresh_boot_sync_covers_latest_past_gameday_and_logs_failure_detail(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            thu = date(2026, 12, 17)
+            thu_ko = datetime(2026, 12, 18, 1, 15, 0)
+            sun = date(2026, 12, 20)
+            sun_ko = datetime(2026, 12, 20, 21, 25, 0)
+            now = datetime(2026, 12, 21, 7, 30, 0)
+
+            s_ok = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(thu, thu_ko), (sun, sun_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"w15-sun"'},
+                sync_runner=lambda: {"status": "SYNCED", "exitCode": 0, "changed": True},
+                rng=random.Random(1),
+            )
+            self.assertEqual(s_ok.run_once(now_utc=now), "synced")
+            self.assertEqual(s_ok.get_runtime_state().last_synced_gameday, "2026-12-20")
+            self.assertEqual(s_ok.run_once(now_utc=now + timedelta(minutes=1)), "idle")
+
+            s_fail = AutoSyncScheduler(
+                root=root,
+                db_path=root / "fail" / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(sun, sun_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"w15-sun"'},
+                sync_runner=lambda: {
+                    "status": "SYNC_FAILED",
+                    "exitCode": -6,
+                    "detail": "salarycap(exit=-6,status=LONG_FAILED)",
+                },
+                rng=random.Random(1),
+            )
+            self.assertEqual(s_fail.run_once(now_utc=now), "retry_scheduled")
+            self.assertIn(
+                "salarycap(exit=-6,status=LONG_FAILED)",
+                s_fail.log_file.read_text(encoding="utf-8"),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
