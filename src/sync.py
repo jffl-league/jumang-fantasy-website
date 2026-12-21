@@ -428,6 +428,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="数据变更或失败时更新 preview-fusion/data/sync-status.json 只读状态快照",
     )
+    ap.add_argument(
+        "--league-jitter-min",
+        type=float,
+        default=8.0,
+        help="多盟串行抓取时的盟间随机间隔下限（秒，默认 8）",
+    )
+    ap.add_argument(
+        "--league-jitter-max",
+        type=float,
+        default=20.0,
+        help="多盟串行抓取时的盟间随机间隔上限（秒，默认 20）",
+    )
     ap.add_argument("--json-only", action="store_true", help="精简日志，仅输出协议 JSON")
     args = ap.parse_args(argv)
 

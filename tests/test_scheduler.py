@@ -1,0 +1,327 @@
+"""离线单元测试：ESPN 风控请求头/熔断/抖动、nflverse ETag 探针与后台智能调度器。"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import random
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from src.espn.client import ESPN_BROWSER_HEADERS
+from src.pbp.nflverse import probe_release_etag
+from src.server import ServerConfig, create_app
+from src.server.scheduler import (
+    MAX_PROBE_RETRIES,
+    POST_KICKOFF_MAX_HOURS,
+    POST_KICKOFF_MIN_HOURS,
+    AutoSyncScheduler,
+    compute_probe_start_utc,
+)
+from src.sync_multi import run_multi_sync
+from tests.test_server import _asgi_get
+
+
+class _FakeResp:
+    def __init__(self, status_code: int, headers: dict[str, str] | None = None) -> None:
+        self.status_code = status_code
+        self.headers = headers or {}
+
+
+class _FakeSession:
+    def __init__(self, resp: _FakeResp | Exception) -> None:
+        self._resp = resp
+        self.calls: list[tuple[str, dict[str, str]]] = []
+
+    def head(self, url: str, *, headers: dict[str, str], **_kwargs: Any) -> _FakeResp:
+        self.calls.append((url, headers))
+        if isinstance(self._resp, Exception):
+            raise self._resp
+        return self._resp
+
+
+class TestEspnAntiBanAndProbe(unittest.TestCase):
+    def test_browser_headers_are_realistic(self) -> None:
+        self.assertIn("Chrome/", ESPN_BROWSER_HEADERS["User-Agent"])
+        self.assertEqual(ESPN_BROWSER_HEADERS["Origin"], "https://fantasy.espn.com")
+        self.assertEqual(ESPN_BROWSER_HEADERS["Referer"], "https://fantasy.espn.com/")
+        self.assertIn("Accept-Language", ESPN_BROWSER_HEADERS)
+
+    def test_probe_release_etag_states(self) -> None:
+        s304 = _FakeSession(_FakeResp(304))
+        res304 = probe_release_etag(
+            "pbp", "play_by_play_2026.parquet", prev_etag='"abc"', session=s304
+        )
+        self.assertEqual(res304["status"], "not_modified")
+        self.assertEqual(s304.calls[0][1].get("If-None-Match"), '"abc"')
+
+        s_same = _FakeSession(_FakeResp(200, {"ETag": '"abc"'}))
+        res_same = probe_release_etag(
+            "pbp", "play_by_play_2026.parquet", prev_etag='"abc"', session=s_same
+        )
+        self.assertEqual(res_same["status"], "not_modified")
+
+        s_chg = _FakeSession(_FakeResp(200, {"ETag": '"def"', "Content-Length": "123"}))
+        res_chg = probe_release_etag(
+            "pbp", "play_by_play_2026.parquet", prev_etag='"abc"', session=s_chg
+        )
+        self.assertEqual(res_chg["status"], "changed")
+        self.assertEqual(res_chg["etag"], '"def"')
+
+        s404 = _FakeSession(_FakeResp(404))
+        self.assertEqual(
+            probe_release_etag("pbp", "x.parquet", session=s404)["status"], "not_found"
+        )
+
+        s_err = _FakeSession(OSError("boom"))
+        res_err = probe_release_etag("pbp", "x.parquet", session=s_err)
+        self.assertEqual(res_err["status"], "error")
+
+    def test_multi_sync_jitter_and_circuit_breaker(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config" / "leagues").mkdir(parents=True)
+            (root / "config" / "rules").mkdir(parents=True)
+            (root / "config" / "league.json").write_text(
+                json.dumps({"defaultLeague": "elite", "leagues": ["elite", "rookie", "salarycap"]}),
+                encoding="utf-8",
+            )
+            (root / "config" / "rules" / "common.json").write_text("{}", encoding="utf-8")
+            for slug in ("elite", "rookie", "salarycap"):
+                (root / "config" / "leagues" / f"{slug}.json").write_text(
+                    json.dumps({"slug": slug, "syncEnabled": True}),
+                    encoding="utf-8",
+                )
+
+            sleeps: list[float] = []
+            called_leagues: list[str] = []
+
+            def fake_single_ok(*_a: Any, **kw: Any) -> tuple[int, dict[str, Any]]:
+                ns = _a[0]
+                called_leagues.append(ns.league)
+                return 0, {"status": "NO_CHANGE", "changed": False}
+
+            args = argparse.Namespace(
+                root=str(root),
+                dry_run=False,
+                all_leagues=True,
+                league_jitter_min=8.0,
+                league_jitter_max=20.0,
+                json_only=True,
+            )
+            with (
+                mock.patch("src.sync.run_single_sync", side_effect=fake_single_ok),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc = run_multi_sync(
+                    args,
+                    runner=lambda _c, _d: (0, "", ""),
+                    sleep_fn=sleeps.append,
+                    rng=random.Random(7),
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(called_leagues, ["elite", "rookie", "salarycap"])
+            self.assertEqual(len(sleeps), 2)
+            self.assertTrue(all(8.0 <= s <= 20.0 for s in sleeps))
+
+            # Circuit breaker trips on RATE_LIMITED (exitCode=9) on first league
+            sleeps.clear()
+            called_leagues.clear()
+            buf = io.StringIO()
+
+            def fake_single_429(*_a: Any, **kw: Any) -> tuple[int, dict[str, Any]]:
+                ns = _a[0]
+                called_leagues.append(ns.league)
+                return 9, {"status": "RATE_LIMITED", "changed": False}
+
+            with (
+                mock.patch("src.sync.run_single_sync", side_effect=fake_single_429),
+                redirect_stdout(buf),
+            ):
+                rc_cb = run_multi_sync(
+                    args,
+                    runner=lambda _c, _d: (0, "", ""),
+                    sleep_fn=sleeps.append,
+                    rng=random.Random(7),
+                )
+            self.assertEqual(rc_cb, 9)
+            self.assertEqual(called_leagues, ["elite"])
+            self.assertEqual(sleeps, [])
+            sync_line = next(
+                line for line in buf.getvalue().splitlines() if line.startswith("SYNC_RESULT ")
+            )
+            payload = json.loads(sync_line[len("SYNC_RESULT ") :])
+            self.assertTrue(payload["circuitBreaker"]["tripped"])
+            self.assertEqual(payload["leagues"]["rookie"]["status"], "SKIPPED_CIRCUIT_BREAKER")
+            self.assertEqual(payload["leagues"]["salarycap"]["status"], "SKIPPED_CIRCUIT_BREAKER")
+
+
+class TestAutoSyncScheduler(unittest.TestCase):
+    def test_probe_start_window_is_deterministic_in_range(self) -> None:
+        gday = date(2026, 12, 20)
+        kickoff = datetime(2026, 12, 21, 1, 20)
+        p1 = compute_probe_start_utc(gday, kickoff, season=2026)
+        p2 = compute_probe_start_utc(gday, kickoff, season=2026)
+        self.assertEqual(p1, p2)
+        hours = (p1 - kickoff).total_seconds() / 3600.0
+        self.assertGreaterEqual(hours, POST_KICKOFF_MIN_HOURS)
+        self.assertLessEqual(hours, POST_KICKOFF_MAX_HOURS)
+
+    def test_scheduler_backoff_sync_and_pause(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            db_path = Path(tmp) / "data" / "prod.db"
+            pause_file = Path(tmp) / "sync.paused"
+            gday = date(2026, 12, 20)
+            kickoff = datetime(2026, 12, 21, 1, 20)
+            base_start = compute_probe_start_utc(gday, kickoff, season=2026)
+
+            probe_responses = [
+                {"status": "not_modified", "etag": '"v0"'},
+                {"status": "changed", "etag": '"v1"'},
+            ]
+            sync_calls = 0
+
+            def fake_probe(_t: str, _n: str, _p: str | None) -> dict[str, Any]:
+                return probe_responses.pop(0)
+
+            def fake_sync() -> dict[str, Any]:
+                nonlocal sync_calls
+                sync_calls += 1
+                return {"status": "SYNCED", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=db_path,
+                pause_file=pause_file,
+                season=2026,
+                enabled=True,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=fake_probe,
+                sync_runner=fake_sync,
+                rng=random.Random(1),
+            )
+
+            # Before window -> wait
+            self.assertEqual(
+                sched.run_once(now_utc=base_start - timedelta(minutes=10)), "waiting_window"
+            )
+            self.assertEqual(sync_calls, 0)
+
+            # First probe not_modified -> retry_scheduled
+            self.assertEqual(sched.run_once(now_utc=base_start), "retry_scheduled")
+            st = sched.get_runtime_state()
+            self.assertEqual(st.retry_attempt, 1)
+            assert st.next_check_at_utc is not None
+            next_dt = datetime.strptime(st.next_check_at_utc, "%Y-%m-%dT%H:%M:%SZ")
+            self.assertEqual(
+                sched.run_once(now_utc=next_dt - timedelta(seconds=5)), "waiting_window"
+            )
+
+            # Pause sentinel blocks before probe
+            pause_file.write_text("", encoding="utf-8")
+            self.assertEqual(sched.run_once(now_utc=next_dt), "paused_by_sentinel")
+            pause_file.unlink()
+
+            # Second probe changed -> triggers sync and persists state
+            self.assertEqual(sched.run_once(now_utc=next_dt), "synced")
+            self.assertEqual(sync_calls, 1)
+            self.assertEqual(sched.get_runtime_state().last_synced_gameday, gday.isoformat())
+            self.assertEqual(sched.run_once(now_utc=next_dt + timedelta(hours=1)), "idle")
+
+    def test_scheduler_exhausts_after_max_retries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            gday = date(2026, 12, 20)
+            kickoff = datetime(2026, 12, 21, 1, 20)
+            now = compute_probe_start_utc(gday, kickoff, season=2026)
+            sched = AutoSyncScheduler(
+                root=Path(tmp),
+                db_path=Path(tmp) / "prod.db",
+                season=2026,
+                enabled=True,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+                sync_runner=lambda: {"status": "SYNCED", "exitCode": 0},
+                rng=random.Random(3),
+            )
+            for _ in range(MAX_PROBE_RETRIES):
+                self.assertEqual(sched.run_once(now_utc=now), "retry_scheduled")
+                nxt = sched.get_runtime_state().next_check_at_utc
+                assert nxt is not None
+                now = datetime.strptime(nxt, "%Y-%m-%dT%H:%M:%SZ")
+            self.assertEqual(sched.run_once(now_utc=now), "exhausted")
+
+    def test_scheduler_rate_limit_and_auth_hold_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            gday = date(2026, 12, 20)
+            kickoff = datetime(2026, 12, 21, 1, 20)
+            now = compute_probe_start_utc(gday, kickoff, season=2026)
+            env_file = Path(tmp) / "main.env"
+            env_file.write_text("ESPN_SWID=a\n", encoding="utf-8")
+            os.utime(env_file, (1000.0, 1000.0))
+
+            # 1) RATE_LIMITED -> 6h cooldown
+            s_rl = AutoSyncScheduler(
+                root=Path(tmp),
+                db_path=Path(tmp) / "rl" / "prod.db",
+                season=2026,
+                enabled=True,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"v1"'},
+                sync_runner=lambda: {
+                    "status": "RATE_LIMITED",
+                    "exitCode": 9,
+                    "circuitTripped": True,
+                },
+            )
+            self.assertEqual(s_rl.run_once(now_utc=now), "circuit_tripped")
+            self.assertEqual(s_rl.run_once(now_utc=now + timedelta(hours=2)), "cooldown_rate_limit")
+
+            # 2) AUTH_FAILED -> auth_hold until env_file mtime advances
+            sync_outcome = {"status": "AUTH_FAILED", "exitCode": 4, "circuitTripped": True}
+            s_auth = AutoSyncScheduler(
+                root=Path(tmp),
+                db_path=Path(tmp) / "auth" / "prod.db",
+                env_file=env_file,
+                season=2026,
+                enabled=True,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"v1"'},
+                sync_runner=lambda: sync_outcome,
+            )
+            self.assertEqual(s_auth.run_once(now_utc=now), "circuit_tripped")
+            self.assertEqual(
+                s_auth.run_once(now_utc=now + timedelta(hours=10)), "cooldown_auth_hold"
+            )
+            # Updating env_file mtime auto-clears auth_hold
+            os.utime(env_file, (2000.0, 2000.0))
+            sync_outcome = {"status": "SYNCED", "exitCode": 0, "changed": True}
+            self.assertEqual(s_auth.run_once(now_utc=now + timedelta(hours=11)), "synced")
+
+    def test_health_endpoint_exposes_scheduler_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = ServerConfig(
+                root=Path(tmp),
+                db_path=Path(tmp) / "prod.db",
+                site_dir=Path(tmp),
+                env_name="dev",
+                default_league="elite",
+                auto_sync=False,
+            )
+            app = create_app(cfg)
+            status, _, body = _asgi_get(app, "/api/health")
+            self.assertEqual(status, 200)
+            payload = json.loads(body.decode("utf-8"))
+            self.assertEqual(payload["scheduler"], {"enabled": False})
+
+
+if __name__ == "__main__":
+    unittest.main()

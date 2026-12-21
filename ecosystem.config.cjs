@@ -22,6 +22,9 @@ module.exports = {
       env: {
         JFFL_APP_ENV: 'prod',
         JFFL_DB_PATH: path.join(DATA_DIR, 'prod.db'),
+        JFFL_AUTO_SYNC: '1',
+        JFFL_MIRROR_DB_PATH: path.join(DATA_DIR, 'dev.db'),
+        JFFL_SYNC_PAUSE_FILE: '/etc/jffl/sync.paused',
         PYTHONUNBUFFERED: '1',
       },
       out_file: path.join(LOGS_DIR, 'pm2-prod.out.log'),
@@ -41,6 +44,7 @@ module.exports = {
       env: {
         JFFL_APP_ENV: 'dev',
         JFFL_DB_PATH: path.join(DATA_DIR, 'dev.db'),
+        JFFL_AUTO_SYNC: '0',
         PYTHONUNBUFFERED: '1',
       },
       out_file: path.join(LOGS_DIR, 'pm2-dev.out.log'),

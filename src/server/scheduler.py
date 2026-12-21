@@ -1,0 +1,605 @@
+"""基于赛程与 nflverse ETag 探针的后台自动同步调度器（内置风控抖动与熔断冷却）。"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from src.common.config import load_league_config
+from src.common.io import atomic_write
+from src.db.ingest import ingest_workspace
+from src.pbp.nflverse import ASSET_NAME, RELEASE_TAG, probe_release_etag
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None  # type: ignore[assignment]
+
+ET_TZ = ZoneInfo("America/New_York")
+BJT_TZ = ZoneInfo("Asia/Shanghai")
+
+POST_KICKOFF_MIN_HOURS = 4.5
+POST_KICKOFF_MAX_HOURS = 5.5
+RETRY_BACKOFF_RANGE_SECONDS: tuple[float, float] = (30.0 * 60.0, 60.0 * 60.0)
+MAX_PROBE_RETRIES = 5
+STARTUP_GRACE_RANGE_SECONDS: tuple[float, float] = (55.0, 95.0)
+COOLDOWN_RATE_LIMIT_SECONDS = 6 * 3600
+WEEK_OPEN_START_MIN = 18 * 60 + 5  # 18:05 BJT
+WEEK_OPEN_END_MIN = 18 * 60 + 25  # 18:25 BJT
+DEFAULT_PAUSE_FILE = Path("/etc/jffl/sync.paused")
+DEFAULT_ENV_FILE = Path("/etc/jffl/env.d/main.env")
+
+
+def _to_naive_utc(dt: datetime | None) -> datetime:
+    if dt is None:
+        return datetime.now(UTC).replace(tzinfo=None)
+    return dt.astimezone(UTC).replace(tzinfo=None) if dt.tzinfo is not None else dt
+
+
+def format_utc_iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    return _to_naive_utc(dt).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _deterministic_unit(salt: str, season: int, key: str) -> float:
+    digest = hashlib.sha256(f"{salt}:{season}:{key}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") / float((1 << 64) - 1)
+
+
+def _parse_kickoff_utc(gameday: date, gametime_raw: Any) -> datetime:
+    hour, minute = 20, 20
+    if isinstance(gametime_raw, str) and ":" in gametime_raw:
+        parts = gametime_raw.strip().split(":", 1)
+        try:
+            hour = max(0, min(23, int(parts[0])))
+            minute = max(0, min(59, int(parts[1])))
+        except ValueError:
+            hour, minute = 20, 20
+    local_dt = datetime.combine(gameday, time(hour, minute), tzinfo=ET_TZ)
+    return local_dt.astimezone(UTC).replace(tzinfo=None)
+
+
+def load_gameday_kickoffs(games_parquet: Path, season: int) -> list[tuple[date, datetime]]:
+    """从 nflverse games.parquet 读取本赛季每个比赛日的最后一场开赛时间（UTC）。"""
+    if not games_parquet.is_file():
+        return []
+    try:
+        import duckdb
+
+        conn = duckdb.connect(database=":memory:")
+        try:
+            rows = conn.execute(
+                """
+                SELECT CAST(gameday AS VARCHAR), CAST(gametime AS VARCHAR)
+                FROM read_parquet(?)
+                WHERE season = ? AND gameday IS NOT NULL
+                """,
+                [str(games_parquet), int(season)],
+            ).fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        return []
+
+    by_day: dict[date, datetime] = {}
+    for gday_raw, gtime_raw in rows:
+        try:
+            gdate = date.fromisoformat(str(gday_raw)[:10])
+        except ValueError:
+            continue
+        kickoff = _parse_kickoff_utc(gdate, gtime_raw)
+        prev = by_day.get(gdate)
+        if prev is None or kickoff > prev:
+            by_day[gdate] = kickoff
+    return sorted(by_day.items(), key=lambda item: item[0])
+
+
+def compute_probe_start_utc(
+    game_date: date,
+    latest_kickoff_utc: datetime,
+    *,
+    season: int,
+    salt: str = "jffl-pbp-probe",
+) -> datetime:
+    """计算某比赛日首次探测 nflverse 的时间：最后一场开赛后 +4.5h ~ +5.5h 随机抖动。"""
+    unit = _deterministic_unit(salt, season, game_date.isoformat())
+    delay_hours = POST_KICKOFF_MIN_HOURS + unit * (POST_KICKOFF_MAX_HOURS - POST_KICKOFF_MIN_HOURS)
+    return _to_naive_utc(latest_kickoff_utc) + timedelta(seconds=round(delay_hours * 3600.0))
+
+
+def compute_weekly_open_utc(
+    game_date: date,
+    *,
+    season: int,
+    salt: str = "jffl-week-open",
+) -> datetime:
+    """计算周四开新周轻量刷新时间：当日 18:05..18:25 BJT 随机抖动。"""
+    unit = _deterministic_unit(salt, season, game_date.isoformat())
+    offset_min = WEEK_OPEN_START_MIN + unit * (WEEK_OPEN_END_MIN - WEEK_OPEN_START_MIN)
+    midnight_bjt = datetime.combine(game_date, time(0, 0), tzinfo=BJT_TZ)
+    return (
+        (midnight_bjt + timedelta(seconds=round(offset_min * 60.0)))
+        .astimezone(UTC)
+        .replace(tzinfo=None)
+    )
+
+
+def _stat_mtime(path: Path | None) -> float | None:
+    if path is None:
+        return None
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _parse_sync_result(output: str) -> dict[str, Any] | None:
+    for line in reversed(output.splitlines()):
+        if line.startswith("SYNC_RESULT "):
+            try:
+                data = json.loads(line[len("SYNC_RESULT ") :].strip())
+                return data if isinstance(data, dict) else None
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
+@contextmanager
+def _file_lock(lock_path: Path):
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fh = lock_path.open("a+", encoding="utf-8")
+    acquired = False
+    try:
+        if fcntl is not None:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
+            except BlockingIOError:
+                acquired = False
+        else:
+            acquired = True
+        yield acquired
+    finally:
+        if acquired and fcntl is not None:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        fh.close()
+
+
+def run_prod_sync_pipeline(
+    root: Path,
+    db_path: Path,
+    *,
+    mirror_db_path: Path | None = None,
+    lock_path: Path | None = None,
+) -> dict[str, Any]:
+    """在子进程内执行单轮多盟同步、构建 dist/ 并幂等写入 prod.db（及可选镜像 dev.db）。"""
+    effective_lock = lock_path or (db_path.parent / "sync.lock")
+    with _file_lock(effective_lock) as locked:
+        if not locked:
+            return {"status": "BUSY_LOCKED", "exitCode": 0, "changed": False}
+
+        cmd = [
+            sys.executable,
+            "-m",
+            "src.cli",
+            "sync",
+            "--root",
+            str(root),
+            "--all-leagues",
+            "--allow-delayed",
+            "--force",
+            "--json-only",
+        ]
+        proc = subprocess.run(
+            cmd,
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        combined = "\n".join(part for part in (proc.stdout, proc.stderr) if part)
+        parsed = _parse_sync_result(combined) or {}
+        raw_cb = parsed.get("circuitBreaker")
+        cb: dict[str, Any] = raw_cb if isinstance(raw_cb, dict) else {}
+        if proc.returncode in (4, 9) or cb.get("tripped"):
+            reason = str(cb.get("reason") or parsed.get("status") or f"EXIT_{proc.returncode}")
+            return {
+                "status": reason,
+                "exitCode": proc.returncode or 1,
+                "changed": False,
+                "circuitTripped": True,
+            }
+
+        changed = bool(parsed.get("changed"))
+        if proc.returncode == 0:
+            if changed:
+                subprocess.run(["npm", "run", "build:web"], cwd=str(root), check=False)
+            ingest_workspace(root, db_path=db_path)
+            if mirror_db_path is not None and mirror_db_path.resolve() != db_path.resolve():
+                ingest_workspace(root, db_path=mirror_db_path)
+            return {
+                "status": str(parsed.get("status") or ("SYNCED" if changed else "NO_CHANGE")),
+                "exitCode": 0,
+                "changed": changed,
+                "circuitTripped": False,
+            }
+
+        return {
+            "status": str(parsed.get("status") or "SYNC_FAILED"),
+            "exitCode": proc.returncode,
+            "changed": False,
+            "circuitTripped": False,
+            "detail": combined.strip()[-300:],
+        }
+
+
+@dataclass(frozen=True)
+class SchedulerRuntimeState:
+    enabled: bool = False
+    daemon_running: bool = False
+    phase: str = "idle"
+    startup_grace_until_utc: str | None = None
+    target_gameday: str | None = None
+    next_check_at_utc: str | None = None
+    retry_attempt: int = 0
+    cooldown_reason: str | None = None
+    cooldown_until_utc: str | None = None
+    last_synced_gameday: str | None = None
+    last_run_at_utc: str | None = None
+    last_run_status: str | None = None
+    last_run_detail: str | None = None
+
+    def to_public_dict(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "daemonRunning": self.daemon_running,
+            "phase": self.phase,
+            "startupGraceUntilUtc": self.startup_grace_until_utc,
+            "targetGameday": self.target_gameday,
+            "nextCheckAtUtc": self.next_check_at_utc,
+            "retryAttempt": self.retry_attempt,
+            "cooldownReason": self.cooldown_reason,
+            "cooldownUntilUtc": self.cooldown_until_utc,
+            "lastSyncedGameday": self.last_synced_gameday,
+            "lastRunAtUtc": self.last_run_at_utc,
+            "lastRunStatus": self.last_run_status,
+            "lastRunDetail": self.last_run_detail,
+        }
+
+
+class AutoSyncScheduler:
+    """按 nflverse 真实赛程与 ETag 探针触发的后台同步调度器。"""
+
+    def __init__(
+        self,
+        *,
+        root: Path,
+        db_path: Path,
+        mirror_db_path: Path | None = None,
+        pause_file: Path | None = None,
+        env_file: Path | None = None,
+        state_file: Path | None = None,
+        season: int | None = None,
+        enabled: bool = False,
+        schedule_loader: Callable[[Path, int], list[tuple[date, datetime]]] | None = None,
+        probe_fn: Callable[[str, str, str | None], dict[str, Any]] | None = None,
+        sync_runner: Callable[[], dict[str, Any]] | None = None,
+        clock: Callable[[], datetime] | None = None,
+        rng: random.Random | None = None,
+        startup_grace_range: tuple[float, float] = STARTUP_GRACE_RANGE_SECONDS,
+    ) -> None:
+        self.root = root.resolve()
+        self.db_path = db_path.resolve()
+        self.mirror_db_path = mirror_db_path.resolve() if mirror_db_path is not None else None
+        self.pause_file = pause_file
+        self.env_file = env_file
+        self.state_file = state_file or (self.db_path.parent / "sync-scheduler-state.json")
+        if season is None:
+            cfg = load_league_config(self.root)
+            season = int(cfg.get("defaultSeason", 2026))
+        self.season = int(season)
+        self.enabled = enabled
+
+        self._schedule_loader = schedule_loader or load_gameday_kickoffs
+        self._probe_fn = probe_fn or (
+            lambda tag, name, prev: probe_release_etag(tag, name, prev_etag=prev)
+        )
+        self._sync_runner = sync_runner or (
+            lambda: run_prod_sync_pipeline(
+                self.root,
+                self.db_path,
+                mirror_db_path=self.mirror_db_path,
+            )
+        )
+        self._clock = clock or (lambda: datetime.now(UTC).replace(tzinfo=None))
+        self._rng = rng or random.Random()
+        self._startup_grace_range = startup_grace_range
+
+        self._lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+        self._startup_grace_until: datetime | None = None
+        self._phase = "idle"
+        self._target_gameday: date | None = None
+        self._next_check_at: datetime | None = None
+        self._retry_attempt = 0
+        self._exhausted_date: date | None = None
+
+        persisted = self._load_state()
+        self._last_synced_gameday: str | None = persisted.get("lastSyncedGameday")
+        self._last_pbp_etag: str | None = persisted.get("lastPbpEtag")
+        self._last_week_open_date: str | None = persisted.get("lastWeekOpenDate")
+        self._cooldown_reason: str | None = persisted.get("cooldownReason")
+        self._cooldown_until: datetime | None = self._parse_iso(persisted.get("cooldownUntilUtc"))
+        self._auth_hold_env_mtime: float | None = persisted.get("authHoldEnvMtime")
+        self._last_run_at: datetime | None = self._parse_iso(persisted.get("lastRunAtUtc"))
+        self._last_run_status: str | None = persisted.get("lastRunStatus")
+        self._last_run_detail: str | None = persisted.get("lastRunDetail")
+
+    @staticmethod
+    def _parse_iso(raw: Any) -> datetime | None:
+        if not isinstance(raw, str) or not raw.strip():
+            return None
+        try:
+            return datetime.strptime(raw.strip(), "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            return None
+
+    def _load_state(self) -> dict[str, Any]:
+        if not self.state_file.is_file():
+            return {}
+        try:
+            data = json.loads(self.state_file.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_state(self) -> None:
+        payload = {
+            "lastSyncedGameday": self._last_synced_gameday,
+            "lastPbpEtag": self._last_pbp_etag,
+            "lastWeekOpenDate": self._last_week_open_date,
+            "cooldownReason": self._cooldown_reason,
+            "cooldownUntilUtc": format_utc_iso(self._cooldown_until),
+            "authHoldEnvMtime": self._auth_hold_env_mtime,
+            "lastRunAtUtc": format_utc_iso(self._last_run_at),
+            "lastRunStatus": self._last_run_status,
+            "lastRunDetail": self._last_run_detail,
+        }
+        try:
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(
+                self.state_file,
+                json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+                validate_json=True,
+            )
+        except OSError:
+            pass
+
+    def get_runtime_state(self) -> SchedulerRuntimeState:
+        with self._lock:
+            alive = self._thread is not None and self._thread.is_alive()
+            return SchedulerRuntimeState(
+                enabled=self.enabled,
+                daemon_running=alive,
+                phase=self._phase,
+                startup_grace_until_utc=format_utc_iso(self._startup_grace_until),
+                target_gameday=self._target_gameday.isoformat() if self._target_gameday else None,
+                next_check_at_utc=format_utc_iso(self._next_check_at),
+                retry_attempt=self._retry_attempt,
+                cooldown_reason=self._cooldown_reason,
+                cooldown_until_utc=format_utc_iso(self._cooldown_until),
+                last_synced_gameday=self._last_synced_gameday,
+                last_run_at_utc=format_utc_iso(self._last_run_at),
+                last_run_status=self._last_run_status,
+                last_run_detail=self._last_run_detail,
+            )
+
+    def start(self) -> bool:
+        if not self.enabled:
+            return False
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return False
+            self._stop_event.clear()
+            lo, hi = self._startup_grace_range
+            grace = self._rng.uniform(lo, hi) if hi > lo else max(0.0, lo)
+            self._startup_grace_until = _to_naive_utc(self._clock()) + timedelta(seconds=grace)
+            self._phase = "startup_grace"
+            t = threading.Thread(target=self._loop, name="jffl-auto-sync", daemon=True)
+            self._thread = t
+            t.start()
+            return True
+
+    def stop(self, timeout: float = 2.0) -> None:
+        self._stop_event.set()
+        with self._lock:
+            t = self._thread
+        if t is not None and t.is_alive():
+            t.join(timeout=timeout)
+
+    def _apply_circuit_result(self, now: datetime, result: dict[str, Any]) -> None:
+        reason = str(result.get("status") or "CIRCUIT_OPEN")
+        self._last_run_at = now
+        self._last_run_status = reason
+        if reason == "AUTH_FAILED" or reason == "COOKIE_EXPIRED":
+            self._cooldown_reason = "auth_hold"
+            self._cooldown_until = None
+            self._auth_hold_env_mtime = _stat_mtime(self.env_file)
+            self._phase = "cooldown_auth_hold"
+            self._last_run_detail = "Cookie 失效，已暂停自动抓取，更新 env 后自动恢复"
+        else:
+            self._cooldown_reason = "rate_limit"
+            self._cooldown_until = now + timedelta(seconds=COOLDOWN_RATE_LIMIT_SECONDS)
+            self._phase = "cooldown_rate_limit"
+            self._last_run_detail = "触发限流/拒绝，自动冷却 6 小时"
+        self._save_state()
+
+    def _check_cooldown(self, now: datetime) -> str | None:
+        if self._cooldown_reason == "auth_hold":
+            cur_mtime = _stat_mtime(self.env_file)
+            if (
+                cur_mtime is not None
+                and self._auth_hold_env_mtime is not None
+                and cur_mtime > self._auth_hold_env_mtime
+            ):
+                self._cooldown_reason = None
+                self._auth_hold_env_mtime = None
+                self._save_state()
+                return None
+            self._phase = "cooldown_auth_hold"
+            return "cooldown_auth_hold"
+        if self._cooldown_until is not None and now < self._cooldown_until:
+            self._phase = "cooldown_rate_limit"
+            return "cooldown_rate_limit"
+        if self._cooldown_reason is not None:
+            self._cooldown_reason = None
+            self._cooldown_until = None
+            self._save_state()
+        return None
+
+    def _handle_weekly_open(self, now: datetime, gdate: date) -> str | None:
+        if gdate.weekday() != 3:  # Thursday
+            return None
+        iso_day = gdate.isoformat()
+        if self._last_week_open_date == iso_day:
+            return None
+        open_utc = compute_weekly_open_utc(gdate, season=self.season)
+        if now < open_utc or now >= open_utc + timedelta(hours=6):
+            return None
+        res = self._sync_runner()
+        if res.get("circuitTripped"):
+            self._apply_circuit_result(now, res)
+            return "circuit_tripped"
+        self._last_week_open_date = iso_day
+        self._last_run_at = now
+        self._last_run_status = str(res.get("status") or "OK")
+        self._last_run_detail = f"开新周轻量刷新 ({iso_day})"
+        self._phase = "week_opened"
+        self._save_state()
+        return "week_opened"
+
+    def _schedule_backoff(self, now: datetime, gdate: date, detail: str) -> str:
+        next_attempt = self._retry_attempt + 1
+        if next_attempt <= MAX_PROBE_RETRIES:
+            lo, hi = RETRY_BACKOFF_RANGE_SECONDS
+            wait_sec = round(self._rng.uniform(lo, hi) if hi > lo else lo)
+            self._target_gameday = gdate
+            self._retry_attempt = next_attempt
+            self._next_check_at = now + timedelta(seconds=wait_sec)
+            self._phase = "retry_scheduled"
+            self._last_run_detail = f"{detail}（{round(wait_sec / 60)} 分钟后第 {next_attempt}/{MAX_PROBE_RETRIES} 次复查）"
+            return "retry_scheduled"
+        self._target_gameday = None
+        self._retry_attempt = 0
+        self._next_check_at = None
+        self._exhausted_date = gdate
+        self._phase = "exhausted"
+        self._last_run_detail = f"{gdate.isoformat()} 探测次数已满，停止今日重试"
+        return "exhausted"
+
+    def run_once(self, *, now_utc: datetime | None = None) -> str:
+        now = _to_naive_utc(now_utc if now_utc is not None else self._clock()).replace(
+            microsecond=0
+        )
+        with self._lock:
+            if self.pause_file is not None and self.pause_file.exists():
+                self._phase = "paused"
+                return "paused_by_sentinel"
+            if self._startup_grace_until is not None and now < self._startup_grace_until:
+                self._phase = "startup_grace"
+                return "startup_grace"
+            cd = self._check_cooldown(now)
+            if cd is not None:
+                return cd
+
+            games_pq = self.root / "_pbp_cache" / ASSET_NAME["games"]
+            schedule = self._schedule_loader(games_pq, self.season)
+            if not schedule:
+                self._phase = "idle_no_schedule"
+                return "idle_no_schedule"
+
+            last_synced = self._last_synced_gameday
+            for gdate, kickoff_utc in schedule:
+                iso_day = gdate.isoformat()
+                if last_synced and iso_day <= last_synced:
+                    continue
+                if self._exhausted_date == gdate:
+                    continue
+
+                week_open_res = self._handle_weekly_open(now, gdate)
+                if week_open_res is not None:
+                    return week_open_res
+
+                base_start = compute_probe_start_utc(gdate, kickoff_utc, season=self.season)
+                effective_start = (
+                    self._next_check_at
+                    if (self._target_gameday == gdate and self._next_check_at is not None)
+                    else base_start
+                )
+                if now < effective_start:
+                    self._target_gameday = gdate
+                    self._next_check_at = effective_start
+                    self._phase = "retry_scheduled" if self._retry_attempt > 0 else "waiting_window"
+                    return "waiting_window"
+
+                # Ignore stale game days older than 4 days
+                if now - kickoff_utc > timedelta(days=4):
+                    continue
+
+                pbp_asset = ASSET_NAME["pbp"].format(season=self.season)
+                probe = self._probe_fn(RELEASE_TAG["pbp"], pbp_asset, self._last_pbp_etag)
+                p_status = str(probe.get("status") or "error")
+                if p_status in ("not_modified", "not_found", "error"):
+                    return self._schedule_backoff(now, gdate, f"nflverse 暂未就绪 ({p_status})")
+
+                # Upstream PBP updated -> trigger single multi-league ESPN sync
+                res = self._sync_runner()
+                if res.get("circuitTripped"):
+                    self._apply_circuit_result(now, res)
+                    return "circuit_tripped"
+
+                self._last_run_at = now
+                self._last_run_status = str(res.get("status") or "OK")
+                if int(res.get("exitCode") or 0) == 0:
+                    self._last_synced_gameday = iso_day
+                    if probe.get("etag"):
+                        self._last_pbp_etag = str(probe["etag"])
+                    self._target_gameday = None
+                    self._next_check_at = None
+                    self._retry_attempt = 0
+                    self._phase = "synced"
+                    self._last_run_detail = f"{iso_day} 已随 nflverse PBP 更新同步完成"
+                    self._save_state()
+                    return "synced"
+
+                return self._schedule_backoff(now, gdate, f"同步异常 ({self._last_run_status})")
+
+            self._target_gameday = None
+            self._next_check_at = None
+            self._phase = "idle"
+            return "idle"
+
+    def _loop(self) -> None:
+        while not self._stop_event.is_set():
+            try:
+                self.run_once()
+            except Exception:
+                pass
+            self._stop_event.wait(timeout=60.0)

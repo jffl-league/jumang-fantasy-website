@@ -20,6 +20,7 @@ from src.common.config import (
 from src.common.constants import NON_SCORING_SLOTS, SLOT_MAP
 from src.common.io import configure_utf8_stdout
 from src.common.protocol import emit_sync, redact, say
+from src.espn.client import ESPN_BROWSER_HEADERS
 from src.espn.credentials import cookie_problem, read_cookies
 
 try:
@@ -228,7 +229,7 @@ def _http_get_json(
     espn_s2: str = "",
     timeout: float = 20.0,
 ) -> dict[str, Any]:
-    headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+    headers = dict(ESPN_BROWSER_HEADERS)
     if requests is not None:
         resp = requests.get(
             url,

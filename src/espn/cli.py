@@ -271,6 +271,16 @@ def main(argv=None) -> int:
                     continue
                 raise
     except urllib.error.HTTPError as e:
+        if e.code == 429:
+            return fail(
+                9,
+                "RATE_LIMITED",
+                "HTTP 429：触发 ESPN 限流，已立即停止重试并建议冷却。",
+                args.json_only,
+                checkpoint=cp_tag,
+                season=season,
+                week=week,
+            )
         if e.code in (401, 403):
             return fail(
                 4,
