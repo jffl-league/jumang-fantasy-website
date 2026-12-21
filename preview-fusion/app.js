@@ -300,26 +300,6 @@
       `<span>最近同步：${stamp(league.syncedAt)}${league.lastSync?.checkpoint ? ' · 检查点 ' + esc(league.lastSync.checkpoint) : ''}</span><span>${esc(scheduleNote())}</span><small>页面时间：北京时间 UTC+8</small>`;
     $('#ranking-note').textContent =
       `按 ESPN 当前排位；累计战绩和总得分直接取自 ESPN。排名来源更新时间：${stamp(league.standingsUpdatedAt)}（北京时间）。点击球队查看经理昵称和完整阵容。`;
-    $('.filters').innerHTML = [
-      ['all', '全部'],
-      ['final', '已结束'],
-    ]
-      .map(
-        ([s, n]) =>
-          `<button data-filter="${s}" class="${s === 'all' ? 'selected' : ''}" aria-pressed="${s === 'all'}">${n} ${s === 'all' ? matches.length : matches.filter((m) => m.status === s).length}</button>`
-      )
-      .join('');
-    document.querySelectorAll('[data-filter]').forEach(
-      (b) =>
-        (b.onclick = () => {
-          filter = b.dataset.filter;
-          document.querySelectorAll('[data-filter]').forEach((x) => {
-            x.classList.toggle('selected', x === b);
-            x.setAttribute('aria-pressed', String(x === b));
-          });
-          renderMatches();
-        })
-    );
     renderMatches();
     root.JFFLStandings.renderRanks(ranksCtx());
     root.renderPlayoffs();
