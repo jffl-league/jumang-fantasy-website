@@ -463,6 +463,19 @@ class TestLiveRelease(unittest.TestCase):
             self.assertTrue(kwargs["preserve_data"])
             self.assertFalse(kwargs["force_ingest"])
 
+    def test_find_ecosystem_prefers_parent_for_live_release(self) -> None:
+        from src.deploy.live import _find_ecosystem_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            live = root / ".live-release"
+            live.mkdir(parents=True)
+            parent_eco = root / "ecosystem.config.cjs"
+            live_eco = live / "ecosystem.config.cjs"
+            parent_eco.write_text("module.exports = { apps: [] };\n", encoding="utf-8")
+            live_eco.write_text("module.exports = { apps: [] };\n", encoding="utf-8")
+            self.assertEqual(_find_ecosystem_file(live), parent_eco)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,9 @@
 
 const path = require('node:path');
 
-const ROOT = process.env.JFFL_ROOT || __dirname;
+const DEFAULT_ROOT =
+  path.basename(__dirname) === '.live-release' ? path.dirname(__dirname) : __dirname;
+const ROOT = process.env.JFFL_ROOT || DEFAULT_ROOT;
 const DATA_DIR = process.env.JFFL_DATA_DIR || path.join(ROOT, 'data');
 const LOGS_DIR = process.env.JFFL_LOGS_DIR || path.join(ROOT, 'logs');
 const PYTHON_BIN = process.env.JFFL_PYTHON || path.join(ROOT, '.venv', 'bin', 'python');

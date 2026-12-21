@@ -322,6 +322,108 @@ class TestAutoSyncScheduler(unittest.TestCase):
             payload = json.loads(body.decode("utf-8"))
             self.assertEqual(payload["scheduler"], {"enabled": False})
 
+    def test_scheduler_logs_transitions_deduplicates_waits_and_rotates(self) -> None:
+        from src.server.scheduler import _append_rotating_log
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            db_path = root / "data" / "prod.db"
+            gday = date(2026, 12, 20)
+            kickoff = datetime(2026, 12, 20, 21, 25, 0)
+            probe_calls = 0
+
+            def fake_probe(_t: str, _n: str, _p: str | None) -> dict[str, Any]:
+                nonlocal probe_calls
+                probe_calls += 1
+                if probe_calls == 1:
+                    return {"status": "not_modified", "etag": None}
+                return {"status": "changed", "etag": '"etag-w15"'}
+
+            s = AutoSyncScheduler(
+                root=root,
+                db_path=db_path,
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=fake_probe,
+                sync_runner=lambda: {"status": "SYNCED", "exitCode": 0, "changed": True},
+                rng=random.Random(42),
+            )
+            self.assertEqual(s.log_file, (root / "logs" / "auto-sync.log").resolve())
+
+            # Repeated waiting_window calls only emit one log line (no 60s spam)
+            early = kickoff + timedelta(hours=2)
+            self.assertEqual(s.run_once(now_utc=early), "waiting_window")
+            self.assertEqual(s.run_once(now_utc=early + timedelta(minutes=1)), "waiting_window")
+            waiting_lines = [
+                ln
+                for ln in s.log_file.read_text(encoding="utf-8").splitlines()
+                if "waiting window" in ln
+            ]
+            self.assertEqual(len(waiting_lines), 1)
+
+            # Probe not_modified -> retry_scheduled -> probe changed -> synced
+            t_probe = kickoff + timedelta(hours=6)
+            self.assertEqual(s.run_once(now_utc=t_probe), "retry_scheduled")
+            self.assertEqual(s.run_once(now_utc=t_probe + timedelta(hours=2)), "synced")
+            log_text = s.log_file.read_text(encoding="utf-8")
+            self.assertIn("probe pbp/", log_text)
+            self.assertIn("retry scheduled:", log_text)
+            self.assertIn("sync pipeline triggered:", log_text)
+            self.assertIn("sync pipeline completed:", log_text)
+
+            # Rotation caps backup count cleanly
+            rot = Path(tmp) / "rot.log"
+            for i in range(12):
+                _append_rotating_log(rot, f"line-{i}-" + ("x" * 60), max_bytes=160, backup_count=2)
+            self.assertTrue(rot.is_file())
+            self.assertTrue(rot.with_name("rot.log.1").is_file())
+            self.assertTrue(rot.with_name("rot.log.2").is_file())
+            self.assertFalse(rot.with_name("rot.log.3").exists())
+
+    def test_fresh_boot_sync_covers_latest_past_gameday_and_logs_failure_detail(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            thu = date(2026, 12, 17)
+            thu_ko = datetime(2026, 12, 18, 1, 15, 0)
+            sun = date(2026, 12, 20)
+            sun_ko = datetime(2026, 12, 20, 21, 25, 0)
+            now = datetime(2026, 12, 21, 7, 30, 0)
+
+            s_ok = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(thu, thu_ko), (sun, sun_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"w15-sun"'},
+                sync_runner=lambda: {"status": "SYNCED", "exitCode": 0, "changed": True},
+                rng=random.Random(1),
+            )
+            self.assertEqual(s_ok.run_once(now_utc=now), "synced")
+            self.assertEqual(s_ok.get_runtime_state().last_synced_gameday, "2026-12-20")
+            self.assertEqual(s_ok.run_once(now_utc=now + timedelta(minutes=1)), "idle")
+
+            s_fail = AutoSyncScheduler(
+                root=root,
+                db_path=root / "fail" / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(sun, sun_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"w15-sun"'},
+                sync_runner=lambda: {
+                    "status": "SYNC_FAILED",
+                    "exitCode": -6,
+                    "detail": "salarycap(exit=-6,status=LONG_FAILED)",
+                },
+                rng=random.Random(1),
+            )
+            self.assertEqual(s_fail.run_once(now_utc=now), "retry_scheduled")
+            self.assertIn(
+                "salarycap(exit=-6,status=LONG_FAILED)",
+                s_fail.log_file.read_text(encoding="utf-8"),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

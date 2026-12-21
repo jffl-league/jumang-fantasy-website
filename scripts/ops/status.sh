@@ -64,6 +64,19 @@ if [ -f "$LIVE_ROOT/logs/sync-history.jsonl" ]; then
   tail -n 3 "$LIVE_ROOT/logs/sync-history.jsonl" || true
 fi
 
+echo ""
+echo "=== 自动调度状态与日志 ==="
+if [ -f "$JFFL_ROOT/data/sync-scheduler-state.json" ]; then
+  echo "--- sync-scheduler-state.json ---"
+  python3 -m json.tool "$JFFL_ROOT/data/sync-scheduler-state.json" 2>/dev/null || cat "$JFFL_ROOT/data/sync-scheduler-state.json"
+fi
+if [ -f "$JFFL_ROOT/logs/auto-sync.log" ]; then
+  echo "--- auto-sync.log (last 15) ---"
+  tail -n 15 "$JFFL_ROOT/logs/auto-sync.log" || true
+else
+  echo "暂无 auto-sync.log（prod 启用自动调度后自动生成）"
+fi
+
 if [ "$(id -u)" -eq 0 ]; then
   echo ""
   echo "=== PM2 进程状态 ==="

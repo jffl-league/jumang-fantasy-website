@@ -259,6 +259,7 @@ npm run check:all
 
 - 发版默认**保护**运行时 `preview-fusion/data/`（最新赛况 JSON 与 `周报长图.png`），在 `git reset --hard` 前后自动备份与恢复；若需强制放弃本地数据可显式传 `--no-preserve-data`。
 - 发版与 PM2 重启**不会覆盖已存在的 SQLite 数据库**（仅在库文件缺失或显式传 `--ingest` 时入库）；`deploy-dev.sh` 会额外从 `.live-release` 镜像最新数据到 `dev.db`。
+- 后台自动调度器会写入滚动日志 `/srv/jffl/logs/auto-sync.log`（单文件 5 MB、最多保留 3 份），可用 `tail -f /srv/jffl/logs/auto-sync.log` 实时查看，`status.sh` 也会自动展示最近 15 行。
 - 人工一键暂停 / 恢复后台自动同步：
   ```bash
   sudo touch /etc/jffl/sync.paused   # 暂停自动同步（立即生效）
@@ -279,6 +280,7 @@ npm run check:all
 
 - [ ] **启用并观察本机智能自动同步**：将 `scheduler.py` + 风控熔断发布至 `prod`（`python -m src.cli release`），实测观察 1 个比赛日的 `nflverse` ETag 探针、子进程同步及 `prod.db` → `dev.db` 镜像运行。
 - [ ] **清理废弃 GitHub Actions 与旧部署链路**：待 EdgeOne 切流且本机智能同步稳跑 1 轮后，清理 `deploy-site.yml`、`sync-data.yml`、`sync-and-deploy.yml` 及旧 EdgeOne CLI / SCF 相关文档与配置，仅保留 `ci.yml` 质量门禁。
+- [ ] **日志轮转与临时文件清理**：为 `pm2-*.log` 配置 `pm2-logrotate`（或系统 `logrotate`）限制体积，定期清理 `/tmp/jffl-*` 历史临时脚本及过期备份目录。
 - [ ] **服务器安全与内存瘦身**：确认全员 SSH 公钥免密稳定后关闭 `PermitRootLogin` 与 `PasswordAuthentication`；确认无其他业务依赖后停用闲置 PostgreSQL 服务。
 - [ ] **通知与可选自动发版**：新增 `src/common/notify.py` 接入企业微信 / 飞书群机器人推送同步与告警结果（读取 `sync_runs`）；按需新增 `push prod` SSH 自动触发 `src.cli release` 工作流。
 
