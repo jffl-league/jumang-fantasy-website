@@ -16,24 +16,35 @@ except ImportError:  # 极端情况下退回标准库
     requests = None
 
 
+ESPN_BROWSER_HEADERS: dict[str, str] = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Origin": "https://fantasy.espn.com",
+    "Referer": "https://fantasy.espn.com/",
+}
+
+
 def fetch_scoreboard(season: int, week: int) -> tuple[int, list[str]]:
     """公开 ESPN 赛程，统计 final/total 与未完赛清单。"""
     url = (
         "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
         f"?dates={season}&seasons={season}&week={week}"
     )
+    headers = dict(ESPN_BROWSER_HEADERS)
     if requests is not None:
         resp = requests.get(
             url,
-            headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+            headers=headers,
             timeout=(10, 60),
         )
         resp.raise_for_status()
         data = resp.json()
     else:
-        req = urllib.request.Request(
-            url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
-        )
+        req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.load(resp)
     events = data.get("events") or []
@@ -61,7 +72,7 @@ def fetch_league_payload(
     ]
     if week is not None:
         params.append(("scoringPeriodId", str(week)))
-    headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+    headers = dict(ESPN_BROWSER_HEADERS)
 
     if requests is not None:
         resp = requests.get(

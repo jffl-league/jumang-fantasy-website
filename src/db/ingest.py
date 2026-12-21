@@ -25,9 +25,9 @@ LEAGUE_DOC_FILES: tuple[tuple[str, str], ...] = (
     ("league", "league.json"),
     ("friend-report", "friend-report.json"),
     ("matchup-history", "matchup-history.json"),
+    ("pbp-snapshot", "pbp-snapshot.json"),
     ("pbp-manifest", "pbp-manifest.json"),
     ("pbp-seed", "pbp-seed.json"),
-    ("pbp-snapshot", "pbp-snapshot.json"),
     ("sync-status", "sync-status.json"),
     ("scoring", "scoring.json"),
 )
@@ -101,6 +101,8 @@ def _ingest_leagues(store: JfflStore, root: Path) -> tuple[list[str], int, int, 
         ctx = resolve_league_context(root, league=slug)
         league_payload = _read_json(ctx.data_dir / "league.json")
         base_season, base_week = _extract_season_week(league_payload)
+        snapshot_digest: str | None = None
+        snapshot_sw: tuple[int, int] = (0, 0)
         for kind, filename in LEAGUE_DOC_FILES:
             payload = league_payload if kind == "league" else _read_json(ctx.data_dir / filename)
             if payload is None:
@@ -108,8 +110,16 @@ def _ingest_leagues(store: JfflStore, root: Path) -> tuple[list[str], int, int, 
             doc_season, doc_week = _extract_season_week(payload)
             season = doc_season or base_season
             week = doc_week or base_week
+            if (
+                kind == "pbp-manifest"
+                and isinstance(payload, dict)
+                and snapshot_digest is not None
+                and (season, week) == snapshot_sw
+                and payload.get("snapshotFile") == "pbp-snapshot.json"
+            ):
+                payload = {**payload, "snapshotSha256": snapshot_digest}
             archive = kind in SNAPSHOT_KINDS and season > 0 and week > 0
-            store.upsert_document(
+            digest = store.upsert_document(
                 slug,
                 kind,
                 payload,
@@ -117,6 +127,9 @@ def _ingest_leagues(store: JfflStore, root: Path) -> tuple[list[str], int, int, 
                 week=week,
                 archive_snapshot=archive,
             )
+            if kind == "pbp-snapshot":
+                snapshot_digest = digest
+                snapshot_sw = (season, week)
             docs_count += 1
             if archive:
                 snapshots_count += 1

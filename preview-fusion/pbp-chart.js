@@ -125,14 +125,13 @@
         });
         if (!r.ok) return;
         const bytes = await r.arrayBuffer();
-        if (!root.crypto?.subtle) {
+        const digest = root.JFFLUtils?.digestSha256Hex
+          ? await root.JFFLUtils.digestSha256Hex(bytes)
+          : null;
+        if (!digest) {
           console.error('PBP_HASH_UNAVAILABLE: static curve disabled');
           return;
         }
-        const digest = Array.from(
-          new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
-          (b) => b.toString(16).padStart(2, '0')
-        ).join('');
         if (digest !== manifest.snapshotSha256.toLowerCase()) {
           console.error('PBP_HASH_MISMATCH: static curve disabled');
           return;
@@ -371,6 +370,7 @@
     bind,
     nearestPointIndex,
     resolveBands,
+    sha256Hex: (bytes) => root.JFFLUtils?.sha256Hex?.(bytes) || '',
     loadSnapshot,
     reset,
     displayMatch,

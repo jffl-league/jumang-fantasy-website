@@ -87,12 +87,72 @@ def _stream_to_file(resp, tmp: Path, expected_size: int | None = None) -> int:
     return n
 
 
+def _http_fingerprint(headers: Any) -> str | None:
+    etag = str(headers.get("ETag") or headers.get("etag") or "").strip()
+    if etag:
+        return etag
+    last_mod = str(headers.get("Last-Modified") or headers.get("last-modified") or "").strip()
+    content_len = str(headers.get("Content-Length") or headers.get("content-length") or "").strip()
+    if last_mod or content_len:
+        return f"{last_mod}|{content_len}"
+    return None
+
+
+def probe_release_etag(
+    tag: str,
+    name: str,
+    *,
+    prev_etag: str | None = None,
+    timeout: float = 15.0,
+    session: Any = None,
+) -> dict[str, Any]:
+    """向 GitHub Releases 直链发轻量 HEAD 探针（不消耗 REST API 配额），判定上游是否更新。"""
+    url = f"{GITHUB_RELEASE_BASE}/{tag}/{name}"
+    headers: dict[str, str] = {"User-Agent": "jffl-fantasy-web/1.0"}
+    if prev_etag and not prev_etag.startswith("|") and "|" not in prev_etag:
+        headers["If-None-Match"] = prev_etag
+    try:
+        if session is None:
+            import requests as _requests
+
+            resp = _requests.head(url, headers=headers, timeout=timeout, allow_redirects=True)
+        else:
+            resp = session.head(url, headers=headers, timeout=timeout, allow_redirects=True)
+    except Exception as exc:
+        return {"status": "error", "error": str(exc), "httpStatus": None, "etag": prev_etag}
+
+    code = int(resp.status_code)
+    if code == 304:
+        return {"status": "not_modified", "etag": prev_etag, "httpStatus": 304}
+    if code == 404:
+        return {"status": "not_found", "etag": None, "httpStatus": 404}
+    if code >= 400:
+        return {
+            "status": "error",
+            "error": f"HTTP {code}",
+            "httpStatus": code,
+            "etag": prev_etag,
+        }
+
+    resp_headers = resp.headers or {}
+    fp = _http_fingerprint(resp_headers)
+    if prev_etag and fp and fp == prev_etag:
+        return {"status": "not_modified", "etag": fp, "httpStatus": code}
+    return {
+        "status": "changed",
+        "etag": fp,
+        "lastModified": resp_headers.get("Last-Modified"),
+        "contentLength": resp_headers.get("Content-Length"),
+        "httpStatus": code,
+    }
+
+
 def download_direct(session, tag: str, name: str, dest: Path) -> bool:
     """不消耗 GitHub REST API 配额，直接从 Releases 下载页面通道获取文件。"""
     url = f"{GITHUB_RELEASE_BASE}/{tag}/{name}"
     resp = session.get(
         url,
-        timeout=(15, 180),
+        timeout=(15, 300),
         stream=True,
         headers={"User-Agent": "jffl-fantasy-web/1.0"},
         allow_redirects=True,

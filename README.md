@@ -75,7 +75,7 @@ JFFL-Fantasy-Web/
 - **跨平台去硬编码与三级凭据隔离**：全面兼容 Linux、macOS 与 Windows 路径及 Chrome / Chromium 自动探测；`src/common/config.py` 按 **`进程环境变量 > /etc/jffl/env.d/*.env（支持 JFFL_ENV_DIR 覆盖，按文件名字典序）> 项目根目录 .env`** 注入凭据（目录缺失或无权限时静默跳过，模板空值占位不阻断回退），零凭据打印、落盘或入库。
 - **Vite MPA 构建与前端性能优化**：通过 `vite.config.mjs` 产出多页 `dist/` 与 `bundles/` 内容哈希强缓存资源（保留 `preview-fusion/` 源码与 `build-long.cjs` 本地直跑兼容），`sw.js` 升级 `jffl-pwa-v2`（`bundles/` Cache-First、`/atlas/data/` SWR、`/data/` Network-First）；移除无效串行 API 探测并恢复 `no-cache` 条件缓存，PBP 快照改为空闲后台加载与 `rAF`/二分查找交互优化，搜索防抖与模块拆分（`standings.js` / `match-detail.js` / `pbp-legacy.js` / `pbp-svg.js`）。
 - **多盟 JFFL 计分引擎与球员数据图鉴**：`src/scoring/` 独立解析 ESPN `scoringItems` 并提供多盟纯函数计分器；`src/pbp/nflverse.py` 支持 6+1 表扩展与 404 优雅降级；`src/atlas/`（含 DuckDB 聚合与 7 档 `E–S+` 分位评级）已离线导出 2026 W1–W14 **858** 名球员 8 位置分片；`preview-fusion/atlas/` 实现三盟动态计分重算、双八维雷达图与 QB/RB/WR/TE/DL/LB/DB/K 专属交互面板（Python ↔ JS 全集对账误差 `<= 0.02`，附 CC BY 4.0 / CC BY-SA 4.0 / MIT 署名）。
-- **SQLite 3 (WAL) 存储层、FastAPI 后端与双环境运维**：架构明确分工——**DuckDB** 负责离线批处理 nflverse Parquet，**SQLite WAL**（`src/db/`）负责线上并发读、历史周次快照留存（`league_snapshots`）、858 球员索引查询（`atlas_players`）与同步运行记录（`sync_runs`）；`src/server/`（FastAPI + `uvicorn`）提供带 `ETag / 304` 与 `X-JFFL-Env` 的 `/api/*` 接口并透明接管 `/data/*` 与 `/atlas/data/*`（前端零改造直连 DB）；`ecosystem.config.cjs` 与 `src/deploy/live.py` 实现 `jffl-prod`（`:8765`）/ `jffl-dev`（`:8766`）双槽隔离与失败自动回滚（腾讯云 `dev` 运行底座：2G Swap、Python 3.12 `.venv`、原生 Chrome + `fonts-noto-cjk`、独立 `/etc/jffl/env.d-dev/`、`data/dev.db` 及 `CREDENTIAL_READY` 已本机验收通过）。
+- **SQLite 3 (WAL) 存储层、FastAPI 后端与双环境运维**：架构明确分工——**DuckDB** 负责离线批处理 nflverse Parquet，**SQLite WAL**（`src/db/`）负责线上并发读、历史周次快照留存（`league_snapshots`）、858 球员索引查询（`atlas_players`）与同步运行记录（`sync_runs`）；`src/server/`（FastAPI + `uvicorn`）提供带 `ETag / 304` 与 `X-JFFL-Env` 的 `/api/*` 接口并透明接管 `/data/*` 与 `/atlas/data/*`（前端零改造直连 DB）；内置 `lifespan` 智能自动同步调度器（`src/server/scheduler.py`：`prod` 开启、`dev` 关闭），按 `games.parquet` 真实赛程最后一场开赛后 `+4.5h ~ +5.5h` 随机抖动发轻量 `nflverse` Direct Release `HEAD / ETag` 探针（未出则 30–60 分钟随机退避复查），确认上游 PBP 更新后再单次拉 ESPN（桌面 Chrome 请求头、盟间 8–20s 随机错峰、`401/403/429` 自动熔断与冷却、`/etc/jffl/sync.paused` 一键静默、子进程互斥锁），并自动镜像 `prod.db` → `dev.db`（不再回写 GitHub）；`ecosystem.config.cjs` 与 `src/deploy/live.py` 实现 `jffl-prod`（`:8765`）/ `jffl-dev`（`:8766`）双槽隔离与失败自动回滚。
 - **多端图标与 PWA 安装入口**：基于品牌深底生成 `favicon.ico`、`favicon-32x32.png`、`apple-touch-icon.png` 及 PWA 192/512/maskable 图标；提供 `manifest.json`、`sw.js`（数据 Network-First、静态资源 SWR）与 `pwa.js`，在 `<head>` 提前捕获 `beforeinstallprompt` 避免脚本竞态，并在顶部工具栏皮肤切换按钮左侧提供全端安装入口（桌面/Android Chrome & Edge 原生一键弹窗与手动兜底指引、iOS Safari、iOS Chrome 及 macOS Safari 添加到程序坞指引），已安装或独立模式启动时自动隐藏。
 - **双层规则与多盟架构**：通过 `config/rules/common.json`（共同规则）+ `config/leagues/<slug>.json`（单盟覆写，自动单源发现与 `order` 排序、省略冗余 `paths`）经 `src/common/config.py` `deep_merge` 生成 `effectiveRules`；支持 `python -m src.cli discover` 自动探测账号下联盟与赛制兼容性、`add-league --bootstrap` 单命令自动建档并冷启动（`fetch` 冷启动无基线时自动探测当前周次）；后端按盟隔离 `espn_raw/` 与 `data/<slug>/` 并共享 `_pbp_cache/`；前端以单一 `preview-fusion/` 主干驱动规则与赛制自适应（单/多分区、保级开关、槽位映射），通过 `data/leagues.json` 与顶部切换器（支持 `?league=<slug>` 与移动端横向滑动）在精英盟、新人盟与工资帽盟间无缝切换，并支持 `build-long.cjs --league=<slug>` 按盟生成周报长图。
 - **冷启动与权威构建引擎**：支持 `python -m src.cli init` / `bootstrap` 直接从 ESPN `mSettings` / `mTeam` / `mSchedule` 冷启动初始化新盟数据，内置球队身份、纯净阵容、真实比分、本地化队标及红黑榜赛前 `SKIP` / 赛后重算时序守卫。
@@ -244,26 +244,47 @@ npm run check:all
    即可立即回退至上一个稳定版本。
 3. **CI 门禁保障**：每次对 `dev` / `prod` 发起 Pull Request 或推送时，[ci.yml](.github/workflows/ci.yml) 会自动跑通 `npm run check:all`，确认全项绿勾后再合并上线。
 
+### 5.2 服务器日常发版与运维手册
+
+服务器运维入口统一收口在 `scripts/ops/`（相对定位，支持 `JFFL_ROOT`、`JFFL_USER`、`JFFL_PYTHON` 环境变量覆盖），日常只需记住以下 4 条命令：
+
+| 脚本 | 执行命令 | 作用 |
+| --- | --- | --- |
+| [deploy-dev.sh](scripts/ops/deploy-dev.sh) | `sudo bash /srv/jffl/scripts/ops/deploy-dev.sh` | 拉取 `origin/dev` → 构建 `dist/` → 热重载 `jffl-dev`（`:8080`）→ 健康检查（失败自动回滚）→ 从 `.live-release` 镜像最新数据到 `dev.db` |
+| [deploy-prod.sh](scripts/ops/deploy-prod.sh) | `sudo bash /srv/jffl/scripts/ops/deploy-prod.sh` | 拉取 `origin/prod` 到 `.live-release` → 构建 `dist/` → 热重载 `jffl-prod`（`:80`）→ 健康检查（失败自动回滚） |
+| [sync-now.sh](scripts/ops/sync-now.sh) | `sudo bash /srv/jffl/scripts/ops/sync-now.sh` | 手动触发一次全盟限速同步（`flock` 防并发、凭据体检、盟间随机抖动、`401/403/429` 熔断、`build:web`、`prod.db` 入库 + `dev.db` 镜像） |
+| [status.sh](scripts/ops/status.sh) | `bash /srv/jffl/scripts/ops/status.sh` | 只读总览：双环境 Git 版本、`/api/health`（含自动调度器计划时间）、双库 `db status`、`_pbp_cache/` 与熔断开关状态 |
+
+**代码与数据分离保障**：
+
+- 发版默认**保护**运行时 `preview-fusion/data/`（最新赛况 JSON 与 `周报长图.png`），在 `git reset --hard` 前后自动备份与恢复；若需强制放弃本地数据可显式传 `--no-preserve-data`。
+- 发版与 PM2 重启**不会覆盖已存在的 SQLite 数据库**（仅在库文件缺失或显式传 `--ingest` 时入库）；`deploy-dev.sh` 会额外从 `.live-release` 镜像最新数据到 `dev.db`。
+- 人工一键暂停 / 恢复后台自动同步：
+  ```bash
+  sudo touch /etc/jffl/sync.paused   # 暂停自动同步（立即生效）
+  sudo rm -f /etc/jffl/sync.paused   # 恢复自动同步
+  ```
+
 ---
 
 ## 6. 待办事项
 
 > 已完成的架构重构（阶段 A）、球员图鉴（阶段 B）及后端底座 / `dev` 上线（阶段 C 已完项）已归档至 [1.1 核心能力与工程保障](#11-核心能力与工程保障)；此处仅保留尚未完成的待办。
 
-### Phase 1 收尾：`prod` 上线与切流
+### Phase 1 收尾：切流上线
 
-- [ ] **防火墙放行与 `dev` 公网验收**：腾讯云轻量控制台放行 TCP `80` / `443` / `8080`（严禁放行 `8765` / `8766` / `5432`），完成 `dev` 站公网直连验收。
-- [ ] **管理员权限与线上凭据**：`coowner` 补齐 `sudo` 权限，并填入 `/etc/jffl/env.d/main.env`（`coowner:jffl 640`）ESPN 凭据。
-- [ ] **`prod` 拉起与 EdgeOne 切流**：启动 `jffl-prod`（`.live-release`、`:8765`、`data/prod.db`）并配置 Nginx `:80`，双站验收通过后在 EdgeOne 控制台切换域名源站至腾讯云实现无感升级。
+- [ ] **EdgeOne 域名源站切流**：腾讯云双站（`:80` `prod` 与 `:8080` `dev`）已完成公网直连与 W15 数据验收，待浏览器目视确认后在 EdgeOne 控制台切换域名源站至腾讯云实现无感升级。
 
 ### Phase 2 运维演进
 
-- [ ] **本机定时同步迁移**：配置 `jffl` 服务账号的 `cron` / `systemd timer` 执行 6 检查点同步 + `db ingest` + 长图构建，稳定运行后暂停 GitHub Actions `Sync ESPN Data`。
+- [ ] **启用并观察本机智能自动同步**：将 `scheduler.py` + 风控熔断发布至 `prod`（`python -m src.cli release`），实测观察 1 个比赛日的 `nflverse` ETag 探针、子进程同步及 `prod.db` → `dev.db` 镜像运行。
+- [ ] **清理废弃 GitHub Actions 与旧部署链路**：待 EdgeOne 切流且本机智能同步稳跑 1 轮后，清理 `deploy-site.yml`、`sync-data.yml`、`sync-and-deploy.yml` 及旧 EdgeOne CLI / SCF 相关文档与配置，仅保留 `ci.yml` 质量门禁。
 - [ ] **服务器安全与内存瘦身**：确认全员 SSH 公钥免密稳定后关闭 `PermitRootLogin` 与 `PasswordAuthentication`；确认无其他业务依赖后停用闲置 PostgreSQL 服务。
 - [ ] **通知与可选自动发版**：新增 `src/common/notify.py` 接入企业微信 / 飞书群机器人推送同步与告警结果（读取 `sync_runs`）；按需新增 `push prod` SSH 自动触发 `src.cli release` 工作流。
 
 ### 产品功能规划
 
+- [ ] **精简对局大盘筛选栏**：移除「本周所有对局推演大盘」下「全部 / 已结束 / 进行中」筛选按钮，减少移动端无用占位。
 - [ ] **D/ST 范特西专项图鉴**
 - [ ] **周报阵容点击直达球员图鉴**
 - [ ] **跨赛季切换**（待 2027 新赛季开始后接入）

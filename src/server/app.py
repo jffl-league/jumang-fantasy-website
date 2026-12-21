@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from src.common.config import REPO_ROOT, get_default_league_slug
 from src.db.schema import default_db_path
 from src.db.store import SHARED_LEAGUE_SLUG, JfflStore, StoredDocument
+from src.server.scheduler import DEFAULT_ENV_FILE, DEFAULT_PAUSE_FILE, AutoSyncScheduler
 
 SHARED_DATA_MAP: dict[str, str] = {
     "leagues.json": "leagues",
@@ -47,6 +49,9 @@ class ServerConfig:
     site_dir: Path
     env_name: str
     default_league: str
+    auto_sync: bool = False
+    mirror_db_path: Path | None = None
+    pause_file: Path | None = None
 
 
 def _resolve_site_dir(root: Path, site_dir: Path | None) -> Path:
@@ -67,6 +72,7 @@ def resolve_server_config(
     db_path: Path | None = None,
     site_dir: Path | None = None,
     env_name: str | None = None,
+    auto_sync: bool | None = None,
 ) -> ServerConfig:
     """解析服务配置（显式参数 > 环境变量 > 默认路径）。"""
     env_root = os.environ.get("JFFL_ROOT", "").strip()
@@ -81,12 +87,32 @@ def resolve_server_config(
         env_name.strip() if env_name is not None else os.environ.get("JFFL_APP_ENV", "dev").strip()
     ) or "dev"
     default_league = get_default_league_slug(work_root)
+    if auto_sync is not None:
+        resolved_auto_sync = auto_sync
+    else:
+        resolved_auto_sync = os.environ.get("JFFL_AUTO_SYNC", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+    mirror_raw = os.environ.get("JFFL_MIRROR_DB_PATH", "").strip()
+    mirror_db = Path(mirror_raw).resolve() if mirror_raw else None
+    pause_raw = os.environ.get("JFFL_SYNC_PAUSE_FILE", "").strip()
+    pause_file: Path | None
+    if pause_raw:
+        pause_file = Path(pause_raw)
+    else:
+        pause_file = DEFAULT_PAUSE_FILE if os.name == "posix" else None
     return ServerConfig(
         root=work_root,
         db_path=resolved_db,
         site_dir=resolved_site,
         env_name=resolved_env,
         default_league=default_league,
+        auto_sync=resolved_auto_sync,
+        mirror_db_path=mirror_db,
+        pause_file=pause_file,
     )
 
 
@@ -214,6 +240,12 @@ def _register_api_routes(app: FastAPI, config: ServerConfig) -> None:
         if store is not None:
             with store:
                 db_summary = store.status_summary()
+        scheduler = getattr(app.state, "scheduler", None)
+        scheduler_info = (
+            scheduler.get_runtime_state().to_public_dict()
+            if isinstance(scheduler, AutoSyncScheduler)
+            else {"enabled": False}
+        )
         return JSONResponse(
             {
                 "status": "ok",
@@ -223,6 +255,7 @@ def _register_api_routes(app: FastAPI, config: ServerConfig) -> None:
                 "siteDir": str(config.site_dir),
                 "dbReady": db_summary is not None,
                 "db": db_summary,
+                "scheduler": scheduler_info,
             }
         )
 
@@ -440,8 +473,34 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
 
 
 def create_app(config: ServerConfig) -> FastAPI:
-    """构建并返回完整的 FastAPI 实例（API + DB 透明数据路由 + 静态站）。"""
-    app = FastAPI(title="JFFL Server", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    """构建并返回完整的 FastAPI 实例（API + DB 透明数据路由 + 静态站 + 可选后台调度）。"""
+
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI) -> AsyncGenerator[None]:
+        scheduler: AutoSyncScheduler | None = None
+        if config.auto_sync:
+            scheduler = AutoSyncScheduler(
+                root=config.root,
+                db_path=config.db_path,
+                mirror_db_path=config.mirror_db_path,
+                pause_file=config.pause_file,
+                env_file=DEFAULT_ENV_FILE if os.name == "posix" else None,
+                enabled=True,
+            )
+            scheduler.start()
+        app_instance.state.scheduler = scheduler
+        try:
+            yield
+        finally:
+            if scheduler is not None:
+                scheduler.stop()
+
+    app = FastAPI(
+        title="JFFL Server",
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+        lifespan=lifespan,
+    )
 
     @app.middleware("http")
     async def cache_and_env_headers(

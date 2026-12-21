@@ -1,6 +1,11 @@
 'use strict';
 const JFFLConsolationLadder = (() => {
-  const CONSOLATION_TIERS = new Set(['WINNERS_CONSOLATION_LADDER', 'LOSERS_CONSOLATION_LADDER']);
+  const CONSOLATION_TIERS = new Set([
+    'WINNERS_CONSOLATION_LADDER',
+    'LOSERS_CONSOLATION_LADDER',
+    'LOSERS_BRACKET',
+    'CONSOLATION_LADDER',
+  ]);
 
   function isFiniteNum(v) {
     return typeof v === 'number' && Number.isFinite(v);

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -22,11 +23,33 @@ from src.common.protocol import emit_sync, say
 from src.common.summary import write_summary_outputs
 from src.league.manifest import write_leagues_manifest
 
+CIRCUIT_BREAKER_STATUSES: frozenset[str] = frozenset(
+    {"AUTH_FAILED", "RATE_LIMITED", "COOKIE_EXPIRED"}
+)
+
+
+def _detect_circuit_breaker_reason(rc: int, res: dict[str, Any]) -> str | None:
+    if rc == 9:
+        return "RATE_LIMITED"
+    if rc == 4:
+        return "AUTH_FAILED"
+    top_status = str(res.get("status") or "")
+    if top_status in CIRCUIT_BREAKER_STATUSES:
+        return top_status
+    fetch_step = (res.get("steps") or {}).get("fetch")
+    if isinstance(fetch_step, dict):
+        f_status = str(fetch_step.get("status") or "")
+        if f_status in CIRCUIT_BREAKER_STATUSES:
+            return f_status
+    return None
+
 
 def run_multi_sync(
     args: argparse.Namespace,
     *,
     runner: Callable[[list[str], Path], tuple[int, str, str]],
+    sleep_fn: Callable[[float], None] = time.sleep,
+    rng: random.Random | None = None,
 ) -> int:
     """按配置清单依次同步所有已启用联盟，统一刷新 leagues.json 并执行单次打包与部署。"""
     from src.sync import cli_cmd, parse_protocol_line, run_single_sync, step_info
@@ -64,6 +87,12 @@ def run_multi_sync(
     deployed = False
     failed_leagues: list[tuple[str, int]] = []
     active_results: list[tuple[str, int, dict[str, Any]]] = []
+    dry_run = bool(getattr(args, "dry_run", False))
+    jitter_min = float(getattr(args, "league_jitter_min", 0.0) or 0.0)
+    jitter_max = float(getattr(args, "league_jitter_max", 0.0) or 0.0)
+    jitter_rng = rng or random.Random()
+    circuit_breaker: dict[str, Any] = {"tripped": False, "reason": None, "league": None}
+    fetched_active_count = 0
 
     for slug in all_slugs:
         if slug not in enabled_slugs:
@@ -73,6 +102,24 @@ def run_multi_sync(
                 "changed": False,
             }
             continue
+
+        if circuit_breaker["tripped"]:
+            leagues_report[slug] = {
+                "status": "SKIPPED_CIRCUIT_BREAKER",
+                "exitCode": 0,
+                "changed": False,
+                "reason": circuit_breaker["reason"],
+            }
+            continue
+
+        if fetched_active_count > 0 and not dry_run and jitter_max > 0:
+            lo = min(max(0.0, jitter_min), max(0.0, jitter_max))
+            hi = max(max(0.0, jitter_min), max(0.0, jitter_max))
+            wait_sec = jitter_rng.uniform(lo, hi) if hi > lo else lo
+            if wait_sec > 0:
+                if not json_only:
+                    say(f"[ALL] 风控错峰：等待 {wait_sec:.1f}s 后抓取下一盟 ({slug})...")
+                sleep_fn(wait_sec)
 
         sub_vars = dict(vars(args))
         sub_vars.update(
@@ -91,6 +138,7 @@ def run_multi_sync(
             write_summary=False,
             append_history=False,
         )
+        fetched_active_count += 1
         league_changed = bool(res.get("changed"))
         any_changed = any_changed or league_changed
         active_results.append((slug, rc, res))
@@ -103,8 +151,13 @@ def run_multi_sync(
             "durationSec": res.get("durationSec"),
             "steps": res.get("steps") or {},
         }
+        trip_reason = _detect_circuit_breaker_reason(rc, res)
+        if trip_reason:
+            circuit_breaker = {"tripped": True, "reason": trip_reason, "league": slug}
+            if not json_only:
+                say(f"[ALL] 熔断触发（{slug}: {trip_reason}），立即中止剩余联盟抓取。")
 
-    manifest_res = write_leagues_manifest(root, dry_run=bool(getattr(args, "dry_run", False)))
+    manifest_res = write_leagues_manifest(root, dry_run=dry_run)
     manifest_status = str(manifest_res.get("status") or "NO_CHANGE")
     steps["manifest"] = {
         **manifest_res,
@@ -117,7 +170,6 @@ def run_multi_sync(
     all_active_failed = bool(active_results) and len(failed_leagues) == len(active_results)
     pack_rc = 0
     deploy_rc = 0
-    dry_run = bool(getattr(args, "dry_run", False))
 
     if getattr(args, "pack", False) and not dry_run and not all_active_failed:
         pack_cmd = cli_cmd("pack", "--root", str(root))
@@ -203,6 +255,7 @@ def run_multi_sync(
         "deployed": deployed,
         "leagues": leagues_report,
         "steps": steps,
+        "circuitBreaker": circuit_breaker,
         "startedAt": started_at_bjt,
         "finishedAt": datetime.now(BJT).isoformat(timespec="seconds"),
         "durationSec": round(time.monotonic() - t_start, 2),

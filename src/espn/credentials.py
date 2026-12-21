@@ -12,6 +12,7 @@ from datetime import datetime
 from src.common.config import load_league_config
 from src.common.constants import BJT
 from src.common.protocol import emit_sync, redact, say
+from src.espn.client import ESPN_BROWSER_HEADERS
 
 try:
     import requests
@@ -106,7 +107,7 @@ def check_credentials(
         f"seasons/{season}/segments/0/leagues/{league_id}"
     )
     params = [("view", "mSettings"), ("view", "mTeam")]
-    headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+    headers = dict(ESPN_BROWSER_HEADERS)
     status, raw = None, b""
     try:
         if requests is not None:
