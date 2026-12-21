@@ -35,15 +35,25 @@ curl -fsS -m 5 http://127.0.0.1:8766/api/health | python3 -m json.tool 2>/dev/nu
 
 echo ""
 echo "=== 数据库状态 ==="
+export PYTHONPATH="$JFFL_ROOT"
+print_db_status() {
+  local label="$1"
+  local db_file="$2"
+  if [ ! -f "$db_file" ]; then
+    return
+  fi
+  echo "--- $label ---"
+  if [ "$(id -u)" -eq 0 ]; then
+    sudo -u "$JFFL_USER" -H env PYTHONPATH="$JFFL_ROOT" "$JFFL_PYTHON" -m src.cli db status --db "$db_file" || true
+  elif [ -w "$db_file" ]; then
+    "$JFFL_PYTHON" -m src.cli db status --db "$db_file" || true
+  else
+    echo "（需 sudo 运行以直连 SQLite，或看上方 /api/health 中的 db 字段）"
+  fi
+}
 if [ -x "$JFFL_PYTHON" ]; then
-  if [ -f "$JFFL_ROOT/data/prod.db" ]; then
-    echo "--- prod.db ---"
-    "$JFFL_PYTHON" -m src.cli db status --db "$JFFL_ROOT/data/prod.db" || true
-  fi
-  if [ -f "$JFFL_ROOT/data/dev.db" ]; then
-    echo "--- dev.db ---"
-    "$JFFL_PYTHON" -m src.cli db status --db "$JFFL_ROOT/data/dev.db" || true
-  fi
+  print_db_status "prod.db" "$JFFL_ROOT/data/prod.db"
+  print_db_status "dev.db" "$JFFL_ROOT/data/dev.db"
 fi
 
 echo ""

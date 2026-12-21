@@ -17,4 +17,5 @@ run_as_service_user() {
   fi
 }
 
-run_as_service_user "$JFFL_PYTHON" -m src.cli release --root "$JFFL_ROOT" --target dev "$@"
+cd "$JFFL_ROOT"
+run_as_service_user env PYTHONPATH="$JFFL_ROOT" "$JFFL_PYTHON" -m src.cli release --root "$JFFL_ROOT" --target dev "$@"
