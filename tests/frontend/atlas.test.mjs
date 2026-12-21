@@ -126,6 +126,7 @@ test('recomputeDynamicRatings shifts ranks/tiers live when league scoring rules 
 test('matchesSubPositionFilter handles both 8-pos pools and salarycap sub-positions', () => {
   const dt = { pos: 'DL', rawPos: 'NT' };
   const de = { pos: 'DL', rawPos: 'DE' };
+  const edge = { pos: 'DL', rawPos: 'EDGE' };
   const lb = { pos: 'LB', rawPos: 'ILB' };
   const safety = { pos: 'DB', rawPos: 'FS' };
   const cb = { pos: 'DB', rawPos: 'CB' };
@@ -133,6 +134,9 @@ test('matchesSubPositionFilter handles both 8-pos pools and salarycap sub-positi
   assert.equal(Scoring.matchesSubPositionFilter(dt, 'DL', 'DT'), true);
   assert.equal(Scoring.matchesSubPositionFilter(de, 'DL', 'DT'), false);
   assert.equal(Scoring.matchesSubPositionFilter(de, 'ALL', 'DE'), true);
+  assert.equal(Scoring.matchesSubPositionFilter(edge, 'DL', 'DE'), true);
+  assert.equal(Scoring.matchesSubPositionFilter(edge, 'ALL', 'DE'), true);
+  assert.equal(Scoring.matchesSubPositionFilter(edge, 'ALL', 'LB'), false);
   assert.equal(Scoring.matchesSubPositionFilter(lb, 'LB', 'LB'), true);
   assert.equal(Scoring.matchesSubPositionFilter(safety, 'DB', 'S'), true);
   assert.equal(Scoring.matchesSubPositionFilter(cb, 'DB', 'S'), false);

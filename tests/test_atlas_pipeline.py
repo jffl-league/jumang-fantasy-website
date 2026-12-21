@@ -14,6 +14,7 @@ from src.atlas.positions import (
     ATLAS_POSITIONS,
     extract_weekly_atomic_counts,
     normalize_atlas_position,
+    resolve_atlas_raw_position,
 )
 from src.atlas.ratings import MetricSample, rate_metric_pool
 from src.pbp import nflverse
@@ -535,6 +536,45 @@ class TestAtlasPipeline(unittest.TestCase):
         self.assertIsNone(normalize_atlas_position("FB"))
         self.assertIsNone(normalize_atlas_position("OT"))
 
+        # NGS / depth chart priority matching _reference behavior
+        for raw_lb in ("LB", "OLB", "MLB"):
+            self.assertEqual(
+                normalize_atlas_position(raw_lb, "LB", ngs_position="EDGE"),
+                "DL",
+            )
+            self.assertEqual(
+                resolve_atlas_raw_position(raw_lb, "DL", ngs_position="EDGE"),
+                "EDGE",
+            )
+        self.assertEqual(
+            normalize_atlas_position("LB", "LB", ngs_position="INTERIOR_LINE"),
+            "DL",
+        )
+        self.assertEqual(
+            resolve_atlas_raw_position("LB", "DL", ngs_position="INTERIOR_LINE"),
+            "DT",
+        )
+        self.assertEqual(
+            normalize_atlas_position("LB", "LB", depth_chart_position="LEO"),
+            "DL",
+        )
+        self.assertEqual(
+            normalize_atlas_position("DE", "DL", ngs_position="EDGE"),
+            "DL",
+        )
+        self.assertEqual(
+            resolve_atlas_raw_position("DE", "DL", ngs_position="EDGE"),
+            "DE",
+        )
+        self.assertEqual(
+            normalize_atlas_position("OLB", "LB", ngs_position="MLB"),
+            "LB",
+        )
+        self.assertEqual(
+            normalize_atlas_position("SAF", "DB", ngs_position="OLB"),
+            "DB",
+        )
+
         counts = extract_weekly_atomic_counts(
             {
                 "def_tackles_solo": 5,
@@ -704,6 +744,115 @@ class TestAtlasPipeline(unittest.TestCase):
             self.assertEqual(res4["status"], "BUILT")
             self.assertTrue(res4["changed"])
             self.assertNotEqual(res4["inputsSha256"], res1["inputsSha256"])
+
+    def test_build_atlas_reclassifies_ngs_edge_lb_to_dl(self) -> None:
+        season = 2026
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_eight_position_fixture(root, season=season)
+
+            cache = root / nflverse.CACHE_DIR
+            players_path = cache / nflverse.ASSET_NAME["players"].format(season=season)
+            stats_path = cache / nflverse.ASSET_NAME["player_stats"].format(season=season)
+            snap_path = cache / nflverse.ASSET_NAME["snap_counts"].format(season=season)
+
+            ptbl = pq.read_table(players_path).to_pydict()
+            ngs_map = {
+                "DL1": "EDGE",
+                "LB1": "MLB",
+                "DB1": "CB",
+            }
+            ptbl["ngs_position"] = [ngs_map.get(gid) for gid in ptbl["gsis_id"]]
+            # Add an EDGE rusher listed as LB in stats_player_week, and an off-ball OLB listed as MLB in NGS
+            extra_players = [
+                ("EDGE_LB", "Edge Rusher", "LB", "LB", "KC", "109", "EdL00", "EDGE"),
+                ("OFFBALL_OLB", "Offball OLB", "OLB", "LB", "KC", "110", "ObL00", "MLB"),
+            ]
+            for gid, name, pos, pgrp, team, eid, pfr, ngs in extra_players:
+                ptbl["gsis_id"].append(gid)
+                ptbl["display_name"].append(name)
+                ptbl["position"].append(pos)
+                ptbl["position_group"].append(pgrp)
+                ptbl["latest_team"].append(team)
+                ptbl["espn_id"].append(eid)
+                ptbl["pfr_id"].append(pfr)
+                ptbl["headshot"].append(f"https://img/{gid}.png")
+                ptbl["jersey_number"].append("99")
+                ptbl["years_of_experience"].append(4)
+                ptbl["draft_year"].append(2021)
+                ptbl["draft_round"].append(1)
+                ptbl["draft_pick"].append(15)
+                ptbl["ngs_position"].append(ngs)
+            _write_pq(players_path, ptbl)
+
+            stbl = pq.read_table(stats_path).to_pydict()
+            base_idx = next(i for i, pid in enumerate(stbl["player_id"]) if pid == "LB1")
+            for w in range(1, 6):
+                for gid, name, pos, pgrp, team, _eid, _pfr, _ngs in extra_players:
+                    for col, vals in stbl.items():
+                        if col == "player_id":
+                            vals.append(gid)
+                        elif col == "player_display_name":
+                            vals.append(name)
+                        elif col == "position":
+                            vals.append(pos)
+                        elif col == "position_group":
+                            vals.append(pgrp)
+                        elif col == "week":
+                            vals.append(w)
+                        elif col == "team":
+                            vals.append(team)
+                        else:
+                            vals.append(stbl[col][base_idx])
+            _write_pq(stats_path, stbl)
+
+            sntbl = pq.read_table(snap_path).to_pydict()
+            snap_idx = next(i for i, pfr in enumerate(sntbl["pfr_player_id"]) if pfr == "LbF00")
+            for w in range(1, 6):
+                for _gid, name, pos, _pgrp, team, _eid, pfr, _ngs in extra_players:
+                    for col, vals in sntbl.items():
+                        if col == "pfr_player_id":
+                            vals.append(pfr)
+                        elif col == "player":
+                            vals.append(name)
+                        elif col == "position":
+                            vals.append(pos)
+                        elif col == "team":
+                            vals.append(team)
+                        elif col == "week":
+                            vals.append(w)
+                        elif col == "game_id":
+                            vals.append(f"{season}_0{w}_KC_BUF")
+                        else:
+                            vals.append(sntbl[col][snap_idx])
+            _write_pq(snap_path, sntbl)
+
+            summary = build_atlas(root, season, offline=True)
+            self.assertEqual(summary["positionCounts"]["DL"], 2)
+            self.assertEqual(summary["positionCounts"]["LB"], 2)
+
+            out_dir = Path(summary["outDir"])
+            dl_players = {
+                p["id"]: p
+                for p in json.loads((out_dir / "players-dl.json").read_text(encoding="utf-8"))[
+                    "players"
+                ]
+            }
+            lb_players = {
+                p["id"]: p
+                for p in json.loads((out_dir / "players-lb.json").read_text(encoding="utf-8"))[
+                    "players"
+                ]
+            }
+            self.assertIn("EDGE_LB", dl_players)
+            self.assertNotIn("EDGE_LB", lb_players)
+            self.assertEqual(dl_players["EDGE_LB"]["position"], "DL")
+            self.assertEqual(dl_players["EDGE_LB"]["rawPosition"], "EDGE")
+
+            self.assertIn("OFFBALL_OLB", lb_players)
+            self.assertNotIn("OFFBALL_OLB", dl_players)
+            self.assertEqual(lb_players["OFFBALL_OLB"]["position"], "LB")
+            self.assertEqual(lb_players["OFFBALL_OLB"]["rawPosition"], "OLB")
 
 
 if __name__ == "__main__":

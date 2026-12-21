@@ -30,6 +30,7 @@ from src.atlas.positions import (
     extract_weekly_atomic_counts,
     is_player_qualified,
     normalize_atlas_position,
+    resolve_atlas_raw_position,
 )
 from src.atlas.ratings import TIER_COLORS, TIERS, compute_position_ratings
 from src.common.config import (
@@ -103,7 +104,9 @@ def _mean_non_null(vals: list[Any]) -> float | None:
 
 
 def _load_reg_player_weeks(
-    stats_path: Path, season: int
+    stats_path: Path,
+    season: int,
+    players_meta: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], set[int]]:
     """按球员汇总 stats_player_week_YYYY 常规赛周记录、赛季计数及 wopr 均值。"""
     wanted = [
@@ -189,9 +192,27 @@ def _load_reg_player_weeks(
         pid = str(row.get("player_id") or "").strip()
         if not pid:
             continue
-        atlas_pos = normalize_atlas_position(row.get("position"), row.get("position_group"))
+        meta = (players_meta or {}).get(pid) or {}
+        raw_ngs = meta.get("ngsPosition")
+        raw_depth = meta.get("depthChartPosition")
+        ngs_pos = str(raw_ngs).strip() if raw_ngs is not None and str(raw_ngs).strip() else None
+        depth_pos = (
+            str(raw_depth).strip() if raw_depth is not None and str(raw_depth).strip() else None
+        )
+        atlas_pos = normalize_atlas_position(
+            row.get("position"),
+            row.get("position_group"),
+            ngs_position=ngs_pos,
+            depth_chart_position=depth_pos,
+        )
         if not atlas_pos:
             continue
+        raw_pos = resolve_atlas_raw_position(
+            row.get("position"),
+            atlas_pos,
+            ngs_position=ngs_pos,
+            depth_chart_position=depth_pos,
+        )
 
         week_num = int(row.get("week") or 0)
         if week_num <= 0:
@@ -203,7 +224,7 @@ def _load_reg_player_weeks(
             {
                 "playerId": pid,
                 "name": str(row.get("player_display_name") or pid),
-                "rawPosition": str(row.get("position") or atlas_pos),
+                "rawPosition": raw_pos,
                 "atlasPosition": atlas_pos,
                 "team": str(row.get("team") or ""),
                 "headshot": str(row.get("headshot_url") or ""),
@@ -481,6 +502,7 @@ def compute_atlas_inputs_sha256(
     """计算图鉴输入（各表状态/哈希 + 各联盟公开计分规则）的确定性指纹。"""
     payload = {
         "schemaVersion": 1,
+        "positionRuleVersion": 2,
         "season": int(season),
         "defaultLeague": str(default_slug),
         "tables": {
@@ -582,7 +604,7 @@ def build_atlas(
     snap_opt = snap_path if snap_path.is_file() else None
 
     players_meta = load_players_meta(players_path)
-    reg_players, weeks_seen = _load_reg_player_weeks(stats_path, season)
+    reg_players, weeks_seen = _load_reg_player_weeks(stats_path, season, players_meta=players_meta)
     _atlas_progress(f"[ATLAS] [2/3] DuckDB 聚合 8 位置高阶数据（{len(reg_players)} 名球员）...")
 
     con = duckdb.connect()
