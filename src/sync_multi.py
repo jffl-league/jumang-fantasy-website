@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import random
 import time
@@ -52,7 +51,13 @@ def run_multi_sync(
     rng: random.Random | None = None,
 ) -> int:
     """按配置清单依次同步所有已启用联盟，统一刷新 leagues.json 并执行单次打包与部署。"""
-    from src.sync import cli_cmd, parse_protocol_line, run_single_sync, step_info
+    from src.sync import (
+        _sync_progress,
+        run_atlas_step,
+        run_deploy_step,
+        run_pack_step,
+        run_single_sync,
+    )
 
     root = Path(args.root).resolve() if args.root else REPO_ROOT
     t_start = time.monotonic()
@@ -121,6 +126,8 @@ def run_multi_sync(
                     say(f"[ALL] 风控错峰：等待 {wait_sec:.1f}s 后抓取下一盟 ({slug})...")
                 sleep_fn(wait_sec)
 
+        if not json_only:
+            _sync_progress(f"[SYNC] 开始同步联盟: {slug}")
         sub_vars = dict(vars(args))
         sub_vars.update(
             {
@@ -167,27 +174,34 @@ def run_multi_sync(
     if manifest_status == "BUILT":
         any_changed = True
 
+    if not json_only:
+        _sync_progress(
+            f"[SYNC] [manifest] 刷新 leagues.json ({manifest_res.get('count', 0)} 个联盟)"
+        )
     all_active_failed = bool(active_results) and len(failed_leagues) == len(active_results)
+    all_outside_window = bool(active_results) and all(
+        res.get("status") == "SKIP_OUTSIDE_WINDOW" for _, _, res in active_results
+    )
+
+    if not getattr(args, "skip_atlas", False):
+        if dry_run:
+            steps["atlas"] = {"status": "SKIPPED_DRY_RUN", "exitCode": 0}
+        elif all_active_failed:
+            steps["atlas"] = {"status": "SKIPPED_ALL_FAILED", "exitCode": 0}
+        elif all_outside_window:
+            steps["atlas"] = {"status": "SKIP_OUTSIDE_WINDOW", "exitCode": 0}
+        else:
+            atlas_info, atlas_changed = run_atlas_step(root, args, runner)
+            steps["atlas"] = atlas_info
+            if atlas_changed:
+                any_changed = True
+
     pack_rc = 0
     deploy_rc = 0
 
     if getattr(args, "pack", False) and not dry_run and not all_active_failed:
-        pack_cmd = cli_cmd("pack", "--root", str(root))
-        t0 = time.monotonic()
-        rc, out, err = runner(pack_cmd, REPO_ROOT)
-        pack_info: dict[str, Any] = {
-            "exitCode": rc,
-            "durationSec": round(time.monotonic() - t0, 2),
-        }
-        if out.strip():
-            try:
-                pack_info.update(json.loads(out.splitlines()[0]))
-            except json.JSONDecodeError:
-                pack_info["stdout"] = out.splitlines()[0]
-        if rc != 0 and err.strip():
-            pack_info["stderr"] = err.strip()[-500:]
+        pack_rc, pack_info = run_pack_step(root, runner)
         steps["pack"] = pack_info
-        pack_rc = rc
 
     if getattr(args, "deploy", False):
         if all_active_failed:
@@ -197,25 +211,9 @@ def run_multi_sync(
         elif not (any_changed or getattr(args, "deploy_always", False) or dry_run):
             steps["deploy"] = {"status": "SKIPPED_NO_CHANGE", "exitCode": 0}
         else:
-            deploy_cmd = cli_cmd("deploy", "--root", str(root))
-            if getattr(args, "project", None):
-                deploy_cmd.extend(["--project", str(args.project)])
-            if getattr(args, "env", None):
-                deploy_cmd.extend(["--env", str(args.env)])
-            if getattr(args, "area", None):
-                deploy_cmd.extend(["--area", str(args.area)])
-            if dry_run:
-                deploy_cmd.append("--dry-run")
-            if json_only:
-                deploy_cmd.append("--json-only")
-
-            t0 = time.monotonic()
-            rc, out, err = runner(deploy_cmd, REPO_ROOT)
-            parsed = parse_protocol_line(out)
-            steps["deploy"] = step_info(rc, parsed, err)
-            steps["deploy"]["durationSec"] = round(time.monotonic() - t0, 2)
-            deploy_rc = rc
-            if (parsed or {}).get("status") == "DEPLOYED":
+            deploy_rc, deploy_info, step_deployed = run_deploy_step(root, args, runner)
+            steps["deploy"] = deploy_info
+            if step_deployed:
                 deployed = True
 
     if pack_rc != 0:

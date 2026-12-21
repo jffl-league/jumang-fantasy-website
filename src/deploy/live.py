@@ -24,6 +24,19 @@ CmdRunner = Callable[[Sequence[str], Path], tuple[int, str]]
 IngestFn = Callable[[Path, Path], dict[str, Any]]
 HealthChecker = Callable[[str, float], tuple[bool, str]]
 
+RUNTIME_DATA_REL_PATHS: tuple[Path, ...] = (
+    Path("preview-fusion") / "data",
+    Path("preview-fusion") / "atlas" / "data",
+)
+FETCH_TIMEOUT_SECONDS = 45.0
+FETCH_RETRY_BACKOFFS: tuple[float, ...] = (2.0, 5.0)
+
+
+def _release_log(msg: str) -> None:
+    """向 stderr 实时打印发布进度（绝不污染 stdout RELEASE_LIVE_RESULT 协议）。"""
+    sys.stderr.write(msg + "\n")
+    sys.stderr.flush()
+
 
 @dataclass(frozen=True)
 class ReleaseTarget:
@@ -61,15 +74,50 @@ def _resolve_target_defaults(root: Path, target: str) -> ReleaseTarget:
 
 
 def _default_runner(cmd: Sequence[str], cwd: Path) -> tuple[int, str]:
-    proc = subprocess.run(
-        list(cmd),
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    cmd_list = list(cmd)
+    timeout = FETCH_TIMEOUT_SECONDS if cmd_list[:2] == ["git", "fetch"] else None
+    try:
+        proc = subprocess.run(
+            cmd_list,
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return 124, f"{' '.join(cmd_list[:2])} timed out after {timeout:.0f}s"
     output = ((proc.stdout or "") + (proc.stderr or "")).strip()
     return proc.returncode, output
+
+
+def _git_fetch_with_retry(
+    run_cmd: CmdRunner,
+    work_dir: Path,
+    branch: str,
+    *,
+    retries: int = 3,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> tuple[int, str]:
+    attempts = max(1, int(retries))
+    last_rc = 1
+    last_out = ""
+    for attempt in range(1, attempts + 1):
+        _release_log(f"[RELEASE] [2/5] git fetch origin {branch} (尝试 {attempt}/{attempts})...")
+        t0 = time.monotonic()
+        rc, out = run_cmd(["git", "fetch", "origin", branch], work_dir)
+        last_rc, last_out = rc, out
+        if rc == 0:
+            _release_log(f"[RELEASE] [2/5] git fetch 完成 ({time.monotonic() - t0:.1f}s)")
+            return 0, out
+        if attempt < attempts:
+            wait_sec = FETCH_RETRY_BACKOFFS[min(attempt - 1, len(FETCH_RETRY_BACKOFFS) - 1)]
+            _release_log(
+                f"[RELEASE] [2/5] git fetch 失败 (rc={rc}): {out[:160]}，{wait_sec:.0f}s 后重试..."
+            )
+            if wait_sec > 0:
+                sleep_fn(wait_sec)
+    return last_rc, last_out
 
 
 def _default_health_checker(url: str, timeout_sec: float = 15.0) -> tuple[bool, str]:
@@ -134,6 +182,8 @@ def run_release(
     runner: CmdRunner | None = None,
     ingest_fn: IngestFn | None = None,
     health_checker: HealthChecker | None = None,
+    fetch_retries: int = 3,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> tuple[int, dict[str, Any]]:
     """执行一次幂等发布，任意关键步骤失败且已切换提交时自动回滚至 prev_sha。"""
     work_dir = live_dir.resolve()
@@ -147,7 +197,6 @@ def run_release(
         return 1, {"status": "FAIL", "stage": "git_head", "error": prev_sha}
     prev_sha = prev_sha.strip()
 
-    data_dir = work_dir / "preview-fusion" / "data"
     mirror_root = mirror_from.resolve() if mirror_from is not None else None
     mirror_ready = mirror_root is not None and (mirror_root / "preview-fusion" / "data").is_dir()
     db_existed_before = target_db.is_file()
@@ -162,7 +211,9 @@ def run_release(
         ingest_source = None
         should_ingest = False
 
-    will_preserve_data = preserve_data and data_dir.is_dir()
+    will_preserve_data = preserve_data and any(
+        (work_dir / rel).is_dir() for rel in RUNTIME_DATA_REL_PATHS
+    )
     mirror_from_out = (
         str(mirror_root)
         if (should_ingest and ingest_source != work_dir and mirror_root is not None)
@@ -188,11 +239,12 @@ def run_release(
     pulled = False
     new_sha = prev_sha
     tmp_ctx: tempfile.TemporaryDirectory[str] | None = None
-    backup_data: Path | None = None
+    backed_up_dirs: list[tuple[Path, Path]] = []
 
     def _restore_runtime_data() -> None:
-        if backup_data is not None and backup_data.is_dir():
-            shutil.copytree(backup_data, data_dir, dirs_exist_ok=True)
+        for rel, backup_path in backed_up_dirs:
+            if backup_path.is_dir():
+                shutil.copytree(backup_path, work_dir / rel, dirs_exist_ok=True)
 
     def _rollback(stage: str, error: str) -> tuple[int, dict[str, Any]]:
         rolled_back = False
@@ -232,13 +284,27 @@ def run_release(
     try:
         if not skip_pull:
             if will_preserve_data:
+                _release_log("[RELEASE] [1/5] 备份运行时数据目录...")
+                t0 = time.monotonic()
                 tmp_ctx = tempfile.TemporaryDirectory(prefix="jffl-release-data-")
-                backup_data = Path(tmp_ctx.name) / "data"
-                shutil.copytree(data_dir, backup_data)
+                tmp_root = Path(tmp_ctx.name)
+                for rel in RUNTIME_DATA_REL_PATHS:
+                    src_dir = work_dir / rel
+                    if src_dir.is_dir():
+                        dst_dir = tmp_root / rel
+                        shutil.copytree(src_dir, dst_dir)
+                        backed_up_dirs.append((rel, dst_dir))
+                _release_log(
+                    f"[RELEASE] [1/5] 备份完成 ({len(backed_up_dirs)} 个目录, {time.monotonic() - t0:.1f}s)"
+                )
 
-            rc_fetch, out_fetch = run_cmd(["git", "fetch", "origin", branch], work_dir)
+            rc_fetch, out_fetch = _git_fetch_with_retry(
+                run_cmd, work_dir, branch, retries=fetch_retries, sleep_fn=sleep_fn
+            )
             if rc_fetch != 0:
+                _release_log(f"[RELEASE] [2/5] git fetch 最终失败 (rc={rc_fetch})，已中止")
                 return 1, {"status": "FAIL", "stage": "git_fetch", "error": out_fetch}
+            _release_log(f"[RELEASE] [2/5] git reset --hard origin/{branch}...")
             rc_reset, out_reset = run_cmd(["git", "reset", "--hard", f"origin/{branch}"], work_dir)
             if rc_reset != 0:
                 return 1, {"status": "FAIL", "stage": "git_reset", "error": out_reset}
@@ -250,25 +316,43 @@ def run_release(
                 _restore_runtime_data()
             except Exception as exc:
                 return _rollback("restore_data", str(exc))
+            _release_log(f"[RELEASE] [2/5] 代码切换至 {new_sha[:7]} 并恢复运行时数据完成")
 
+        _release_log("[RELEASE] [3/5] 构建前端静态产物 (npm run build:web)...")
+        t_build = time.monotonic()
         rc_build, out_build = run_cmd(["npm", "run", "build:web"], work_dir)
         if rc_build != 0:
+            _release_log("[RELEASE] [3/5] 构建失败，开始回滚...")
             return _rollback("build_web", out_build)
+        _release_log(f"[RELEASE] [3/5] 构建完成 ({time.monotonic() - t_build:.1f}s)")
 
         ingest_res: dict[str, Any] = {}
         if should_ingest and ingest_source is not None:
+            _release_log(f"[RELEASE] [4/5] 入库 SQLite ({target_db.name})...")
+            t_ing = time.monotonic()
             try:
                 ingest_res = do_ingest(ingest_source, target_db)
             except Exception as exc:
+                _release_log("[RELEASE] [4/5] 入库失败，开始回滚...")
                 return _rollback("db_ingest", str(exc))
+            _release_log(f"[RELEASE] [4/5] 入库完成 ({time.monotonic() - t_ing:.1f}s)")
+        else:
+            _release_log("[RELEASE] [4/5] 保留现有 SQLite 数据库，跳过入库")
 
         if not skip_pm2:
+            _release_log(f"[RELEASE] [5/5] 重载 PM2 ({pm2_app}) 并执行健康检查...")
+            t_pm2 = time.monotonic()
             rc_pm2, out_pm2 = _reload_pm2(pm2_app, work_dir, run_cmd)
             if rc_pm2 != 0:
+                _release_log("[RELEASE] [5/5] PM2 重载失败，开始回滚...")
                 return _rollback("pm2_reload", out_pm2)
             ok, detail = check_health(health_url, 15.0)
             if not ok:
+                _release_log(f"[RELEASE] [5/5] 健康检查失败 ({detail})，开始回滚...")
                 return _rollback("health_check", detail)
+            _release_log(f"[RELEASE] [5/5] PM2 与健康检查通过 ({time.monotonic() - t_pm2:.1f}s)")
+        else:
+            _release_log("[RELEASE] [5/5] 跳过 PM2 重载与健康检查")
 
         return 0, {
             "status": "RELEASE_OK",
@@ -281,7 +365,7 @@ def run_release(
             "pm2App": pm2_app,
             "skipPull": skip_pull,
             "skipPm2": skip_pm2,
-            "dataPreserved": bool(backup_data is not None),
+            "dataPreserved": bool(backed_up_dirs),
             "dbIngested": should_ingest,
             "mirrorFrom": mirror_from_out,
         }

@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -42,10 +43,39 @@ def parse_protocol_line(stdout: str, prefix: str = "SYNC_RESULT ") -> dict[str, 
     return None
 
 
+def _sync_progress(msg: str) -> None:
+    """向 stderr 实时打印流水线进度（绝不污染 stdout SYNC_RESULT 协议）。"""
+    sys.stderr.write(msg + "\n")
+    sys.stderr.flush()
+
+
 def default_step_runner(cmd: list[str], cwd: Path) -> tuple[int, str, str]:
-    """执行子命令并返回 (returncode, stdout, stderr)。"""
-    proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, check=False)
-    return proc.returncode, proc.stdout or "", proc.stderr or ""
+    """执行子命令并返回 (returncode, stdout, stderr)；交互终端或显式开关下实时透传 stderr。"""
+    stream_stderr = sys.stderr.isatty() or os.environ.get("JFFL_STREAM_PROGRESS") == "1"
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(cwd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    stderr_lines: list[str] = []
+
+    def _pump_stderr() -> None:
+        if proc.stderr is None:
+            return
+        for line in proc.stderr:
+            stderr_lines.append(line)
+            if stream_stderr:
+                sys.stderr.write(line)
+                sys.stderr.flush()
+
+    t_err = threading.Thread(target=_pump_stderr, daemon=True)
+    t_err.start()
+    stdout_text = proc.stdout.read() if proc.stdout is not None else ""
+    t_err.join()
+    rc = proc.wait()
+    return rc, stdout_text or "", "".join(stderr_lines)
 
 
 def cli_cmd(subcmd: str, *extra: str) -> list[str]:
@@ -78,6 +108,108 @@ def step_info(rc: int, parsed: dict[str, Any] | None, stderr: str) -> dict[str, 
     if rc != 0 and stderr.strip() and "detail" not in info:
         info["stderr"] = stderr.strip()[-500:]
     return info
+
+
+def _parse_atlas_output(out: str) -> dict[str, Any] | None:
+    parsed = parse_protocol_line(out, prefix="ATLAS_BUILD_RESULT ")
+    if parsed is not None:
+        return parsed
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
+    if not lines:
+        return None
+    try:
+        candidate = json.loads(lines[-1])
+        return candidate if isinstance(candidate, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+def run_atlas_step(
+    root: Path,
+    args: argparse.Namespace,
+    runner: Callable[[list[str], Path], tuple[int, str, str]],
+) -> tuple[dict[str, Any], bool]:
+    """执行单次全局图鉴增量构建；异常仅降级告警，不阻断主站赛况同步与部署。"""
+    atlas_cmd = cli_cmd("atlas", "build", "--root", str(root), "--json-only")
+    season = getattr(args, "season", None)
+    if season is not None:
+        atlas_cmd.extend(["--season", str(season)])
+
+    t0 = time.monotonic()
+    if not getattr(args, "json_only", False):
+        _sync_progress("[SYNC] [atlas] 执行球员图鉴增量构建...")
+    rc, out, err = runner(atlas_cmd, REPO_ROOT)
+    dur = round(time.monotonic() - t0, 2)
+    parsed = _parse_atlas_output(out)
+    info = step_info(rc, parsed, err)
+    info["durationSec"] = dur
+
+    if rc != 0:
+        if not getattr(args, "json_only", False):
+            say(f"[ALL] 图鉴增量构建异常（exitCode={rc}），已降级告警，不影响主站同步。")
+        info["status"] = "ATLAS_WARN"
+        info["nonBlocking"] = True
+        return info, False
+
+    atlas_changed = bool(
+        parsed and (parsed.get("changed") is True or parsed.get("status") == "BUILT")
+    )
+    if parsed and parsed.get("status"):
+        info["status"] = str(parsed["status"])
+    else:
+        info["status"] = "BUILT" if atlas_changed else "NO_CHANGE"
+    if not getattr(args, "json_only", False):
+        _sync_progress(f"[SYNC] [atlas] 完成 status={info['status']} ({dur:.2f}s)")
+    return info, atlas_changed
+
+
+def run_pack_step(
+    root: Path,
+    runner: Callable[[list[str], Path], tuple[int, str, str]],
+) -> tuple[int, dict[str, Any]]:
+    """执行静态部署包打包步骤并返回 (exitCode, stepInfo)。"""
+    pack_cmd = cli_cmd("pack", "--root", str(root))
+    t0 = time.monotonic()
+    rc, out, err = runner(pack_cmd, REPO_ROOT)
+    pack_info: dict[str, Any] = {
+        "exitCode": rc,
+        "durationSec": round(time.monotonic() - t0, 2),
+    }
+    if out.strip():
+        try:
+            pack_info.update(json.loads(out.splitlines()[0]))
+        except json.JSONDecodeError:
+            pack_info["stdout"] = out.splitlines()[0]
+    if rc != 0 and err.strip():
+        pack_info["stderr"] = err.strip()[-500:]
+    return rc, pack_info
+
+
+def run_deploy_step(
+    root: Path,
+    args: argparse.Namespace,
+    runner: Callable[[list[str], Path], tuple[int, str, str]],
+) -> tuple[int, dict[str, Any], bool]:
+    """执行 EdgeOne 部署步骤并返回 (exitCode, stepInfo, deployed)。"""
+    deploy_cmd = cli_cmd("deploy", "--root", str(root))
+    if getattr(args, "project", None):
+        deploy_cmd.extend(["--project", str(args.project)])
+    if getattr(args, "env", None):
+        deploy_cmd.extend(["--env", str(args.env)])
+    if getattr(args, "area", None):
+        deploy_cmd.extend(["--area", str(args.area)])
+    if getattr(args, "dry_run", False):
+        deploy_cmd.append("--dry-run")
+    if getattr(args, "json_only", False):
+        deploy_cmd.append("--json-only")
+
+    t0 = time.monotonic()
+    rc, out, err = runner(deploy_cmd, REPO_ROOT)
+    parsed = parse_protocol_line(out)
+    info = step_info(rc, parsed, err)
+    info["durationSec"] = round(time.monotonic() - t0, 2)
+    deployed = rc == 0 and (parsed or {}).get("status") == "DEPLOYED"
+    return rc, info, deployed
 
 
 def run_single_sync(
@@ -181,11 +313,17 @@ def run_single_sync(
         if args.json_only:
             fetch_cmd.append("--json-only")
 
+        if not args.json_only:
+            _sync_progress(f"[SYNC] [{ctx.slug}] 1/4 抓取 ESPN 赛况...")
         t0 = time.monotonic()
         rc, out, err = runner(fetch_cmd, REPO_ROOT)
         parsed = parse_protocol_line(out)
         steps["fetch"] = step_info(rc, parsed, err)
         steps["fetch"]["durationSec"] = round(time.monotonic() - t0, 2)
+        if not args.json_only:
+            _sync_progress(
+                f"[SYNC] [{ctx.slug}] 1/4 抓取完成 status={steps['fetch'].get('status', rc)} ({steps['fetch']['durationSec']:.2f}s)"
+            )
         if rc != 0:
             return fail_stage("fetch", rc)
 
@@ -231,11 +369,17 @@ def run_single_sync(
     if args.json_only:
         build_cmd.append("--json-only")
 
+    if not args.json_only:
+        _sync_progress(f"[SYNC] [{ctx.slug}] 2/4 构建 league.json / 概率 / 红黑榜...")
     t0 = time.monotonic()
     rc, out, err = runner(build_cmd, REPO_ROOT)
     parsed = parse_protocol_line(out)
     steps["build"] = step_info(rc, parsed, err)
     steps["build"]["durationSec"] = round(time.monotonic() - t0, 2)
+    if not args.json_only:
+        _sync_progress(
+            f"[SYNC] [{ctx.slug}] 2/4 构建完成 status={steps['build'].get('status', rc)} ({steps['build']['durationSec']:.2f}s)"
+        )
     if rc != 0:
         return fail_stage("build", rc)
     if (parsed or {}).get("status") == "BUILT":
@@ -257,11 +401,17 @@ def run_single_sync(
         if args.json_only:
             pbp_cmd.append("--json-only")
 
+        if not args.json_only:
+            _sync_progress(f"[SYNC] [{ctx.slug}] 3/4 刷新 PBP 快照...")
         t0 = time.monotonic()
         rc, out, err = runner(pbp_cmd, REPO_ROOT)
         parsed = parse_protocol_line(out)
         steps["pbp"] = step_info(rc, parsed, err)
         steps["pbp"]["durationSec"] = round(time.monotonic() - t0, 2)
+        if not args.json_only:
+            _sync_progress(
+                f"[SYNC] [{ctx.slug}] 3/4 PBP 完成 status={steps['pbp'].get('status', rc)} ({steps['pbp']['durationSec']:.2f}s)"
+            )
         if rc != 0:
             return fail_stage("pbp", rc)
         if (parsed or {}).get("status") == "BUILT":
@@ -286,6 +436,8 @@ def run_single_sync(
             elif args.force:
                 long_cmd.append("--force")
 
+            if not args.json_only:
+                _sync_progress(f"[SYNC] [{ctx.slug}] 4/4 生成周报长图...")
             t0 = time.monotonic()
             rc, out, err = runner(long_cmd, REPO_ROOT)
             long_info: dict[str, Any] = {
@@ -297,6 +449,10 @@ def run_single_sync(
             if rc != 0 and err.strip():
                 long_info["stderr"] = err.strip()[-500:]
             steps["long"] = long_info
+            if not args.json_only:
+                _sync_progress(
+                    f"[SYNC] [{ctx.slug}] 4/4 长图完成 rc={rc} ({long_info['durationSec']:.2f}s)"
+                )
             if rc != 0:
                 return fail_stage("long", rc)
             if not args.dry_run and "BUILT " in out:
@@ -304,20 +460,7 @@ def run_single_sync(
 
     # 5. 可选 zip 打包
     if args.pack and not args.dry_run:
-        pack_cmd = cli_cmd("pack", "--root", str(root))
-        t0 = time.monotonic()
-        rc, out, err = runner(pack_cmd, REPO_ROOT)
-        pack_info: dict[str, Any] = {
-            "exitCode": rc,
-            "durationSec": round(time.monotonic() - t0, 2),
-        }
-        if out.strip():
-            try:
-                pack_info.update(json.loads(out.splitlines()[0]))
-            except json.JSONDecodeError:
-                pack_info["stdout"] = out.splitlines()[0]
-        if rc != 0 and err.strip():
-            pack_info["stderr"] = err.strip()[-500:]
+        rc, pack_info = run_pack_step(root, runner)
         steps["pack"] = pack_info
         if rc != 0:
             return fail_stage("pack", rc)
@@ -327,26 +470,11 @@ def run_single_sync(
         if not (changed or args.deploy_always or args.dry_run):
             steps["deploy"] = {"status": "SKIPPED_NO_CHANGE", "exitCode": 0}
         else:
-            deploy_cmd = cli_cmd("deploy", "--root", str(root))
-            if args.project:
-                deploy_cmd.extend(["--project", args.project])
-            if args.env:
-                deploy_cmd.extend(["--env", args.env])
-            if args.area:
-                deploy_cmd.extend(["--area", args.area])
-            if args.dry_run:
-                deploy_cmd.append("--dry-run")
-            if args.json_only:
-                deploy_cmd.append("--json-only")
-
-            t0 = time.monotonic()
-            rc, out, err = runner(deploy_cmd, REPO_ROOT)
-            parsed = parse_protocol_line(out)
-            steps["deploy"] = step_info(rc, parsed, err)
-            steps["deploy"]["durationSec"] = round(time.monotonic() - t0, 2)
+            rc, deploy_info, step_deployed = run_deploy_step(root, args, runner)
+            steps["deploy"] = deploy_info
             if rc != 0:
                 return fail_stage("deploy", rc)
-            if (parsed or {}).get("status") == "DEPLOYED":
+            if step_deployed:
                 deployed = True
 
     final_status = (
@@ -411,6 +539,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="全流程演练，不写数据、不上传线上")
     ap.add_argument("--skip-fetch", action="store_true", help="跳过 ESPN 抓取，复用 espn_raw/")
     ap.add_argument("--skip-pbp", action="store_true", help="跳过 PBP 刷新")
+    ap.add_argument("--skip-atlas", action="store_true", help="跳过球员图鉴增量构建")
     ap.add_argument("--skip-long", action="store_true", help="跳过周报长图渲染")
     ap.add_argument("--pack", action="store_true", help="生成腾讯云部署 zip 包")
     ap.add_argument("--deploy", action="store_true", help="构建有变更时自动部署至 EdgeOne Makers")

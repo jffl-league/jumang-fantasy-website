@@ -17,8 +17,8 @@ from src.common.protocol import say
 def _resolve_default_season(root: Path) -> int:
     try:
         cfg = load_league_config(root)
-        val = cfg.get("season")
-        if isinstance(val, int) and val > 2000:
+        val = cfg.get("season") or cfg.get("defaultSeason")
+        if isinstance(val, int) and not isinstance(val, bool) and val > 2000:
             return val
     except Exception:
         pass
@@ -43,21 +43,40 @@ def _run_build(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve() if args.root else REPO_ROOT
     season = int(args.season) if args.season is not None else _resolve_default_season(root)
     out_dir = Path(args.out_dir).resolve() if args.out_dir else None
-    summary = build_atlas(
-        root,
-        season,
-        out_dir=out_dir,
-        offline=args.offline,
-        force=args.force,
-    )
+    try:
+        summary = build_atlas(
+            root,
+            season,
+            out_dir=out_dir,
+            offline=args.offline,
+            force=args.force,
+        )
+    except Exception as exc:
+        err_payload = json.dumps(
+            {"status": "ATLAS_FAILED", "exitCode": 1, "detail": str(exc)},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        if args.json_only:
+            print(err_payload)
+        else:
+            say(f"[ATLAS] 构建失败 season={season}: {exc}")
+            print(f"ATLAS_BUILD_RESULT {err_payload}")
+        return 1
+
     payload = json.dumps(summary, ensure_ascii=False, sort_keys=True)
     if args.json_only:
         print(payload)
     else:
         counts = ", ".join(f"{k}:{v}" for k, v in summary["positionCounts"].items())
-        say(
-            f"[ATLAS] 构建完成 season={season} 共 {summary['totalPlayers']} 人 ({counts}) -> {summary['outDir']}"
-        )
+        if summary.get("status") == "NO_CHANGE":
+            say(
+                f"[ATLAS] 无变更，跳过重建 season={season} 共 {summary['totalPlayers']} 人 ({counts})"
+            )
+        else:
+            say(
+                f"[ATLAS] 构建完成 season={season} 共 {summary['totalPlayers']} 人 ({counts}) -> {summary['outDir']}"
+            )
         print(f"ATLAS_BUILD_RESULT {payload}")
     return 0
 

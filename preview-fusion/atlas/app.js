@@ -468,14 +468,7 @@
 
         const banner = $('#atlas-status-banner');
         if (banner) {
-          const wks = state.index.weeksReg || [];
-          const wkLabel = wks.length ? `W${wks[0]}–W${wks[wks.length - 1]}` : '常规赛';
-          const deg = (state.index.degradedFeatures || []).length
-            ? ' · 注：2026 Participation 上游未发布，已优雅降级至 pbp+ftn+snap'
-            : '';
-          banner.innerHTML =
-            `<span class="pill">2026 常规赛</span>` +
-            `<span>已载入 ${state.index.roster.length} 名合格球员（${wkLabel}），支持按联盟规则实时重算得分与 P25/P90${esc(deg)}</span>`;
+          banner.innerHTML = formatStatusBannerMarkup(state.index);
         }
 
         renderLeagueBar();
@@ -517,9 +510,44 @@
     void boot();
   }
 
+  function formatDegradedNote(indexDoc) {
+    const season = Number(indexDoc?.season) || 2026;
+    const degraded = Array.isArray(indexDoc?.degradedFeatures) ? indexDoc.degradedFeatures : [];
+    if (!degraded.length) return '';
+    const caps = indexDoc?.capabilities || {};
+    const notes = degraded.map((key) => {
+      const rawNote = String(caps[key]?.note || '').trim();
+      if (key === 'participation_coverage_and_routes') {
+        if (rawNote.includes('missing_local')) {
+          return `${season} Participation 本地缓存缺失，已降级至 pbp+ftn+snap`;
+        }
+        if (rawNote.includes('missing_upstream')) {
+          return `${season} Participation 上游未发布，已降级至 pbp+ftn+snap`;
+        }
+        return rawNote || `${season} Participation 暂不可用，已降级至 pbp+ftn+snap`;
+      }
+      return rawNote || key;
+    });
+    return ` · 注：${notes.join('；')}`;
+  }
+
+  function formatStatusBannerMarkup(indexDoc) {
+    const season = Number(indexDoc?.season) || 2026;
+    const wks = Array.isArray(indexDoc?.weeksReg) ? indexDoc.weeksReg : [];
+    const wkLabel = wks.length ? `W${wks[0]}–W${wks[wks.length - 1]}` : '常规赛';
+    const rosterLen = Array.isArray(indexDoc?.roster) ? indexDoc.roster.length : 0;
+    const deg = formatDegradedNote(indexDoc);
+    return (
+      `<span class="pill">${esc(season)} 常规赛</span>` +
+      `<span>已载入 ${rosterLen} 名合格球员（${wkLabel}），支持按联盟规则实时重算得分与 P25/P90${esc(deg)}</span>`
+    );
+  }
+
   const api = {
     filterRoster,
     sortRoster,
+    formatDegradedNote,
+    formatStatusBannerMarkup,
     renderWeeklyBarsMarkup,
     renderPanelPreviewMarkup,
     initAtlas,

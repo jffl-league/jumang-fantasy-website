@@ -649,6 +649,61 @@ class TestAtlasPipeline(unittest.TestCase):
             self.assertEqual(rc, 0)
             cli_summary = json.loads(buf.getvalue().strip())
             self.assertEqual(cli_summary["totalPlayers"], 8)
+            self.assertEqual(cli_summary["status"], "NO_CHANGE")
+            self.assertFalse(cli_summary["changed"])
+
+    def test_build_atlas_incremental_skip_force_and_rule_change(self) -> None:
+        from src.atlas.cli import _resolve_default_season
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_eight_position_fixture(root, season=2026)
+
+            # _resolve_default_season supports defaultSeason when season is absent
+            cfg_only = Path(tmp) / "cfg_only"
+            (cfg_only / "config").mkdir(parents=True)
+            (cfg_only / "config" / "league.json").write_text(
+                json.dumps({"schemaVersion": 1, "defaultLeague": "elite", "defaultSeason": 2027}),
+                encoding="utf-8",
+            )
+            self.assertEqual(_resolve_default_season(cfg_only), 2027)
+
+            # 1) First build writes shards and inputsSha256
+            res1 = build_atlas(root, 2026, offline=True)
+            self.assertEqual(res1["status"], "BUILT")
+            self.assertTrue(res1["changed"])
+            self.assertTrue(res1["inputsSha256"])
+
+            index_path = Path(res1["outDir"]) / "atlas-index.json"
+            index_bytes_1 = index_path.read_bytes()
+            index_doc_1 = json.loads(index_bytes_1.decode("utf-8"))
+            self.assertEqual(index_doc_1["inputsSha256"], res1["inputsSha256"])
+            mtime_1 = index_path.stat().st_mtime_ns
+
+            # 2) Repeat build with identical inputs skips DuckDB & file rewrite
+            res2 = build_atlas(root, 2026, offline=True)
+            self.assertEqual(res2["status"], "NO_CHANGE")
+            self.assertFalse(res2["changed"])
+            self.assertEqual(res2["inputsSha256"], res1["inputsSha256"])
+            self.assertEqual(index_path.stat().st_mtime_ns, mtime_1)
+            self.assertEqual(index_path.read_bytes(), index_bytes_1)
+
+            # 3) force=True forces full rebuild
+            res3 = build_atlas(root, 2026, offline=True, force=True)
+            self.assertEqual(res3["status"], "BUILT")
+            self.assertTrue(res3["changed"])
+            self.assertEqual(res3["inputsSha256"], res1["inputsSha256"])
+
+            # 4) Updating a league's scoring rule invalidates fingerprint and rebuilds
+            rookie_scoring = root / "preview-fusion" / "data" / "rookie" / "scoring.json"
+            rookie_doc = json.loads(rookie_scoring.read_text(encoding="utf-8"))
+            rookie_doc["rules"]["Reception (PPR)"] = 1.0
+            rookie_scoring.write_text(json.dumps(rookie_doc), encoding="utf-8")
+
+            res4 = build_atlas(root, 2026, offline=True)
+            self.assertEqual(res4["status"], "BUILT")
+            self.assertTrue(res4["changed"])
+            self.assertNotEqual(res4["inputsSha256"], res1["inputsSha256"])
 
 
 if __name__ == "__main__":

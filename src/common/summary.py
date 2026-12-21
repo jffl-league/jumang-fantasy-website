@@ -23,7 +23,9 @@ STATUS_ICONS: dict[str, str] = {
     "DRY_RUN": "🧪",
     "DRY_RUN_OK": "🧪",
     "PARTIAL_FAILED": "⚠️",
+    "ATLAS_WARN": "⚠️",
     "SKIPPED_DISABLED": "⏭️",
+    "SKIPPED_DRY_RUN": "⏭️",
     "SKIPPED_ALL_FAILED": "⏭️",
     "SKIPPED_PACK_FAILED": "⏭️",
     "BOOTSTRAPPED": "✅",
@@ -39,6 +41,7 @@ STAGE_ORDER = (
     "pbp",
     "long",
     "manifest",
+    "atlas",
     "validate",
     "pack",
     "deploy",
@@ -89,6 +92,18 @@ def _step_detail(step_name: str, info: dict[str, Any]) -> str:
         return str(info.get("output") or "-")[:160]
     if step_name == "manifest":
         return str(info.get("detail") or f"{info.get('count', 0)} leagues")
+    if step_name == "atlas":
+        parts = []
+        total = info.get("totalPlayers")
+        if total is not None:
+            parts.append(f"{total}人")
+        wks = info.get("weeksReg")
+        if isinstance(wks, list) and wks:
+            parts.append(f"W{wks[0]}–W{wks[-1]}")
+        degraded = info.get("degradedFeatures")
+        if isinstance(degraded, list) and degraded:
+            parts.append(f"降级:{len(degraded)}项")
+        return " · ".join(parts) or "-"
     if step_name == "pack":
         return str(info.get("out") or "-")
     if step_name == "deploy":

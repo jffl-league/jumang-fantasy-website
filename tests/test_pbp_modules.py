@@ -279,18 +279,24 @@ class TestPbpModules(unittest.TestCase):
                     raise OSError(f"boom using {secret_tok}")
 
             fake_requests = types.SimpleNamespace(Session=_ErrSession)
+            err_buf = io.StringIO()
             with (
                 mock.patch.dict(
                     os.environ, {"GITHUB_TOKEN": secret_tok, "GH_TOKEN": ""}, clear=False
                 ),
                 mock.patch.dict(sys.modules, {"requests": fake_requests}),
                 contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(err_buf),
             ):
-                _paths, changed, meta = nflverse.ensure_parquet(root, 2026, False)
+                _paths, changed, meta = nflverse.ensure_parquet(
+                    root, 2026, False, sleep_fn=lambda _s: None
+                )
             self.assertFalse(any(changed.values()))
             self.assertTrue(meta["_cacheFallback"])
             self.assertNotIn(secret_tok, meta["_cacheFallbackReason"])
             self.assertIn("[REDACTED]", meta["_cacheFallbackReason"])
+            self.assertNotIn(secret_tok, err_buf.getvalue())
+            self.assertIn("[REDACTED]", err_buf.getvalue())
 
     def test_format_curve_windows_and_snapshot_has_windows(self) -> None:
         raw_windows = [

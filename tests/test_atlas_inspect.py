@@ -286,6 +286,50 @@ class TestAtlasInspect(unittest.TestCase):
                 )
             self.assertEqual(rc, 1)
 
+    def test_resolve_pbp_cache_dir_and_download_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            shared = Path(tmp) / "shared_cache"
+            self.assertEqual(
+                nflverse.resolve_pbp_cache_dir(root), (root / nflverse.CACHE_DIR).resolve()
+            )
+            with mock.patch.dict("os.environ", {"JFFL_PBP_CACHE_DIR": str(shared)}):
+                self.assertEqual(nflverse.resolve_pbp_cache_dir(root), shared.resolve())
+
+        # Transient error retries and succeeds on 3rd attempt
+        attempts = 0
+        sleeps: list[float] = []
+
+        def flaky() -> bool:
+            nonlocal attempts
+            attempts += 1
+            if attempts < 3:
+                raise OSError("SSL timeout")
+            return True
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(
+                nflverse._run_with_retry(
+                    flaky, label="games.parquet", retries=3, sleep_fn=sleeps.append
+                )
+            )
+        self.assertEqual(attempts, 3)
+        self.assertEqual(sleeps, [2.0, 5.0])
+
+        # AssetNotFoundError (404) fails fast without retrying
+        nf_attempts = 0
+
+        def not_found() -> bool:
+            nonlocal nf_attempts
+            nf_attempts += 1
+            raise nflverse.AssetNotFoundError("HTTP 404")
+
+        with self.assertRaises(nflverse.AssetNotFoundError):
+            nflverse._run_with_retry(
+                not_found, label="pbp_participation_2026.parquet", retries=3, sleep_fn=sleeps.append
+            )
+        self.assertEqual(nf_attempts, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

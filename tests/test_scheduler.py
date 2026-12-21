@@ -84,6 +84,68 @@ class TestEspnAntiBanAndProbe(unittest.TestCase):
         res_err = probe_release_etag("pbp", "x.parquet", session=s_err)
         self.assertEqual(res_err["status"], "error")
 
+    def test_probe_release_etag_prefers_github_api_and_falls_back_on_rate_limit(self) -> None:
+        class _ApiJsonResp:
+            def __init__(self, status_code: int, payload: dict[str, Any] | None = None) -> None:
+                self.status_code = status_code
+                self._payload = payload or {}
+                self.headers: dict[str, str] = {}
+
+            def json(self) -> dict[str, Any]:
+                return self._payload
+
+        class _ApiSession:
+            def __init__(self, get_resp: _ApiJsonResp, head_resp: _FakeResp | None = None) -> None:
+                self._get_resp = get_resp
+                self._head_resp = head_resp or _FakeResp(200, {"ETag": '"fallback"'})
+                self.get_calls = 0
+                self.head_calls = 0
+
+            def get(self, _url: str, **_kw: Any) -> _ApiJsonResp:
+                self.get_calls += 1
+                return self._get_resp
+
+            def head(self, _url: str, **_kw: Any) -> _FakeResp:
+                self.head_calls += 1
+                return self._head_resp
+
+        # 1) changed via asset digest
+        s_chg = _ApiSession(
+            _ApiJsonResp(
+                200,
+                {
+                    "assets": [
+                        {"name": "play_by_play_2026.parquet", "digest": "sha256:aaa", "size": 99}
+                    ]
+                },
+            )
+        )
+        r_chg = probe_release_etag(
+            "pbp", "play_by_play_2026.parquet", prev_etag="sha256:old", session=s_chg
+        )
+        self.assertEqual(r_chg["status"], "changed")
+        self.assertEqual(r_chg["etag"], "sha256:aaa")
+        self.assertEqual(s_chg.get_calls, 1)
+        self.assertEqual(s_chg.head_calls, 0)
+
+        # 2) not_modified when digest matches
+        r_same = probe_release_etag(
+            "pbp", "play_by_play_2026.parquet", prev_etag="sha256:aaa", session=s_chg
+        )
+        self.assertEqual(r_same["status"], "not_modified")
+
+        # 3) not_found when asset missing
+        r_miss = probe_release_etag("pbp", "missing.parquet", session=s_chg)
+        self.assertEqual(r_miss["status"], "not_found")
+
+        # 4) 403 rate limit falls back cleanly to direct HEAD
+        s_rl = _ApiSession(_ApiJsonResp(403), _FakeResp(200, {"ETag": '"fallback-etag"'}))
+        r_rl = probe_release_etag("pbp", "play_by_play_2026.parquet", session=s_rl)
+        self.assertEqual(r_rl["status"], "changed")
+        self.assertEqual(r_rl["etag"], '"fallback-etag"')
+        self.assertEqual(s_rl.get_calls, 1)
+        self.assertEqual(s_rl.head_calls, 1)
+
     def test_multi_sync_jitter_and_circuit_breaker(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

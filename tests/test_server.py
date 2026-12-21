@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
+import io
 import json
 import tempfile
 import unittest
@@ -349,6 +351,10 @@ class TestLiveRelease(unittest.TestCase):
             data_dir.mkdir(parents=True)
             live_png = data_dir / "周报长图.png"
             live_png.write_bytes(b"LIVE_PNG_V2")
+            atlas_dir = live_dir / "preview-fusion" / "atlas" / "data"
+            atlas_dir.mkdir(parents=True)
+            atlas_idx = atlas_dir / "atlas-index.json"
+            atlas_idx.write_text('{"season": 2026, "weeksReg": [1, 15]}', encoding="utf-8")
 
             db_path = Path(tmp) / "prod.db"
             db_path.write_bytes(b"existing-db")
@@ -361,6 +367,7 @@ class TestLiveRelease(unittest.TestCase):
                 if cmd[:3] == ["git", "reset", "--hard"]:
                     live_png.write_bytes(b"STALE_GIT_PNG")
                     (data_dir / "new-file.json").write_bytes(b"{}")
+                    atlas_idx.write_text('{"season": 2026, "weeksReg": [1, 14]}', encoding="utf-8")
                     return 0, "ok"
                 return 0, "ok"
 
@@ -382,6 +389,7 @@ class TestLiveRelease(unittest.TestCase):
             self.assertEqual(ingest_calls, 0)
             self.assertEqual(live_png.read_bytes(), b"LIVE_PNG_V2")
             self.assertTrue((data_dir / "new-file.json").is_file())
+            self.assertEqual(json.loads(atlas_idx.read_text(encoding="utf-8"))["weeksReg"], [1, 15])
 
             rc_force, res_force = run_release(
                 live_dir,
@@ -475,6 +483,39 @@ class TestLiveRelease(unittest.TestCase):
             parent_eco.write_text("module.exports = { apps: [] };\n", encoding="utf-8")
             live_eco.write_text("module.exports = { apps: [] };\n", encoding="utf-8")
             self.assertEqual(_find_ecosystem_file(live), parent_eco)
+
+    def test_release_retries_transient_git_fetch_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            live_dir = Path(tmp) / "live"
+            live_dir.mkdir()
+            fetch_calls = 0
+            sleeps: list[float] = []
+
+            def fake_runner(cmd: Sequence[str], _cwd: Path) -> tuple[int, str]:
+                nonlocal fetch_calls
+                if cmd[:2] == ["git", "rev-parse"]:
+                    return 0, "1111111111"
+                if cmd[:2] == ["git", "fetch"]:
+                    fetch_calls += 1
+                    if fetch_calls < 3:
+                        return 124, "git fetch timed out after 45s"
+                    return 0, "ok"
+                return 0, "ok"
+
+            with contextlib.redirect_stderr(io.StringIO()):
+                rc, res = run_release(
+                    live_dir,
+                    db_path=Path(tmp) / "prod.db",
+                    runner=fake_runner,
+                    ingest_fn=lambda _r, _d: {"atlasPlayers": 858},
+                    health_checker=lambda _u, _t: (True, "ok"),
+                    fetch_retries=3,
+                    sleep_fn=sleeps.append,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(res["status"], "RELEASE_OK")
+            self.assertEqual(fetch_calls, 3)
+            self.assertEqual(sleeps, [2.0, 5.0])
 
 
 if __name__ == "__main__":
