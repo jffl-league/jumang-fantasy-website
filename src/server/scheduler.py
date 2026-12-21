@@ -21,7 +21,7 @@ from src.common.io import atomic_write
 from src.common.logging import collect_runtime_secrets
 from src.common.protocol import redact
 from src.db.ingest import ingest_workspace
-from src.pbp.nflverse import ASSET_NAME, RELEASE_TAG, probe_release_etag
+from src.pbp.nflverse import ASSET_NAME, RELEASE_TAG, probe_release_etag, resolve_pbp_cache_dir
 
 try:
     import fcntl
@@ -657,7 +657,7 @@ class AutoSyncScheduler:
                 )
                 return cd
 
-            games_pq = self.root / "_pbp_cache" / ASSET_NAME["games"]
+            games_pq = resolve_pbp_cache_dir(self.root) / ASSET_NAME["games"]
             schedule = self._schedule_loader(games_pq, self.season)
             if not schedule:
                 self._phase = "idle_no_schedule"

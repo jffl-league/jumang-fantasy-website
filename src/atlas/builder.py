@@ -5,6 +5,7 @@ from __future__ import annotations
 import glob
 import hashlib
 import json
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,7 @@ from src.common.config import (
     resolve_league_context,
 )
 from src.common.io import atomic_write
-from src.pbp.nflverse import ASSET_NAME, ATLAS_TABLES, CACHE_DIR
+from src.pbp.nflverse import ASSET_NAME, ATLAS_TABLES, resolve_pbp_cache_dir
 from src.scoring.calculator import compute_floor_ceiling, score_player_counts
 from src.scoring.rules import NflSettingsParser
 
@@ -505,6 +506,11 @@ def compute_atlas_inputs_sha256(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _atlas_progress(msg: str) -> None:
+    sys.stderr.write(msg + "\n")
+    sys.stderr.flush()
+
+
 def build_atlas(
     root: Path,
     season: int,
@@ -516,6 +522,7 @@ def build_atlas(
     """构建 8 位置全量图鉴 JSON 分片与索引（含多盟动态计分原料、增量跳过与 E–S+ 评级）。"""
     import duckdb
 
+    _atlas_progress(f"[ATLAS] [1/3] 体检/同步 {season} 常规赛 nflverse 数据表...")
     report = inspect_season(root, season, offline=offline, force=force)
     if not report["readyForAtlas"]:
         missing = ", ".join(report["missingRequired"])
@@ -542,6 +549,7 @@ def build_atlas(
             and existing.get("inputsSha256") == inputs_sha
             and existing.get("season") == season
         ):
+            _atlas_progress(f"[ATLAS] 输入指纹未变化（{inputs_sha[:12]}），跳过重建")
             pos_meta = existing.get("positions")
             pos_map = pos_meta if isinstance(pos_meta, dict) else {}
             roster_raw = existing.get("roster")
@@ -562,7 +570,7 @@ def build_atlas(
                 "shards": {},
             }
 
-    cache = root / CACHE_DIR
+    cache = resolve_pbp_cache_dir(root)
     pbp_path = cache / ASSET_NAME["pbp"].format(season=season)
     games_path = cache / ASSET_NAME["games"].format(season=season)
     players_path = cache / ASSET_NAME["players"].format(season=season)
@@ -575,6 +583,7 @@ def build_atlas(
 
     players_meta = load_players_meta(players_path)
     reg_players, weeks_seen = _load_reg_player_weeks(stats_path, season)
+    _atlas_progress(f"[ATLAS] [2/3] DuckDB 聚合 8 位置高阶数据（{len(reg_players)} 名球员）...")
 
     con = duckdb.connect()
     try:
@@ -648,6 +657,7 @@ def build_atlas(
         )
 
     target_dir.mkdir(parents=True, exist_ok=True)
+    _atlas_progress(f"[ATLAS] [3/3] 评级计算并导出 8 位置分片 -> {target_dir}")
 
     positions_meta: dict[str, Any] = {}
     roster_index: list[dict[str, Any]] = []

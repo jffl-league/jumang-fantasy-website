@@ -8,9 +8,10 @@ from typing import Any
 from src.pbp.nflverse import (
     ASSET_NAME,
     ATLAS_TABLES,
-    CACHE_DIR,
     OPTIONAL_TABLES,
+    _rel_display_path,
     ensure_atlas_parquet,
+    resolve_pbp_cache_dir,
 )
 
 REQUIRED_ATLAS_TABLES: tuple[str, ...] = ("pbp", "games", "players", "player_stats")
@@ -392,7 +393,7 @@ def inspect_season(
     paths: dict[str, Path] = {}
     changed: dict[str, bool] = {}
     meta: dict[str, Any] = {}
-    cache_dir = root / CACHE_DIR
+    cache_dir = resolve_pbp_cache_dir(root)
 
     if offline:
         for key in ATLAS_TABLES:
@@ -407,7 +408,7 @@ def inspect_season(
                 meta.update(m_map)
             else:
                 meta[key] = {
-                    "file": dest.relative_to(root).as_posix(),
+                    "file": _rel_display_path(root, dest),
                     "status": "missing_local",
                     "optional": key in OPTIONAL_TABLES,
                 }
@@ -426,9 +427,9 @@ def inspect_season(
                     meta.update(m_map)
                 except Exception as exc:
                     meta[key] = {
-                        "file": (cache_dir / ASSET_NAME[key].format(season=season))
-                        .relative_to(root)
-                        .as_posix(),
+                        "file": _rel_display_path(
+                            root, cache_dir / ASSET_NAME[key].format(season=season)
+                        ),
                         "status": "missing_required",
                         "optional": key in OPTIONAL_TABLES,
                         "reason": f"{type(exc).__name__}: {exc}",

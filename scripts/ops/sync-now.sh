@@ -25,6 +25,7 @@ run_inner() {
 
   cd "$live_root"
   export PYTHONPATH="$live_root"
+  export JFFL_STREAM_PROGRESS=1
 
   echo "==> [1/5] 体检 ESPN 凭据（elite，脱敏只读）"
   "$py" -m src.cli fetch --root "$live_root" --league elite --check-credentials

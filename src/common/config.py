@@ -230,6 +230,8 @@ def resolve_league_context(root: Path | None = None, league: str | None = None) 
     shared_bye = work_root / "preview-fusion" / "data" / "bye-weeks.json"
     bye_weeks_file = league_bye if league_bye.is_file() else shared_bye
 
+    from src.pbp.nflverse import resolve_pbp_cache_dir
+
     return LeagueContext(
         slug=slug,
         root=work_root,
@@ -238,7 +240,7 @@ def resolve_league_context(root: Path | None = None, league: str | None = None) 
         raw_dir=raw_dir,
         backup_sync_dir=backup_sync_dir,
         backup_pbp_dir=backup_pbp_dir,
-        pbp_cache_dir=work_root / "_pbp_cache",
+        pbp_cache_dir=resolve_pbp_cache_dir(work_root),
         bye_weeks_file=bye_weeks_file,
         sync_status_file=sync_status_file,
         long_report_file=long_report_file,

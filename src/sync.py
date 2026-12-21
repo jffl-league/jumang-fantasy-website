@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -42,10 +43,39 @@ def parse_protocol_line(stdout: str, prefix: str = "SYNC_RESULT ") -> dict[str, 
     return None
 
 
+def _sync_progress(msg: str) -> None:
+    """向 stderr 实时打印流水线进度（绝不污染 stdout SYNC_RESULT 协议）。"""
+    sys.stderr.write(msg + "\n")
+    sys.stderr.flush()
+
+
 def default_step_runner(cmd: list[str], cwd: Path) -> tuple[int, str, str]:
-    """执行子命令并返回 (returncode, stdout, stderr)。"""
-    proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, check=False)
-    return proc.returncode, proc.stdout or "", proc.stderr or ""
+    """执行子命令并返回 (returncode, stdout, stderr)；交互终端或显式开关下实时透传 stderr。"""
+    stream_stderr = sys.stderr.isatty() or os.environ.get("JFFL_STREAM_PROGRESS") == "1"
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(cwd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    stderr_lines: list[str] = []
+
+    def _pump_stderr() -> None:
+        if proc.stderr is None:
+            return
+        for line in proc.stderr:
+            stderr_lines.append(line)
+            if stream_stderr:
+                sys.stderr.write(line)
+                sys.stderr.flush()
+
+    t_err = threading.Thread(target=_pump_stderr, daemon=True)
+    t_err.start()
+    stdout_text = proc.stdout.read() if proc.stdout is not None else ""
+    t_err.join()
+    rc = proc.wait()
+    return rc, stdout_text or "", "".join(stderr_lines)
 
 
 def cli_cmd(subcmd: str, *extra: str) -> list[str]:
@@ -106,6 +136,8 @@ def run_atlas_step(
         atlas_cmd.extend(["--season", str(season)])
 
     t0 = time.monotonic()
+    if not getattr(args, "json_only", False):
+        _sync_progress("[SYNC] [atlas] 执行球员图鉴增量构建...")
     rc, out, err = runner(atlas_cmd, REPO_ROOT)
     dur = round(time.monotonic() - t0, 2)
     parsed = _parse_atlas_output(out)
@@ -126,6 +158,8 @@ def run_atlas_step(
         info["status"] = str(parsed["status"])
     else:
         info["status"] = "BUILT" if atlas_changed else "NO_CHANGE"
+    if not getattr(args, "json_only", False):
+        _sync_progress(f"[SYNC] [atlas] 完成 status={info['status']} ({dur:.2f}s)")
     return info, atlas_changed
 
 
@@ -279,11 +313,17 @@ def run_single_sync(
         if args.json_only:
             fetch_cmd.append("--json-only")
 
+        if not args.json_only:
+            _sync_progress(f"[SYNC] [{ctx.slug}] 1/4 抓取 ESPN 赛况...")
         t0 = time.monotonic()
         rc, out, err = runner(fetch_cmd, REPO_ROOT)
         parsed = parse_protocol_line(out)
         steps["fetch"] = step_info(rc, parsed, err)
         steps["fetch"]["durationSec"] = round(time.monotonic() - t0, 2)
+        if not args.json_only:
+            _sync_progress(
+                f"[SYNC] [{ctx.slug}] 1/4 抓取完成 status={steps['fetch'].get('status', rc)} ({steps['fetch']['durationSec']:.2f}s)"
+            )
         if rc != 0:
             return fail_stage("fetch", rc)
 
@@ -329,11 +369,17 @@ def run_single_sync(
     if args.json_only:
         build_cmd.append("--json-only")
 
+    if not args.json_only:
+        _sync_progress(f"[SYNC] [{ctx.slug}] 2/4 构建 league.json / 概率 / 红黑榜...")
     t0 = time.monotonic()
     rc, out, err = runner(build_cmd, REPO_ROOT)
     parsed = parse_protocol_line(out)
     steps["build"] = step_info(rc, parsed, err)
     steps["build"]["durationSec"] = round(time.monotonic() - t0, 2)
+    if not args.json_only:
+        _sync_progress(
+            f"[SYNC] [{ctx.slug}] 2/4 构建完成 status={steps['build'].get('status', rc)} ({steps['build']['durationSec']:.2f}s)"
+        )
     if rc != 0:
         return fail_stage("build", rc)
     if (parsed or {}).get("status") == "BUILT":
@@ -355,11 +401,17 @@ def run_single_sync(
         if args.json_only:
             pbp_cmd.append("--json-only")
 
+        if not args.json_only:
+            _sync_progress(f"[SYNC] [{ctx.slug}] 3/4 刷新 PBP 快照...")
         t0 = time.monotonic()
         rc, out, err = runner(pbp_cmd, REPO_ROOT)
         parsed = parse_protocol_line(out)
         steps["pbp"] = step_info(rc, parsed, err)
         steps["pbp"]["durationSec"] = round(time.monotonic() - t0, 2)
+        if not args.json_only:
+            _sync_progress(
+                f"[SYNC] [{ctx.slug}] 3/4 PBP 完成 status={steps['pbp'].get('status', rc)} ({steps['pbp']['durationSec']:.2f}s)"
+            )
         if rc != 0:
             return fail_stage("pbp", rc)
         if (parsed or {}).get("status") == "BUILT":
@@ -384,6 +436,8 @@ def run_single_sync(
             elif args.force:
                 long_cmd.append("--force")
 
+            if not args.json_only:
+                _sync_progress(f"[SYNC] [{ctx.slug}] 4/4 生成周报长图...")
             t0 = time.monotonic()
             rc, out, err = runner(long_cmd, REPO_ROOT)
             long_info: dict[str, Any] = {
@@ -395,6 +449,10 @@ def run_single_sync(
             if rc != 0 and err.strip():
                 long_info["stderr"] = err.strip()[-500:]
             steps["long"] = long_info
+            if not args.json_only:
+                _sync_progress(
+                    f"[SYNC] [{ctx.slug}] 4/4 长图完成 rc={rc} ({long_info['durationSec']:.2f}s)"
+                )
             if rc != 0:
                 return fail_stage("long", rc)
             if not args.dry_run and "BUILT " in out:

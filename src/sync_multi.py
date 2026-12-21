@@ -51,7 +51,13 @@ def run_multi_sync(
     rng: random.Random | None = None,
 ) -> int:
     """按配置清单依次同步所有已启用联盟，统一刷新 leagues.json 并执行单次打包与部署。"""
-    from src.sync import run_atlas_step, run_deploy_step, run_pack_step, run_single_sync
+    from src.sync import (
+        _sync_progress,
+        run_atlas_step,
+        run_deploy_step,
+        run_pack_step,
+        run_single_sync,
+    )
 
     root = Path(args.root).resolve() if args.root else REPO_ROOT
     t_start = time.monotonic()
@@ -120,6 +126,8 @@ def run_multi_sync(
                     say(f"[ALL] 风控错峰：等待 {wait_sec:.1f}s 后抓取下一盟 ({slug})...")
                 sleep_fn(wait_sec)
 
+        if not json_only:
+            _sync_progress(f"[SYNC] 开始同步联盟: {slug}")
         sub_vars = dict(vars(args))
         sub_vars.update(
             {
@@ -166,6 +174,10 @@ def run_multi_sync(
     if manifest_status == "BUILT":
         any_changed = True
 
+    if not json_only:
+        _sync_progress(
+            f"[SYNC] [manifest] 刷新 leagues.json ({manifest_res.get('count', 0)} 个联盟)"
+        )
     all_active_failed = bool(active_results) and len(failed_leagues) == len(active_results)
     all_outside_window = bool(active_results) and all(
         res.get("status") == "SKIP_OUTSIDE_WINDOW" for _, _, res in active_results
