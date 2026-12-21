@@ -24,6 +24,11 @@ CmdRunner = Callable[[Sequence[str], Path], tuple[int, str]]
 IngestFn = Callable[[Path, Path], dict[str, Any]]
 HealthChecker = Callable[[str, float], tuple[bool, str]]
 
+RUNTIME_DATA_REL_PATHS: tuple[Path, ...] = (
+    Path("preview-fusion") / "data",
+    Path("preview-fusion") / "atlas" / "data",
+)
+
 
 @dataclass(frozen=True)
 class ReleaseTarget:
@@ -147,7 +152,6 @@ def run_release(
         return 1, {"status": "FAIL", "stage": "git_head", "error": prev_sha}
     prev_sha = prev_sha.strip()
 
-    data_dir = work_dir / "preview-fusion" / "data"
     mirror_root = mirror_from.resolve() if mirror_from is not None else None
     mirror_ready = mirror_root is not None and (mirror_root / "preview-fusion" / "data").is_dir()
     db_existed_before = target_db.is_file()
@@ -162,7 +166,9 @@ def run_release(
         ingest_source = None
         should_ingest = False
 
-    will_preserve_data = preserve_data and data_dir.is_dir()
+    will_preserve_data = preserve_data and any(
+        (work_dir / rel).is_dir() for rel in RUNTIME_DATA_REL_PATHS
+    )
     mirror_from_out = (
         str(mirror_root)
         if (should_ingest and ingest_source != work_dir and mirror_root is not None)
@@ -188,11 +194,12 @@ def run_release(
     pulled = False
     new_sha = prev_sha
     tmp_ctx: tempfile.TemporaryDirectory[str] | None = None
-    backup_data: Path | None = None
+    backed_up_dirs: list[tuple[Path, Path]] = []
 
     def _restore_runtime_data() -> None:
-        if backup_data is not None and backup_data.is_dir():
-            shutil.copytree(backup_data, data_dir, dirs_exist_ok=True)
+        for rel, backup_path in backed_up_dirs:
+            if backup_path.is_dir():
+                shutil.copytree(backup_path, work_dir / rel, dirs_exist_ok=True)
 
     def _rollback(stage: str, error: str) -> tuple[int, dict[str, Any]]:
         rolled_back = False
@@ -233,8 +240,13 @@ def run_release(
         if not skip_pull:
             if will_preserve_data:
                 tmp_ctx = tempfile.TemporaryDirectory(prefix="jffl-release-data-")
-                backup_data = Path(tmp_ctx.name) / "data"
-                shutil.copytree(data_dir, backup_data)
+                tmp_root = Path(tmp_ctx.name)
+                for rel in RUNTIME_DATA_REL_PATHS:
+                    src_dir = work_dir / rel
+                    if src_dir.is_dir():
+                        dst_dir = tmp_root / rel
+                        shutil.copytree(src_dir, dst_dir)
+                        backed_up_dirs.append((rel, dst_dir))
 
             rc_fetch, out_fetch = run_cmd(["git", "fetch", "origin", branch], work_dir)
             if rc_fetch != 0:
@@ -281,7 +293,7 @@ def run_release(
             "pm2App": pm2_app,
             "skipPull": skip_pull,
             "skipPm2": skip_pm2,
-            "dataPreserved": bool(backup_data is not None),
+            "dataPreserved": bool(backed_up_dirs),
             "dbIngested": should_ingest,
             "mirrorFrom": mirror_from_out,
         }

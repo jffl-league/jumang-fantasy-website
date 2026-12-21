@@ -489,6 +489,115 @@ class TestCliAndSync(unittest.TestCase):
             res2 = _last_sync_result(buf2.getvalue())
             self.assertEqual(res2["steps"]["long"]["status"], "SKIPPED_STALE_PBP")
 
+    def test_sync_all_leagues_runs_atlas_without_force_and_triggers_deploy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            atlas_cmds: list[list[str]] = []
+
+            def _runner(cmd, _cwd):
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "atlas":
+                        atlas_cmds.append(cmd)
+                        return (
+                            0,
+                            '{"status": "BUILT", "changed": true, "totalPlayers": 858, "weeksReg": [1, 15], "degradedFeatures": ["participation_coverage_and_routes"]}\n',
+                            "",
+                        )
+                    if sub == "deploy":
+                        return 0, 'SYNC_RESULT {"status": "DEPLOYED"}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                return 0, "NO_CHANGE\n", ""
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(
+                    _make_args(
+                        root,
+                        all_leagues=True,
+                        force=True,
+                        deploy=True,
+                        skip_fetch=True,
+                        skip_pbp=True,
+                        skip_long=True,
+                    ),
+                    runner=_runner,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(atlas_cmds), 1)
+            self.assertIn("build", atlas_cmds[0])
+            self.assertNotIn("--force", atlas_cmds[0])
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "SYNCED")
+            self.assertTrue(res["changed"])
+            self.assertTrue(res["deployed"])
+            self.assertEqual(res["steps"]["atlas"]["status"], "BUILT")
+            self.assertEqual(res["steps"]["atlas"]["totalPlayers"], 858)
+
+            md = render_step_summary_markdown(res)
+            self.assertIn("| `atlas` |", md)
+            self.assertIn("858人", md)
+            self.assertIn("W1–W15", md)
+
+    def test_sync_all_leagues_atlas_failure_is_non_blocking_and_skip_atlas(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            deploy_count = 0
+
+            def _warn_runner(cmd, _cwd):
+                nonlocal deploy_count
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "atlas":
+                        return 1, '{"status": "ATLAS_FAILED", "detail": "upstream 502"}\n', ""
+                    if sub == "build":
+                        return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                    if sub == "deploy":
+                        deploy_count += 1
+                        return 0, 'SYNC_RESULT {"status": "DEPLOYED"}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                return 0, "NO_CHANGE\n", ""
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(
+                    _make_args(
+                        root,
+                        all_leagues=True,
+                        deploy=True,
+                        skip_fetch=True,
+                        skip_pbp=True,
+                        skip_long=True,
+                    ),
+                    runner=_warn_runner,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(deploy_count, 1)
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "SYNCED")
+            self.assertTrue(res["deployed"])
+            self.assertEqual(res["steps"]["atlas"]["status"], "ATLAS_WARN")
+            self.assertTrue(res["steps"]["atlas"]["nonBlocking"])
+
+            # --skip-atlas omits the atlas step completely
+            buf_skip = io.StringIO()
+            with contextlib.redirect_stdout(buf_skip):
+                rc_skip = sync.run_sync(
+                    _make_args(
+                        root,
+                        all_leagues=True,
+                        skip_atlas=True,
+                        skip_fetch=True,
+                        skip_pbp=True,
+                        skip_long=True,
+                    ),
+                    runner=_warn_runner,
+                )
+            self.assertEqual(rc_skip, 0)
+            self.assertNotIn("atlas", _last_sync_result(buf_skip.getvalue())["steps"])
+
 
 if __name__ == "__main__":
     unittest.main()

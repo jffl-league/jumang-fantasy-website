@@ -349,6 +349,10 @@ class TestLiveRelease(unittest.TestCase):
             data_dir.mkdir(parents=True)
             live_png = data_dir / "周报长图.png"
             live_png.write_bytes(b"LIVE_PNG_V2")
+            atlas_dir = live_dir / "preview-fusion" / "atlas" / "data"
+            atlas_dir.mkdir(parents=True)
+            atlas_idx = atlas_dir / "atlas-index.json"
+            atlas_idx.write_text('{"season": 2026, "weeksReg": [1, 15]}', encoding="utf-8")
 
             db_path = Path(tmp) / "prod.db"
             db_path.write_bytes(b"existing-db")
@@ -361,6 +365,7 @@ class TestLiveRelease(unittest.TestCase):
                 if cmd[:3] == ["git", "reset", "--hard"]:
                     live_png.write_bytes(b"STALE_GIT_PNG")
                     (data_dir / "new-file.json").write_bytes(b"{}")
+                    atlas_idx.write_text('{"season": 2026, "weeksReg": [1, 14]}', encoding="utf-8")
                     return 0, "ok"
                 return 0, "ok"
 
@@ -382,6 +387,7 @@ class TestLiveRelease(unittest.TestCase):
             self.assertEqual(ingest_calls, 0)
             self.assertEqual(live_png.read_bytes(), b"LIVE_PNG_V2")
             self.assertTrue((data_dir / "new-file.json").is_file())
+            self.assertEqual(json.loads(atlas_idx.read_text(encoding="utf-8"))["weeksReg"], [1, 15])
 
             rc_force, res_force = run_release(
                 live_dir,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -36,7 +37,7 @@ from src.common.config import (
     resolve_league_context,
 )
 from src.common.io import atomic_write
-from src.pbp.nflverse import ASSET_NAME, CACHE_DIR
+from src.pbp.nflverse import ASSET_NAME, ATLAS_TABLES, CACHE_DIR
 from src.scoring.calculator import compute_floor_ceiling, score_player_counts
 from src.scoring.rules import NflSettingsParser
 
@@ -470,6 +471,40 @@ def _compute_scores_by_league(
     return out
 
 
+def compute_atlas_inputs_sha256(
+    season: int,
+    tables_report: Mapping[str, Mapping[str, Any]],
+    scoring_map: Mapping[str, Mapping[str, Any]],
+    default_slug: str,
+) -> str:
+    """计算图鉴输入（各表状态/哈希 + 各联盟公开计分规则）的确定性指纹。"""
+    payload = {
+        "schemaVersion": 1,
+        "season": int(season),
+        "defaultLeague": str(default_slug),
+        "tables": {
+            key: {
+                "status": str((tables_report.get(key) or {}).get("status") or ""),
+                "sha256": str((tables_report.get(key) or {}).get("sha256") or ""),
+                "bytes": int((tables_report.get(key) or {}).get("bytes") or 0),
+            }
+            for key in ATLAS_TABLES
+        },
+        "scoringByLeague": {
+            slug: {
+                "name": str((info or {}).get("name") or slug),
+                "shortName": str((info or {}).get("shortName") or slug),
+                "rules": {
+                    str(k): float(v) for k, v in sorted(((info or {}).get("rules") or {}).items())
+                },
+            }
+            for slug, info in sorted(scoring_map.items())
+        },
+    }
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def build_atlas(
     root: Path,
     season: int,
@@ -478,13 +513,54 @@ def build_atlas(
     offline: bool = False,
     force: bool = False,
 ) -> dict[str, Any]:
-    """构建 8 位置全量图鉴 JSON 分片与索引（含多盟动态计分原料与 E–S+ 评级）。"""
+    """构建 8 位置全量图鉴 JSON 分片与索引（含多盟动态计分原料、增量跳过与 E–S+ 评级）。"""
     import duckdb
 
     report = inspect_season(root, season, offline=offline, force=force)
     if not report["readyForAtlas"]:
         missing = ", ".join(report["missingRequired"])
         raise RuntimeError(f"Atlas {season} 数据体检未就绪，缺少必需表: {missing}")
+
+    target_dir = (out_dir or (root / "preview-fusion" / "atlas" / "data")).resolve()
+    scoring_map = load_league_scoring_map(root)
+    default_slug = get_default_league_slug(root)
+    if default_slug not in scoring_map:
+        default_slug = next(iter(scoring_map.keys()))
+
+    inputs_sha = compute_atlas_inputs_sha256(season, report["tables"], scoring_map, default_slug)
+    index_path = target_dir / "atlas-index.json"
+    all_shards_exist = all(
+        (target_dir / f"players-{pos.lower()}.json").is_file() for pos in ATLAS_POSITIONS
+    )
+    if not force and index_path.is_file() and all_shards_exist:
+        try:
+            existing = json.loads(index_path.read_text(encoding="utf-8"))
+        except Exception:
+            existing = None
+        if (
+            isinstance(existing, dict)
+            and existing.get("inputsSha256") == inputs_sha
+            and existing.get("season") == season
+        ):
+            pos_meta = existing.get("positions")
+            pos_map = pos_meta if isinstance(pos_meta, dict) else {}
+            roster_raw = existing.get("roster")
+            roster_list = roster_raw if isinstance(roster_raw, list) else []
+            return {
+                "status": "NO_CHANGE",
+                "changed": False,
+                "season": season,
+                "weeksReg": existing.get("weeksReg") or [],
+                "outDir": str(target_dir),
+                "defaultLeague": default_slug,
+                "totalPlayers": len(roster_list),
+                "positionCounts": {
+                    pos: int((pos_map.get(pos) or {}).get("count", 0)) for pos in ATLAS_POSITIONS
+                },
+                "degradedFeatures": existing.get("degradedFeatures") or [],
+                "inputsSha256": inputs_sha,
+                "shards": {},
+            }
 
     cache = root / CACHE_DIR
     pbp_path = cache / ASSET_NAME["pbp"].format(season=season)
@@ -496,11 +572,6 @@ def build_atlas(
 
     ftn_opt = ftn_path if ftn_path.is_file() else None
     snap_opt = snap_path if snap_path.is_file() else None
-
-    scoring_map = load_league_scoring_map(root)
-    default_slug = get_default_league_slug(root)
-    if default_slug not in scoring_map:
-        default_slug = next(iter(scoring_map.keys()))
 
     players_meta = load_players_meta(players_path)
     reg_players, weeks_seen = _load_reg_player_weeks(stats_path, season)
@@ -576,7 +647,6 @@ def build_atlas(
             }
         )
 
-    target_dir = (out_dir or (root / "preview-fusion" / "atlas" / "data")).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
 
     positions_meta: dict[str, Any] = {}
@@ -654,6 +724,7 @@ def build_atlas(
         "season": season,
         "weeksReg": sorted(weeks_seen),
         "defaultLeague": default_slug,
+        "inputsSha256": inputs_sha,
         "tiers": list(TIERS),
         "tierColors": list(TIER_COLORS),
         "degradedFeatures": report["degradedFeatures"],
@@ -667,6 +738,8 @@ def build_atlas(
     shards_written["atlas-index.json"] = len(index_text.encode("utf-8"))
 
     return {
+        "status": "BUILT",
+        "changed": True,
         "season": season,
         "weeksReg": sorted(weeks_seen),
         "outDir": str(target_dir),
@@ -674,5 +747,6 @@ def build_atlas(
         "totalPlayers": sum(len(v) for v in grouped.values()),
         "positionCounts": {pos: len(grouped[pos]) for pos in ATLAS_POSITIONS},
         "degradedFeatures": report["degradedFeatures"],
+        "inputsSha256": inputs_sha,
         "shards": shards_written,
     }

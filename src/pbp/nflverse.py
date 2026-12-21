@@ -233,6 +233,7 @@ def ensure_parquet(
     tables: Sequence[str] | None = None,
     optional_tables: Collection[str] | None = None,
     offline: bool = False,
+    session: Any = None,
 ) -> tuple[dict[str, Path], dict[str, bool], dict[str, Any]]:
     """下载/缓存指定 nflverse parquet 表，返回 (paths, changed, meta)。"""
     selected = _validate_table_keys(tables or CORE_TABLES)
@@ -270,50 +271,66 @@ def ensure_parquet(
                 raise FileNotFoundError(f"离线模式缺少必需缓存文件: {dest}")
         return paths, changed, meta
 
-    import requests
-
     token = _github_token()
-    session = requests.Session()
+    owns_session = session is None
+    active_session = session
+    if active_session is None:
+        import requests
+
+        active_session = requests.Session()
     last_err: Exception | None = None
-    for key in selected:
-        name = ASSET_NAME[key].format(season=season)
-        dest = cache / name
-        rel_path = dest.relative_to(root).as_posix()
-        try:
-            was_new = download_asset(session, RELEASE_TAG[key], name, dest)
-            status = "downloaded" if was_new else "cached"
-        except Exception as e:
-            if dest.exists():
-                last_err = e
-                was_new = False
-                status = "cached_fallback"
-                say("[PBP] %s 下载失败(%s)，回退本地缓存" % (key, type(e).__name__))
-            elif key in optional_set:
-                changed[key] = False
-                status = "missing_upstream" if isinstance(e, AssetNotFoundError) else "unavailable"
-                reason = redact(f"{type(e).__name__}: {e}", token)
-                meta[key] = {
-                    "file": rel_path,
-                    "status": status,
-                    "optional": True,
-                    "reason": reason,
-                }
-                say(f"[ATLAS] 可选表 {key} ({name}) 暂不可用（{status}），已启用优雅降级")
-                continue
-            else:
-                raise
-        changed[key] = was_new
-        paths[key] = dest
-        meta[key] = {
-            "file": rel_path,
-            "sha256": sha256_file(dest),
-            "bytes": dest.stat().st_size,
-            "status": status,
-        }
-        say(
-            "[PBP] %s %s sha=%s%s"
-            % (key, meta[key]["bytes"], meta[key]["sha256"][:12], " (新)" if was_new else " (缓存)")
-        )
+    try:
+        for key in selected:
+            name = ASSET_NAME[key].format(season=season)
+            dest = cache / name
+            rel_path = dest.relative_to(root).as_posix()
+            try:
+                was_new = download_asset(active_session, RELEASE_TAG[key], name, dest)
+                status = "downloaded" if was_new else "cached"
+            except Exception as e:
+                if dest.exists():
+                    last_err = e
+                    was_new = False
+                    status = "cached_fallback"
+                    say("[PBP] %s 下载失败(%s)，回退本地缓存" % (key, type(e).__name__))
+                elif key in optional_set:
+                    changed[key] = False
+                    status = (
+                        "missing_upstream" if isinstance(e, AssetNotFoundError) else "unavailable"
+                    )
+                    reason = redact(f"{type(e).__name__}: {e}", token)
+                    meta[key] = {
+                        "file": rel_path,
+                        "status": status,
+                        "optional": True,
+                        "reason": reason,
+                    }
+                    say(f"[ATLAS] 可选表 {key} ({name}) 暂不可用（{status}），已启用优雅降级")
+                    continue
+                else:
+                    raise
+            changed[key] = was_new
+            paths[key] = dest
+            meta[key] = {
+                "file": rel_path,
+                "sha256": sha256_file(dest),
+                "bytes": dest.stat().st_size,
+                "status": status,
+            }
+            say(
+                "[PBP] %s %s sha=%s%s"
+                % (
+                    key,
+                    meta[key]["bytes"],
+                    meta[key]["sha256"][:12],
+                    " (新)" if was_new else " (缓存)",
+                )
+            )
+    finally:
+        if owns_session:
+            close_fn = getattr(active_session, "close", None)
+            if callable(close_fn):
+                close_fn()
     if last_err is not None:
         meta["_cacheFallback"] = True
         meta["_cacheFallbackReason"] = redact(
@@ -330,6 +347,7 @@ def ensure_atlas_parquet(
     force: bool = False,
     offline: bool = False,
     tables: Sequence[str] | None = None,
+    session: Any = None,
 ) -> tuple[dict[str, Path], dict[str, bool], dict[str, Any]]:
     """拉取/缓存图鉴所需的全部 nflverse 表，可选扩展表缺失时自动优雅降级。"""
     return ensure_parquet(
@@ -339,4 +357,5 @@ def ensure_atlas_parquet(
         tables=tables or ATLAS_TABLES,
         optional_tables=OPTIONAL_TABLES,
         offline=offline,
+        session=session,
     )

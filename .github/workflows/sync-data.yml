@@ -259,7 +259,7 @@ jobs:
         if: ${{ inputs.mode != 'bootstrap' && inputs.dry_run != true && github.ref_name == 'prod' && (inputs.deploy_env == '' || inputs.deploy_env == 'production') }}
         run: |
           targets=()
-          for path in preview-fusion/data preview-fusion/assets/teams preview-fusion/周报长图.png preview-fusion/build-info.json; do
+          for path in preview-fusion/data preview-fusion/atlas/data preview-fusion/assets/teams preview-fusion/周报长图.png preview-fusion/build-info.json; do
             if [[ -e "$path" ]]; then
               targets+=("$path")
             fi

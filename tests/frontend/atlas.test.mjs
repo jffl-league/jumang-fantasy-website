@@ -329,3 +329,61 @@ test('Defense IDP and Kicker panels render interactive visuals and single-kick s
     rules['FG Missed']
   );
 });
+
+test('Atlas status banner formats season and degraded notes dynamically', () => {
+  const readyHtml = AtlasApp.formatStatusBannerMarkup({
+    season: 2027,
+    weeksReg: [1, 2, 3, 15],
+    roster: [{ id: 'a' }, { id: 'b' }],
+    degradedFeatures: [],
+    capabilities: {},
+  });
+  assert.match(readyHtml, /2027 常规赛/);
+  assert.match(readyHtml, /已载入 2 名合格球员（W1–W15）/);
+  assert.doesNotMatch(readyHtml, /注：/);
+
+  const missingUpstreamHtml = AtlasApp.formatStatusBannerMarkup({
+    season: 2026,
+    weeksReg: [1, 14],
+    roster: [{ id: 'a' }],
+    degradedFeatures: ['participation_coverage_and_routes'],
+    capabilities: {
+      participation_coverage_and_routes: {
+        status: 'degraded',
+        note: 'pbp_participation 暂缺（missing_upstream），自动降级为 pbp + ftn_charting + snap_counts 联合统计',
+      },
+    },
+  });
+  assert.match(missingUpstreamHtml, /2026 Participation 上游未发布，已降级至 pbp\+ftn\+snap/);
+
+  const missingLocalHtml = AtlasApp.formatStatusBannerMarkup({
+    season: 2026,
+    weeksReg: [1, 14],
+    roster: [{ id: 'a' }],
+    degradedFeatures: ['participation_coverage_and_routes'],
+    capabilities: {
+      participation_coverage_and_routes: {
+        status: 'degraded',
+        note: 'pbp_participation 暂缺（missing_local），自动降级为 pbp + ftn_charting + snap_counts 联合统计',
+      },
+    },
+  });
+  assert.match(missingLocalHtml, /2026 Participation 本地缓存缺失，已降级至 pbp\+ftn\+snap/);
+
+  const customDegHtml = AtlasApp.formatStatusBannerMarkup({
+    season: 2026,
+    weeksReg: [1, 15],
+    roster: [{ id: 'a' }],
+    degradedFeatures: ['ftn_charting_tags'],
+    capabilities: {
+      ftn_charting_tags: {
+        status: 'degraded',
+        note: 'ftn_charting 暂缺（unavailable），仅隐藏 FTN 细分标签并降级展示',
+      },
+    },
+  });
+  assert.match(
+    customDegHtml,
+    /注：ftn_charting 暂缺（unavailable），仅隐藏 FTN 细分标签并降级展示/
+  );
+});
