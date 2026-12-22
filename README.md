@@ -259,7 +259,7 @@ npm run check:all
 
 - 发版默认**保护**运行时 `preview-fusion/data/`（最新赛况 JSON 与 `周报长图.png`）与 `preview-fusion/atlas/data/`（最新球员图鉴分片与索引），在 `git reset --hard` 前后自动备份与恢复；若需强制放弃本地数据可显式传 `--no-preserve-data`。
 - 发布、同步与 nflverse 拉取均通过 `stderr` 实时输出阶段进度、耗时与下载速率（不污染 `stdout` 协议 JSON），`git fetch` 与 Parquet 拉取内置瞬时网络重试，并支持 `JFFL_PBP_CACHE_DIR` 环境变量共享缓存目录。
-- 发版与 PM2 重启**不会覆盖已存在的 SQLite 数据库**（仅在库文件缺失或显式传 `--ingest` 时入库）；`deploy-dev.sh` 会额外从 `.live-release` 镜像最新数据到 `dev.db`。
+- 发版与 PM2 重启**不会覆盖已存在的 SQLite 数据库**（仅在库文件缺失或显式传 `--ingest` 时入库）；`deploy-dev.sh` 默认从 `.live-release` 镜像最新数据到 `dev.db`，当显式传 `--no-preserve-data` 或 `--ingest` 时会改为从 `dev` 工作树直接入库（便于在合入 `prod` 前验收新图鉴或数据改动）。
 - 后台自动调度器会写入滚动日志 `/srv/jffl/logs/auto-sync.log`（单文件 5 MB、最多保留 3 份），可用 `tail -f /srv/jffl/logs/auto-sync.log` 实时查看，`status.sh` 也会自动展示最近 15 行。
 - 人工一键暂停 / 恢复后台自动同步：
   ```bash

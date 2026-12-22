@@ -454,6 +454,51 @@ class TestLiveRelease(unittest.TestCase):
                 [((root / ".live-release").resolve(), (root / "data" / "dev.db").resolve())],
             )
 
+            # Explicit force_ingest=True ingests from dev work_dir instead of mirroring .live-release
+            ingest_args.clear()
+            rc_force, res_force = run_release(
+                preset.live_dir,
+                branch=preset.branch,
+                db_path=preset.db_path,
+                pm2_app=preset.pm2_app,
+                health_url=preset.health_url,
+                mirror_from=preset.mirror_from,
+                force_ingest=True,
+                runner=fake_runner,
+                ingest_fn=fake_ingest,
+                health_checker=lambda _u, _t: (True, "ok"),
+            )
+            self.assertEqual(rc_force, 0)
+            self.assertTrue(res_force["dbIngested"])
+            self.assertIsNone(res_force["mirrorFrom"])
+            self.assertEqual(
+                ingest_args,
+                [(preset.live_dir.resolve(), (root / "data" / "dev.db").resolve())],
+            )
+
+            # Explicit preserve_data=False also ingests from dev work_dir instead of mirroring
+            ingest_args.clear()
+            rc_nopres, res_nopres = run_release(
+                preset.live_dir,
+                branch=preset.branch,
+                db_path=preset.db_path,
+                pm2_app=preset.pm2_app,
+                health_url=preset.health_url,
+                mirror_from=preset.mirror_from,
+                preserve_data=False,
+                runner=fake_runner,
+                ingest_fn=fake_ingest,
+                health_checker=lambda _u, _t: (True, "ok"),
+            )
+            self.assertEqual(rc_nopres, 0)
+            self.assertFalse(res_nopres["dataPreserved"])
+            self.assertTrue(res_nopres["dbIngested"])
+            self.assertIsNone(res_nopres["mirrorFrom"])
+            self.assertEqual(
+                ingest_args,
+                [(preset.live_dir.resolve(), (root / "data" / "dev.db").resolve())],
+            )
+
             from unittest.mock import patch
 
             with patch(
