@@ -77,6 +77,12 @@ test('Ops phase/status descriptors and log filtering work as expected', () => {
 test('Ops page is hidden, noindex, credential-clean, and built into dist/ops/', () => {
   const opsHtml = fs.readFileSync(path.join(OPS_DIR, 'index.html'), 'utf8');
   assert.match(opsHtml, /name="robots"\s+content="noindex,nofollow"/i);
+  assert.match(opsHtml, /id="ops-health-badge"/);
+  assert.match(opsHtml, /id="ops-health-copy"/);
+  assert.match(opsHtml, /id="ops-health-body"/);
+
+  const opsAppJs = fs.readFileSync(path.join(OPS_DIR, 'app.js'), 'utf8');
+  assert.match(opsAppJs, /fetch\(['"]\/api\/health['"]/);
 
   // Public pages must NOT expose links to /ops/
   for (const rel of ['index.html', 'atlas/index.html', 'shared/site-nav.js']) {

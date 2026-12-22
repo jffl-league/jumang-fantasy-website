@@ -17,6 +17,9 @@
     token: '',
     overview: null,
     logs: null,
+    health: null,
+    healthStatus: null,
+    healthLatencyMs: null,
     loading: false,
     runLeague: 'ALL',
     runFailedOnly: false,
@@ -93,6 +96,53 @@
       data = null;
     }
     return { status: resp.status, ok: resp.ok, data };
+  }
+
+  async function fetchHealth() {
+    const t0 =
+      typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    const elapsed = () => {
+      const t1 =
+        typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      return Math.max(0, Math.round(t1 - t0));
+    };
+    try {
+      const resp = await fetch('/api/health', { method: 'GET', cache: 'no-store' });
+      let data = null;
+      try {
+        data = await resp.json();
+      } catch {
+        data = null;
+      }
+      return { status: resp.status, ok: resp.ok, latencyMs: elapsed(), data };
+    } catch {
+      return { status: 0, ok: false, latencyMs: elapsed(), data: null };
+    }
+  }
+
+  async function copyText(text) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        /* fallback below */
+      }
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', 'readonly');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
   }
 
   function setStatusText(text, tone = '') {
@@ -422,6 +472,68 @@
       .join('');
   }
 
+  function renderHealth() {
+    const badge = $('#ops-health-badge');
+    const body = $('#ops-health-body');
+    const copyBtn = $('#ops-health-copy');
+    if (copyBtn) copyBtn.disabled = !state.health;
+
+    if (badge) {
+      if (state.healthStatus === 0 || state.healthStatus === null) {
+        badge.textContent = state.healthStatus === 0 ? '不可达' : '—';
+        badge.className = `ops-badge ops-tone-${state.healthStatus === 0 ? 'error' : 'muted'}`;
+      } else if (state.healthStatus >= 200 && state.healthStatus < 300) {
+        const ms = typeof state.healthLatencyMs === 'number' ? ` · ${state.healthLatencyMs}ms` : '';
+        badge.textContent = `HTTP ${state.healthStatus}${ms}`;
+        badge.className = 'ops-badge ops-tone-ok';
+      } else {
+        badge.textContent = `HTTP ${state.healthStatus}`;
+        badge.className = 'ops-badge ops-tone-error';
+      }
+    }
+
+    if (!body) return;
+    if (!state.health) {
+      body.innerHTML = `<div class="ops-empty">${state.healthStatus === 0 ? '无法连接 /api/health' : '暂无健康探针响应'}</div>`;
+      return;
+    }
+    const h = state.health;
+    const db = h.db && typeof h.db === 'object' ? h.db : {};
+    const pretty = JSON.stringify(h, null, 2);
+    body.innerHTML = `
+      <dl class="ops-kv-grid ops-kv-grid-3">
+        <div>
+          <dt>status</dt>
+          <dd>${badgeHtml(String(h.status || '—'), h.status === 'ok' ? 'ok' : 'error')}</dd>
+        </div>
+        <div>
+          <dt>defaultLeague</dt>
+          <dd class="ops-mono">${esc(h.defaultLeague || '—')}</dd>
+        </div>
+        <div>
+          <dt>dbReady</dt>
+          <dd>${badgeHtml(h.dbReady ? 'true' : 'false', h.dbReady ? 'ok' : 'error')}</dd>
+        </div>
+        <div>
+          <dt>schemaVersion</dt>
+          <dd class="ops-mono">${esc(db.schemaVersion ?? '—')}</dd>
+        </div>
+        <div>
+          <dt>siteDir</dt>
+          <dd class="ops-mono">${esc(h.siteDir || '—')}</dd>
+        </div>
+        <div>
+          <dt>dbPath</dt>
+          <dd class="ops-mono">${esc(db.dbPath || '—')}</dd>
+        </div>
+      </dl>
+      <details class="ops-health-raw">
+        <summary>展开完整 /api/health 原始 JSON</summary>
+        <pre class="ops-json-pre">${esc(pretty)}</pre>
+      </details>
+    `;
+  }
+
   async function refreshAll() {
     if (!state.token || state.loading) return;
     state.loading = true;
@@ -433,10 +545,15 @@
       if (state.logLevel !== 'ALL') qs.set('level', state.logLevel);
       if (state.logQuery.trim()) qs.set('q', state.logQuery.trim());
 
-      const [ovRes, logRes] = await Promise.all([
+      const [ovRes, logRes, healthRes] = await Promise.all([
         apiFetch('/api/ops/overview?runs_limit=30'),
         apiFetch(`/api/ops/logs?${qs.toString()}`),
+        fetchHealth(),
       ]);
+
+      state.health = healthRes.data;
+      state.healthStatus = healthRes.status;
+      state.healthLatencyMs = healthRes.latencyMs;
 
       if (ovRes.status === 503 || logRes.status === 503) {
         saveToken('');
@@ -459,6 +576,7 @@
       renderKpis(state.overview);
       renderScheduler(state.overview);
       renderFreshness(state.overview);
+      renderHealth();
       renderRuns(state.overview);
       renderLogs();
       setStatusText(`最近刷新：${Fmt.formatBjt(state.overview?.generatedAtUtc)} (BJT)`, 'ok');
@@ -544,7 +662,23 @@
       saveToken('');
       state.overview = null;
       state.logs = null;
+      state.health = null;
+      state.healthStatus = null;
+      state.healthLatencyMs = null;
       showGate('已锁定并清除当前会话口令。', '');
+    });
+
+    $('#ops-health-copy')?.addEventListener('click', async (e) => {
+      if (!state.health) return;
+      const btn = e.currentTarget;
+      const ok = await copyText(JSON.stringify(state.health, null, 2));
+      if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = ok ? '已复制' : '复制失败';
+        setTimeout(() => {
+          btn.textContent = orig;
+        }, 1400);
+      }
     });
 
     $('#ops-refresh-btn')?.addEventListener('click', () => {
