@@ -354,6 +354,34 @@ class TestJfflDb(unittest.TestCase):
                 assert burrow is not None
                 self.assertEqual(burrow["team"], "PHI")
 
+    def test_readonly_store_blocks_writes_and_raw_atlas_bundle_matches(self) -> None:
+        import sqlite3
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ws"
+            db_path = Path(tmp) / "ro.db"
+            _build_synthetic_workspace(root)
+            ingest_workspace(root, db_path=db_path)
+
+            with mock.patch("src.db.store.ensure_schema") as mock_schema:
+                with JfflStore(db_path, readonly=True) as ro:
+                    mock_schema.assert_not_called()
+                    self.assertTrue(ro.readonly)
+                    with self.assertRaises(sqlite3.OperationalError):
+                        ro.set_meta("should_fail", "1")
+                    raw_pair = ro.get_atlas_position_bundle_raw("QB", season=2026)
+                    self.assertIsNotNone(raw_pair)
+                    assert raw_pair is not None
+                    raw_json, raw_digest = raw_pair
+                    parsed_raw = json.loads(raw_json)
+                    parsed_dict = ro.get_atlas_position_bundle("QB", season=2026)
+                    self.assertEqual(parsed_raw, parsed_dict)
+                    fast_tag = ro.get_atlas_position_etag_digest("QB", season=2026)
+                    self.assertIsNotNone(fast_tag)
+                    assert fast_tag is not None
+                    self.assertEqual(fast_tag[1], raw_digest)
+
 
 if __name__ == "__main__":
     unittest.main()

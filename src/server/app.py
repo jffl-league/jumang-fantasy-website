@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -214,9 +215,9 @@ def _safe_static_file(base: Path, *parts: str) -> Path | None:
 
 
 def _open_store_if_ready(config: ServerConfig) -> JfflStore | None:
-    if not config.db_path.is_file():
+    if not (config.db_path.is_file() and config.db_path.stat().st_size > 0):
         return None
-    return JfflStore(config.db_path)
+    return JfflStore(config.db_path, readonly=True)
 
 
 def _serve_league_doc(
@@ -509,9 +510,17 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
         store = _open_store_if_ready(config)
         if store is not None:
             with store:
-                bundle = store.get_atlas_position_bundle(pos)
-            if bundle is not None:
-                return _payload_response(bundle, request)
+                fast_tag = store.get_atlas_position_etag_digest(pos)
+                if fast_tag is not None:
+                    etag = f'"{fast_tag[1][:16]}"'
+                    if _etag_matches(request.headers.get("if-none-match"), etag):
+                        return Response(
+                            status_code=304,
+                            headers={"ETag": etag, "Cache-Control": "no-cache"},
+                        )
+                raw_pair = store.get_atlas_position_bundle_raw(pos)
+            if raw_pair is not None:
+                return _raw_json_response(raw_pair[0], raw_pair[1], request)
         fallback = _safe_static_file(
             config.site_dir / "atlas" / "data", f"players-{pos.lower()}.json"
         )
@@ -550,6 +559,8 @@ def create_app(config: ServerConfig) -> FastAPI:
         lifespan=lifespan,
     )
 
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
+
     @app.middleware("http")
     async def cache_and_env_headers(
         request: Request,
@@ -563,6 +574,13 @@ def create_app(config: ServerConfig) -> FastAPI:
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         elif path == "/sw.js":
             response.headers["Cache-Control"] = "no-cache"
+        elif "cache-control" not in response.headers:
+            if path.startswith("/assets/"):
+                response.headers["Cache-Control"] = (
+                    "public, max-age=86400, stale-while-revalidate=604800"
+                )
+            elif path == "/favicon.ico":
+                response.headers["Cache-Control"] = "public, max-age=86400"
         return response
 
     _register_api_routes(app, config)

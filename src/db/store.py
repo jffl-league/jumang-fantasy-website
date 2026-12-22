@@ -74,10 +74,12 @@ def _row_to_document(row: sqlite3.Row) -> StoredDocument:
 class JfflStore:
     """面向 JFFL 站点的 SQLite (WAL) 存储封装。"""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, readonly: bool = False) -> None:
         self.db_path = db_path
-        self._conn = connect(db_path)
-        ensure_schema(self._conn)
+        self.readonly = readonly
+        self._conn = connect(db_path, readonly=readonly)
+        if not readonly:
+            ensure_schema(self._conn)
 
     def close(self) -> None:
         self._conn.close()
@@ -448,6 +450,66 @@ class JfflStore:
             payload_json=str(row["payload_json"]),
             updated_at=str(row["updated_at"]),
         )
+
+    def get_atlas_position_etag_digest(
+        self, position: str, *, season: int | None = None
+    ) -> tuple[int, str] | None:
+        """基于 atlas_bundle_sha 快速计算位置分片 ETag 摘要（不读取 atlas_players）。"""
+        target = self.latest_atlas_season() if season is None else int(season)
+        if target is None:
+            return None
+        bundle_sha = self.get_meta(f"atlas_bundle_sha:{target}")
+        if not bundle_sha:
+            return None
+        pos_upper = position.strip().upper()
+        exists = self._conn.execute(
+            "SELECT 1 FROM atlas_meta WHERE season = ? AND kind = ?",
+            (target, f"pos:{pos_upper}"),
+        ).fetchone()
+        if exists is None:
+            return None
+        digest = hashlib.sha256(f"{bundle_sha}:{pos_upper}".encode()).hexdigest()
+        return target, digest
+
+    def get_atlas_position_bundle_raw(
+        self, position: str, *, season: int | None = None
+    ) -> tuple[str, str] | None:
+        """零反序列化直接拼接位置分片 JSON 字符串，返回 (raw_json, etag_digest)。"""
+        target = self.latest_atlas_season() if season is None else int(season)
+        if target is None:
+            return None
+        pos_upper = position.strip().upper()
+        meta_row = self._conn.execute(
+            "SELECT payload_json FROM atlas_meta WHERE season = ? AND kind = ?",
+            (target, f"pos:{pos_upper}"),
+        ).fetchone()
+        if meta_row is None:
+            return None
+        player_rows = self._conn.execute(
+            """
+            SELECT payload_json
+            FROM atlas_players
+            WHERE season = ? AND position = ?
+            ORDER BY elite_total IS NULL, elite_total DESC, name ASC
+            """,
+            (target, pos_upper),
+        ).fetchall()
+        env_raw = str(meta_row["payload_json"]).strip()
+        players_raw = ",".join(str(r["payload_json"]) for r in player_rows)
+        if env_raw == "{}":
+            raw_bundle = f'{{"players":[{players_raw}]}}'
+        elif env_raw.startswith("{") and env_raw.endswith("}"):
+            raw_bundle = f'{env_raw[:-1]},"players":[{players_raw}]}}'
+        else:
+            bundle = json.loads(env_raw)
+            bundle["players"] = [json.loads(str(r["payload_json"])) for r in player_rows]
+            raw_bundle = json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
+        bundle_sha = self.get_meta(f"atlas_bundle_sha:{target}")
+        if bundle_sha:
+            digest = hashlib.sha256(f"{bundle_sha}:{pos_upper}".encode()).hexdigest()
+        else:
+            digest = hashlib.sha256(raw_bundle.encode("utf-8")).hexdigest()
+        return raw_bundle, digest
 
     def get_atlas_position_bundle(
         self, position: str, *, season: int | None = None

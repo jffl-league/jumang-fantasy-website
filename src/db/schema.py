@@ -112,8 +112,14 @@ def default_db_path(root: Path) -> Path:
     return root / "data" / "jffl.db"
 
 
-def connect(db_path: Path) -> sqlite3.Connection:
-    """打开启用 WAL 模式与外键约束的 SQLite 连接。"""
+def connect(db_path: Path, *, readonly: bool = False) -> sqlite3.Connection:
+    """打开 SQLite 连接；readonly=True 时仅开启 query_only，不建目录不触发写锁。"""
+    if readonly:
+        conn = sqlite3.connect(str(db_path))
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA query_only=ON;")
+        return conn
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row

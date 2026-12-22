@@ -270,6 +270,74 @@ class TestFastApiServer(unittest.TestCase):
                 disk_sha,
             )
 
+    def test_readonly_requests_gzip_fast_atlas_304_and_asset_cache(self) -> None:
+        import gzip
+        from unittest import mock
+
+        from src.db.store import JfflStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, db_path, site_dir, app = self._setup_app(tmp)
+            # Create a large static asset (>1KB) under /assets/
+            (site_dir / "assets").mkdir(parents=True, exist_ok=True)
+            (site_dir / "assets" / "logo.webp").write_bytes(b"IMG" * 100)
+
+            # Expand one doc past GZip minimum_size=1024
+            data_dir = root / "preview-fusion" / "data"
+            big_report = {
+                "season": 2026,
+                "week": 15,
+                "markdown": "JFFL report line.\n" * 150,
+            }
+            (data_dir / "friend-report.json").write_text(
+                json.dumps(big_report, ensure_ascii=False), encoding="utf-8"
+            )
+            ingest_workspace(root, db_path=db_path)
+
+            # Read-only requests must never invoke ensure_schema
+            with mock.patch(
+                "src.db.store.ensure_schema",
+                side_effect=AssertionError("ensure_schema must not run on GET"),
+            ):
+                st_l, _, _ = _asgi_get(app, "/api/league")
+                self.assertEqual(st_l, 200)
+                st_d, _, _ = _asgi_get(app, "/data/league.json")
+                self.assertEqual(st_d, 200)
+                st_a, hdr_a, body_a = _asgi_get(app, "/atlas/data/players-qb.json")
+                self.assertEqual(st_a, 200)
+                self.assertEqual(len(json.loads(body_a.decode("utf-8"))["players"]), 2)
+                etag = hdr_a.get("etag")
+                self.assertIsNotNone(etag)
+                assert etag is not None
+
+                # Fast 304 on atlas shard must not call get_atlas_position_bundle_raw
+                with mock.patch.object(
+                    JfflStore,
+                    "get_atlas_position_bundle_raw",
+                    side_effect=AssertionError("fast 304 should skip player read"),
+                ):
+                    st_304, _, body_304 = _asgi_get(
+                        app, "/atlas/data/players-qb.json", headers={"If-None-Match": etag}
+                    )
+                self.assertEqual(st_304, 304)
+                self.assertEqual(body_304, b"")
+
+            # GZipMiddleware compresses >=1KB JSON when Accept-Encoding: gzip is provided
+            st_gz, hdr_gz, body_gz = _asgi_get(
+                app, "/data/friend-report.json", headers={"Accept-Encoding": "gzip"}
+            )
+            self.assertEqual(st_gz, 200)
+            self.assertEqual(hdr_gz.get("content-encoding"), "gzip")
+            self.assertEqual(
+                json.loads(gzip.decompress(body_gz).decode("utf-8"))["markdown"],
+                big_report["markdown"],
+            )
+
+            # /assets/ receives long-lived cache header
+            st_img, hdr_img, _ = _asgi_get(app, "/assets/logo.webp")
+            self.assertEqual(st_img, 200)
+            self.assertIn("max-age=86400", hdr_img.get("cache-control", ""))
+
 
 class TestLiveRelease(unittest.TestCase):
     def test_release_dry_run_and_happy_path(self) -> None:
