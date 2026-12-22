@@ -511,6 +511,40 @@ class JfflStore:
             ).fetchall()
         return [json.loads(str(r["summary_json"])) for r in rows]
 
+    def list_sync_runs_with_league(
+        self, league_slug: str | None = None, *, limit: int = 30
+    ) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(int(limit), 200))
+        if league_slug:
+            rows = self._conn.execute(
+                """
+                SELECT league_slug, summary_json
+                FROM sync_runs
+                WHERE league_slug = ?
+                ORDER BY started_at DESC, run_id DESC
+                LIMIT ?
+                """,
+                (league_slug, safe_limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                """
+                SELECT league_slug, summary_json
+                FROM sync_runs
+                ORDER BY started_at DESC, run_id DESC
+                LIMIT ?
+                """,
+                (safe_limit,),
+            ).fetchall()
+        results: list[dict[str, Any]] = []
+        for r in rows:
+            parsed = json.loads(str(r["summary_json"]))
+            if isinstance(parsed, dict):
+                if not parsed.get("league"):
+                    parsed["league"] = str(r["league_slug"])
+                results.append(parsed)
+        return results
+
     def status_summary(self) -> dict[str, Any]:
         jm_row = self._conn.execute("PRAGMA journal_mode;").fetchone()
         journal_mode = str(jm_row[0]) if jm_row is not None else "unknown"

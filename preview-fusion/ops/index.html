@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="theme-color" content="#080d18" />
+    <title>运维监控面板 · JFFL</title>
+    <link rel="manifest" href="../manifest.json" />
+    <link rel="icon" href="../favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="../assets/icons/favicon-32x32.png" />
+    <link rel="stylesheet" href="../style.css?v=20261215a" />
+    <link rel="stylesheet" href="../theme.css?v=20261215a" />
+    <link rel="stylesheet" href="../skin-friend.css?v=20261215c" />
+    <link rel="stylesheet" href="../skin-classic.css?v=20261215b" />
+    <link rel="stylesheet" href="./ops.css" />
+  </head>
+  <body class="skin-friend">
+    <script>
+      (function () {
+        var q = new URLSearchParams(location.search),
+          pick = q.get('skin') || (q.get('theme') === 'original' ? 'classic' : null),
+          saved = null;
+        try {
+          saved = localStorage.getItem('jfflSkin');
+        } catch (e) {}
+        var skin = (pick || saved || 'glory') === 'classic' ? 'classic' : 'glory';
+        function paint() {
+          document.body.classList.toggle('skin-classic', skin === 'classic');
+          var tc = document.querySelector('meta[name="theme-color"]');
+          if (tc) tc.setAttribute('content', skin === 'classic' ? '#181e2e' : '#080d18');
+          var n = document.getElementById('skin-toggle-name');
+          if (n) n.textContent = skin === 'classic' ? '经典版' : '荣耀版';
+          window.JFFLSkin = skin;
+        }
+        window.JFFLSkinSet = function (s) {
+          skin = s === 'classic' ? 'classic' : 'glory';
+          try {
+            localStorage.setItem('jfflSkin', skin);
+          } catch (e) {}
+          paint();
+        };
+        paint();
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint);
+        document.addEventListener('click', function (e) {
+          var t = e.target && e.target.closest ? e.target.closest('#skin-toggle') : null;
+          if (t) {
+            e.preventDefault();
+            window.JFFLSkinSet(window.JFFLSkin === 'classic' ? 'glory' : 'classic');
+          }
+        });
+      })();
+    </script>
+
+    <header class="ops-header">
+      <a class="brand" href="../index.html#overview">
+        <img src="../assets/jffl-logo.webp" alt="JFFL 联盟徽标" />
+        <span class="brand-title">巨蟒橄榄球范特西联盟<small>JFFL · OPS MONITOR</small></span>
+      </a>
+      <div class="ops-header-right">
+        <span class="ops-badge ops-tone-muted">运维监控 · 只读</span>
+        <button type="button" id="ops-refresh-btn" class="ops-btn" hidden>立即刷新</button>
+        <button type="button" id="ops-logout-btn" class="ops-btn" hidden>锁定退出</button>
+        <button type="button" id="skin-toggle" class="skin-toggle" aria-label="切换皮肤">
+          <span class="skin-swatch" aria-hidden="true"></span>
+          <span id="skin-toggle-name">荣耀版</span>
+          <span class="skin-hint" aria-hidden="true">⇄</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="ops-root" class="ops-main">
+      <section id="ops-auth-gate" class="ops-auth-gate">
+        <div class="eyebrow">JFFL · READ-ONLY OPS CONSOLE</div>
+        <h1>输入访问口令</h1>
+        <p>
+          此页面仅用于只读查看自动同步调度状态、数据新鲜度、同步历史与脱敏日志。口令仅保存在当前标签页会话中，关闭标签页自动清除。
+        </p>
+        <form id="ops-auth-form" class="ops-auth-form">
+          <input
+            id="ops-token-input"
+            class="ops-input"
+            type="password"
+            autocomplete="current-password"
+            placeholder="请输入运维访问口令"
+            aria-label="运维访问口令"
+          />
+          <button type="submit" class="ops-btn ops-btn-primary">解锁监控面板</button>
+        </form>
+        <div id="ops-auth-error" class="ops-auth-error" hidden></div>
+      </section>
+
+      <div id="ops-dashboard" hidden>
+        <section class="ops-toolbar">
+          <div class="ops-toolbar-title">
+            <div class="eyebrow">SYSTEM OBSERVABILITY · UTC+8</div>
+            <h1>同步链路与运行监控</h1>
+          </div>
+          <div class="ops-toolbar-meta">
+            <span id="ops-last-updated">等待加载…</span>
+            <label class="ops-check">
+              <span>自动刷新</span>
+              <select id="ops-refresh-interval" class="ops-select" aria-label="自动刷新间隔">
+                <option value="0">关闭</option>
+                <option value="15">15s</option>
+                <option value="30" selected>30s</option>
+                <option value="60">60s</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <section id="ops-kpis" class="ops-kpis" aria-label="关键指标总览"></section>
+
+        <div class="ops-grid-2">
+          <section class="ops-card" aria-label="自动调度器状态">
+            <div class="ops-card-head">
+              <h2>自动调度器状态</h2>
+              <span id="ops-scheduler-source" class="ops-badge ops-tone-muted">—</span>
+            </div>
+            <div id="ops-scheduler-body"></div>
+          </section>
+
+          <section class="ops-card" aria-label="数据新鲜度与缓存">
+            <div class="ops-card-head">
+              <h2>多盟与图鉴新鲜度</h2>
+            </div>
+            <div id="ops-freshness-body"></div>
+          </section>
+        </div>
+
+        <section class="ops-card" aria-label="同步执行历史">
+          <div class="ops-card-head">
+            <h2>同步执行历史</h2>
+            <div class="ops-controls">
+              <select id="ops-runs-league" class="ops-select" aria-label="按联盟筛选">
+                <option value="ALL">全部联盟</option>
+              </select>
+              <label class="ops-check">
+                <input type="checkbox" id="ops-runs-failed" />
+                <span>仅看失败</span>
+              </label>
+              <span id="ops-runs-summary" class="ops-muted"></span>
+            </div>
+          </div>
+          <div class="ops-table-wrap">
+            <table class="ops-table">
+              <thead>
+                <tr>
+                  <th>开始时间 (BJT)</th>
+                  <th>联盟</th>
+                  <th>触发源</th>
+                  <th>检查点 (漂移)</th>
+                  <th>状态</th>
+                  <th class="ops-num">耗时</th>
+                  <th>阶段明细</th>
+                </tr>
+              </thead>
+              <tbody id="ops-runs-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="ops-card" aria-label="实时日志查看器">
+          <div class="ops-card-head">
+            <h2>实时日志（auto-sync.log）</h2>
+            <div class="ops-controls">
+              <input
+                id="ops-log-search"
+                class="ops-input"
+                type="search"
+                placeholder="搜索关键词…"
+                aria-label="搜索日志关键词"
+              />
+              <select id="ops-log-lines" class="ops-select" aria-label="日志行数">
+                <option value="100">最近 100 行</option>
+                <option value="200" selected>最近 200 行</option>
+                <option value="500">最近 500 行</option>
+              </select>
+              <button type="button" id="ops-log-order" class="ops-btn">最新在前</button>
+            </div>
+          </div>
+          <div class="ops-log-toolbar">
+            <div class="ops-log-levels" role="group" aria-label="日志级别筛选">
+              <button type="button" class="ops-pill-btn active" data-log-level="ALL">全部</button>
+              <button type="button" class="ops-pill-btn" data-log-level="INFO">INFO</button>
+              <button type="button" class="ops-pill-btn" data-log-level="WARN">WARN</button>
+              <button type="button" class="ops-pill-btn" data-log-level="ERROR">ERROR</button>
+            </div>
+          </div>
+          <div id="ops-log-meta" class="ops-log-meta"></div>
+          <div id="ops-log-list" class="ops-log-stream" role="log" aria-live="polite"></div>
+        </section>
+      </div>
+    </main>
+
+    <script type="module" src="../entries/ops.js"></script>
+  </body>
+</html>

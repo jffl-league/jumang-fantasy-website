@@ -78,6 +78,8 @@ export default [
         JFFLAtlasOffensePanels: 'writable',
         JFFLAtlasDefenseKPanels: 'writable',
         JFFLAtlasApp: 'writable',
+        JFFLOpsFormat: 'writable',
+        JFFLOpsApp: 'writable',
         JFFLSkin: 'readonly',
         JFFLSkinSet: 'readonly',
         esc: 'readonly',

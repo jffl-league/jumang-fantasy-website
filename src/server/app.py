@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from src.common.config import REPO_ROOT, get_default_league_slug
 from src.db.schema import default_db_path
 from src.db.store import SHARED_LEAGUE_SLUG, JfflStore, StoredDocument
+from src.server.ops import build_ops_overview, read_ops_logs, resolve_ops_paths, verify_ops_token
 from src.server.scheduler import DEFAULT_ENV_FILE, DEFAULT_PAUSE_FILE, AutoSyncScheduler
 
 SHARED_DATA_MAP: dict[str, str] = {
@@ -52,6 +53,7 @@ class ServerConfig:
     auto_sync: bool = False
     mirror_db_path: Path | None = None
     pause_file: Path | None = None
+    ops_token: str | None = None
 
 
 def _resolve_site_dir(root: Path, site_dir: Path | None) -> Path:
@@ -73,6 +75,7 @@ def resolve_server_config(
     site_dir: Path | None = None,
     env_name: str | None = None,
     auto_sync: bool | None = None,
+    ops_token: str | None = None,
 ) -> ServerConfig:
     """解析服务配置（显式参数 > 环境变量 > 默认路径）。"""
     env_root = os.environ.get("JFFL_ROOT", "").strip()
@@ -104,6 +107,11 @@ def resolve_server_config(
         pause_file = Path(pause_raw)
     else:
         pause_file = DEFAULT_PAUSE_FILE if os.name == "posix" else None
+    resolved_ops_token = (
+        (ops_token.strip() or None)
+        if ops_token is not None
+        else (os.environ.get("JFFL_OPS_TOKEN", "").strip() or None)
+    )
     return ServerConfig(
         root=work_root,
         db_path=resolved_db,
@@ -113,6 +121,7 @@ def resolve_server_config(
         auto_sync=resolved_auto_sync,
         mirror_db_path=mirror_db,
         pause_file=pause_file,
+        ops_token=resolved_ops_token,
     )
 
 
@@ -401,6 +410,45 @@ def _register_api_routes(app: FastAPI, config: ServerConfig) -> None:
         with store:
             runs = store.list_sync_runs(league_slug=league, limit=limit)
         return JSONResponse({"runs": runs})
+
+    @app.get("/api/ops/overview")
+    def api_ops_overview(
+        request: Request,
+        runs_limit: int = Query(default=30, ge=1, le=100),
+    ) -> JSONResponse:
+        ok, code, msg = verify_ops_token(request.headers, config.ops_token)
+        if not ok:
+            return JSONResponse(
+                {"detail": msg},
+                status_code=code,
+                headers={"Cache-Control": "no-store"},
+            )
+        scheduler = getattr(app.state, "scheduler", None)
+        payload = build_ops_overview(
+            config,
+            scheduler=scheduler if isinstance(scheduler, AutoSyncScheduler) else None,
+            git_commit=_resolve_git_commit(config.root),
+            runs_limit=runs_limit,
+        )
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/ops/logs")
+    def api_ops_logs(
+        request: Request,
+        lines: int = Query(default=200, ge=1, le=500),
+        level: str | None = None,
+        q: str | None = None,
+    ) -> JSONResponse:
+        ok, code, msg = verify_ops_token(request.headers, config.ops_token)
+        if not ok:
+            return JSONResponse(
+                {"detail": msg},
+                status_code=code,
+                headers={"Cache-Control": "no-store"},
+            )
+        log_path = resolve_ops_paths(config.root, config.db_path).auto_sync_log
+        payload = read_ops_logs(log_path, lines=lines, level=level, q=q)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
 def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
