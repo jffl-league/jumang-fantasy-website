@@ -100,6 +100,18 @@
           tone: 'ok',
           hint: '已按赛程排定下次轻量探针时间',
         };
+      case 'probing':
+        return {
+          label: '正在探测上游',
+          tone: 'ok',
+          hint: '正在检查 nflverse 上游 PBP 数据是否已更新',
+        };
+      case 'syncing':
+        return {
+          label: '正在执行同步',
+          tone: 'warn',
+          hint: '后台正在拉取 ESPN 赛况、刷新图鉴与长图并写入数据库',
+        };
       case 'retry_scheduled':
         return {
           label: '等待退避复查',

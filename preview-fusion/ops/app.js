@@ -3,6 +3,7 @@
   'use strict';
 
   const STORAGE_KEY = 'jfflOpsToken';
+  const FETCH_TIMEOUT_MS = 15000;
   const esc = (v) =>
     root.JFFLUtils?.esc
       ? root.JFFLUtils.esc(v)
@@ -81,21 +82,70 @@
     if (refreshBtn) refreshBtn.hidden = false;
   }
 
-  async function apiFetch(url) {
-    const resp = await fetch(url, {
-      method: 'GET',
-      cache: 'no-store',
-      headers: {
-        Authorization: `Bearer ${state.token}`,
-      },
-    });
-    let data = null;
-    try {
-      data = await resp.json();
-    } catch {
-      data = null;
+  function isDashboardUnlocked() {
+    const dash = $('#ops-dashboard');
+    return Boolean(state.overview) && Boolean(dash) && !dash.hidden;
+  }
+
+  function setGateBusy(busy) {
+    if (isDashboardUnlocked()) return;
+    const tokenInput = $('#ops-token-input');
+    const submitBtn = $('#ops-auth-form button[type="submit"]');
+    if (tokenInput && 'disabled' in tokenInput) {
+      tokenInput.disabled = busy;
     }
-    return { status: resp.status, ok: resp.ok, data };
+    if (submitBtn && 'disabled' in submitBtn) {
+      submitBtn.disabled = busy;
+      submitBtn.textContent = busy ? '验证中…' : '解锁监控面板';
+    }
+  }
+
+  function reportFailure(message) {
+    if (isDashboardUnlocked()) {
+      setStatusText(message, 'error');
+      return;
+    }
+    saveToken('');
+    showGate(message, 'error');
+  }
+
+  function describeHttpFailure(status, data) {
+    const detail =
+      data && typeof data === 'object' && typeof data.detail === 'string' && data.detail.trim()
+        ? `：${data.detail.trim()}`
+        : '';
+    if (status === 404) {
+      return `监控接口不存在（HTTP 404），请确认反向代理已转发 /api/ops/* 且服务版本已更新${detail}`;
+    }
+    if (status === 502 || status === 504) {
+      return `后端服务暂时无响应或网关超时（HTTP ${status}），可能正在重启或执行同步，请稍后重试${detail}`;
+    }
+    return `请求监控接口失败（HTTP ${status}）${detail}`;
+  }
+
+  async function apiFetch(url) {
+    const hasAbort = typeof AbortController !== 'undefined';
+    const controller = hasAbort ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS) : null;
+    try {
+      const resp = await fetch(url, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+          Authorization: `Bearer ${state.token}`,
+        },
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      let data = null;
+      try {
+        data = await resp.json();
+      } catch {
+        data = null;
+      }
+      return { status: resp.status, ok: resp.ok, data };
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
   }
 
   async function fetchHealth() {
@@ -106,8 +156,15 @@
         typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
       return Math.max(0, Math.round(t1 - t0));
     };
+    const hasAbort = typeof AbortController !== 'undefined';
+    const controller = hasAbort ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS) : null;
     try {
-      const resp = await fetch('/api/health', { method: 'GET', cache: 'no-store' });
+      const resp = await fetch('/api/health', {
+        method: 'GET',
+        cache: 'no-store',
+        ...(controller ? { signal: controller.signal } : {}),
+      });
       let data = null;
       try {
         data = await resp.json();
@@ -117,6 +174,8 @@
       return { status: resp.status, ok: resp.ok, latencyMs: elapsed(), data };
     } catch {
       return { status: 0, ok: false, latencyMs: elapsed(), data: null };
+    } finally {
+      if (timer !== null) clearTimeout(timer);
     }
   }
 
@@ -537,6 +596,7 @@
   async function refreshAll() {
     if (!state.token || state.loading) return;
     state.loading = true;
+    setGateBusy(true);
     setStatusText('正在刷新…');
     try {
       const qs = new URLSearchParams({
@@ -566,7 +626,20 @@
         return;
       }
       if (!ovRes.ok || !logRes.ok) {
-        setStatusText(`刷新失败（HTTP ${!ovRes.ok ? ovRes.status : logRes.status}）`, 'error');
+        const failed = !ovRes.ok ? ovRes : logRes;
+        reportFailure(describeHttpFailure(failed.status, failed.data));
+        return;
+      }
+      if (
+        !ovRes.data ||
+        typeof ovRes.data !== 'object' ||
+        !ovRes.data.service ||
+        !logRes.data ||
+        typeof logRes.data !== 'object'
+      ) {
+        reportFailure(
+          '监控接口返回格式异常（非 JSON），请确认反向代理已将 /api/ops/* 转发至后端服务。'
+        );
         return;
       }
 
@@ -580,10 +653,16 @@
       renderRuns(state.overview);
       renderLogs();
       setStatusText(`最近刷新：${Fmt.formatBjt(state.overview?.generatedAtUtc)} (BJT)`, 'ok');
-    } catch {
-      setStatusText('网络异常，无法连接监控接口', 'error');
+    } catch (err) {
+      const isTimeout = Boolean(err && typeof err === 'object' && err.name === 'AbortError');
+      reportFailure(
+        isTimeout
+          ? '请求超时（>15s），服务器可能正忙或网络不可达，请稍后重试。'
+          : '网络异常或响应解析失败，无法连接监控接口。'
+      );
     } finally {
       state.loading = false;
+      setGateBusy(false);
     }
   }
 
@@ -647,6 +726,7 @@
     const tokenInput = $('#ops-token-input');
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (state.loading) return;
       const val = String(tokenInput?.value || '').trim();
       if (!val) {
         showGate('请输入访问口令。', 'error');

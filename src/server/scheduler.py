@@ -442,6 +442,7 @@ class AutoSyncScheduler:
         self._startup_grace_range = startup_grace_range
 
         self._lock = threading.Lock()
+        self._run_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -637,30 +638,42 @@ class AutoSyncScheduler:
         if gdate.weekday() != 3:  # Thursday
             return None
         iso_day = gdate.isoformat()
-        if self._last_week_open_date == iso_day:
-            return None
-        open_utc = compute_weekly_open_utc(gdate, season=self.season)
-        if now < open_utc or now >= open_utc + timedelta(hours=6):
-            return None
-        self._last_logged_wait_key = None
-        self._log("INFO", f"weekly open sync triggered: gameday={iso_day}", now=now)
-        res = self._sync_runner()
+        with self._lock:
+            if self._last_week_open_date == iso_day:
+                return None
+            open_utc = compute_weekly_open_utc(gdate, season=self.season)
+            if now < open_utc or now >= open_utc + timedelta(hours=6):
+                return None
+            self._phase = "syncing"
+            self._target_gameday = gdate
+            self._last_logged_wait_key = None
+            self._last_run_detail = f"正在执行开新周轻量刷新 ({iso_day})"
+            self._log("INFO", f"weekly open sync triggered: gameday={iso_day}", now=now)
+
+        try:
+            res = self._sync_runner()
+        except Exception:
+            with self._lock:
+                self._phase = "idle"
+            raise
+
         done_now = self._resolve_now(explicit_now_utc)
-        if res.get("circuitTripped"):
-            self._apply_circuit_result(done_now, res)
-            return "circuit_tripped"
-        self._last_week_open_date = iso_day
-        self._last_run_at = done_now
-        self._last_run_status = str(res.get("status") or "OK")
-        self._last_run_detail = f"开新周轻量刷新 ({iso_day})"
-        self._phase = "week_opened"
-        self._log(
-            "INFO" if int(res.get("exitCode") or 0) == 0 else "WARN",
-            f"weekly open sync finished: gameday={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')}",
-            now=done_now,
-        )
-        self._save_state()
-        return "week_opened"
+        with self._lock:
+            if res.get("circuitTripped"):
+                self._apply_circuit_result(done_now, res)
+                return "circuit_tripped"
+            self._last_week_open_date = iso_day
+            self._last_run_at = done_now
+            self._last_run_status = str(res.get("status") or "OK")
+            self._last_run_detail = f"开新周轻量刷新 ({iso_day})"
+            self._phase = "week_opened"
+            self._log(
+                "INFO" if int(res.get("exitCode") or 0) == 0 else "WARN",
+                f"weekly open sync finished: gameday={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')}",
+                now=done_now,
+            )
+            self._save_state()
+            return "week_opened"
 
     def _schedule_backoff(self, now: datetime, gdate: date, detail: str) -> str:
         next_attempt = self._retry_attempt + 1
@@ -692,49 +705,54 @@ class AutoSyncScheduler:
         return "exhausted"
 
     def run_once(self, *, now_utc: datetime | None = None) -> str:
-        now = self._resolve_now(now_utc)
-        with self._lock:
-            if self.pause_file is not None and self.pause_file.exists():
-                self._phase = "paused"
-                self._log_wait_once(
-                    ("paused", None),
-                    "INFO",
-                    f"paused by sentinel file: {self.pause_file}",
-                    now=now,
-                )
-                return "paused_by_sentinel"
-            if self._startup_grace_until is not None and now < self._startup_grace_until:
-                self._phase = "startup_grace"
-                return "startup_grace"
-            cd = self._check_cooldown(now)
-            if cd is not None:
-                until_s = format_utc_iso(self._cooldown_until)
-                self._log_wait_once(
-                    (cd, until_s),
-                    "WARN",
-                    f"in cooldown: reason={cd} untilUtc={until_s or 'env_update'}",
-                    now=now,
-                )
-                return cd
+        with self._run_lock:
+            now = self._resolve_now(now_utc)
+            with self._lock:
+                if self.pause_file is not None and self.pause_file.exists():
+                    self._phase = "paused"
+                    self._log_wait_once(
+                        ("paused", None),
+                        "INFO",
+                        f"paused by sentinel file: {self.pause_file}",
+                        now=now,
+                    )
+                    return "paused_by_sentinel"
+                if self._startup_grace_until is not None and now < self._startup_grace_until:
+                    self._phase = "startup_grace"
+                    return "startup_grace"
+                cd = self._check_cooldown(now)
+                if cd is not None:
+                    until_s = format_utc_iso(self._cooldown_until)
+                    self._log_wait_once(
+                        (cd, until_s),
+                        "WARN",
+                        f"in cooldown: reason={cd} untilUtc={until_s or 'env_update'}",
+                        now=now,
+                    )
+                    return cd
 
             games_pq = resolve_pbp_cache_dir(self.root) / ASSET_NAME["games"]
             schedule = self._schedule_loader(games_pq, self.season)
             if not schedule:
-                self._phase = "idle_no_schedule"
-                self._log_wait_once(
-                    ("idle_no_schedule", None),
-                    "INFO",
-                    f"no schedule loaded from {games_pq}, staying idle",
-                    now=now,
-                )
+                with self._lock:
+                    self._phase = "idle_no_schedule"
+                    self._log_wait_once(
+                        ("idle_no_schedule", None),
+                        "INFO",
+                        f"no schedule loaded from {games_pq}, staying idle",
+                        now=now,
+                    )
                 return "idle_no_schedule"
 
-            last_synced = self._last_synced_gameday
+            with self._lock:
+                last_synced = self._last_synced_gameday
+                exhausted_date = self._exhausted_date
+
             for gdate, kickoff_utc in schedule:
                 iso_day = gdate.isoformat()
                 if last_synced and iso_day <= last_synced:
                     continue
-                if self._exhausted_date == gdate:
+                if exhausted_date == gdate:
                     continue
 
                 week_open_res = self._handle_weekly_open(now, gdate, explicit_now_utc=now_utc)
@@ -742,90 +760,118 @@ class AutoSyncScheduler:
                     return week_open_res
 
                 base_start = compute_probe_start_utc(gdate, kickoff_utc, season=self.season)
-                effective_start = (
-                    self._next_check_at
-                    if (self._target_gameday == gdate and self._next_check_at is not None)
-                    else base_start
-                )
-                if now < effective_start:
-                    self._target_gameday = gdate
-                    self._next_check_at = effective_start
-                    self._phase = "retry_scheduled" if self._retry_attempt > 0 else "waiting_window"
-                    next_iso = format_utc_iso(effective_start)
-                    self._log_wait_once(
-                        ("waiting_window", f"{iso_day}@{next_iso}"),
-                        "INFO",
-                        f"waiting window: gameday={iso_day} nextCheckAtUtc={next_iso} phase={self._phase}",
-                        now=now,
+                with self._lock:
+                    effective_start = (
+                        self._next_check_at
+                        if (self._target_gameday == gdate and self._next_check_at is not None)
+                        else base_start
                     )
-                    return "waiting_window"
+                    if now < effective_start:
+                        self._target_gameday = gdate
+                        self._next_check_at = effective_start
+                        self._phase = (
+                            "retry_scheduled" if self._retry_attempt > 0 else "waiting_window"
+                        )
+                        next_iso = format_utc_iso(effective_start)
+                        self._log_wait_once(
+                            ("waiting_window", f"{iso_day}@{next_iso}"),
+                            "INFO",
+                            f"waiting window: gameday={iso_day} nextCheckAtUtc={next_iso} phase={self._phase}",
+                            now=now,
+                        )
+                        return "waiting_window"
 
                 # Ignore stale game days older than 4 days
                 if now - kickoff_utc > timedelta(days=4):
                     continue
 
-                self._last_logged_wait_key = None
                 pbp_asset = ASSET_NAME["pbp"].format(season=self.season)
-                probe = self._probe_fn(RELEASE_TAG["pbp"], pbp_asset, self._last_pbp_etag)
+                with self._lock:
+                    prev_etag = self._last_pbp_etag
+                    self._phase = "probing"
+                    self._target_gameday = gdate
+                    self._last_logged_wait_key = None
+
+                try:
+                    probe = self._probe_fn(RELEASE_TAG["pbp"], pbp_asset, prev_etag)
+                except Exception:
+                    with self._lock:
+                        self._phase = "idle"
+                    raise
+
                 p_status = str(probe.get("status") or "error")
-                self._log(
-                    "INFO",
-                    f"probe {RELEASE_TAG['pbp']}/{pbp_asset}: gameday={iso_day} status={p_status} etag={probe.get('etag')}",
-                    now=now,
-                )
-                if p_status in ("not_modified", "not_found", "error"):
-                    return self._schedule_backoff(now, gdate, f"nflverse 暂未就绪 ({p_status})")
-
-                # Upstream PBP updated -> trigger single multi-league ESPN sync
-                self._log("INFO", f"sync pipeline triggered: gameday={iso_day}", now=now)
-                res = self._sync_runner()
-                done_now = self._resolve_now(now_utc)
-                if res.get("circuitTripped"):
-                    self._apply_circuit_result(done_now, res)
-                    return "circuit_tripped"
-
-                self._last_run_at = done_now
-                self._last_run_status = str(res.get("status") or "OK")
-                if int(res.get("exitCode") or 0) == 0:
-                    covered_day = iso_day
-                    for sched_day, sched_ko in schedule:
-                        if done_now - sched_ko > timedelta(days=4):
-                            continue
-                        sched_start = compute_probe_start_utc(
-                            sched_day, sched_ko, season=self.season
-                        )
-                        if sched_start <= done_now and sched_day.isoformat() > covered_day:
-                            covered_day = sched_day.isoformat()
-                    self._last_synced_gameday = covered_day
-                    if probe.get("etag"):
-                        self._last_pbp_etag = str(probe["etag"])
-                    self._target_gameday = None
-                    self._next_check_at = None
-                    self._retry_attempt = 0
-                    self._phase = "synced"
-                    self._last_run_detail = f"{covered_day} 已随 nflverse PBP 更新同步完成"
+                with self._lock:
                     self._log(
                         "INFO",
-                        f"sync pipeline completed: gameday={covered_day} status={self._last_run_status} etag={self._last_pbp_etag}",
+                        f"probe {RELEASE_TAG['pbp']}/{pbp_asset}: gameday={iso_day} status={p_status} etag={probe.get('etag')}",
+                        now=now,
+                    )
+                    if p_status in ("not_modified", "not_found", "error"):
+                        return self._schedule_backoff(now, gdate, f"nflverse 暂未就绪 ({p_status})")
+
+                    # Upstream PBP updated -> trigger single multi-league ESPN sync
+                    self._phase = "syncing"
+                    self._target_gameday = gdate
+                    self._last_logged_wait_key = None
+                    self._last_run_detail = f"正在同步 {iso_day} 赛况与图鉴"
+                    self._log("INFO", f"sync pipeline triggered: gameday={iso_day}", now=now)
+
+                try:
+                    res = self._sync_runner()
+                except Exception:
+                    with self._lock:
+                        self._phase = "idle"
+                    raise
+
+                done_now = self._resolve_now(now_utc)
+                with self._lock:
+                    if res.get("circuitTripped"):
+                        self._apply_circuit_result(done_now, res)
+                        return "circuit_tripped"
+
+                    self._last_run_at = done_now
+                    self._last_run_status = str(res.get("status") or "OK")
+                    if int(res.get("exitCode") or 0) == 0:
+                        covered_day = iso_day
+                        for sched_day, sched_ko in schedule:
+                            if done_now - sched_ko > timedelta(days=4):
+                                continue
+                            sched_start = compute_probe_start_utc(
+                                sched_day, sched_ko, season=self.season
+                            )
+                            if sched_start <= done_now and sched_day.isoformat() > covered_day:
+                                covered_day = sched_day.isoformat()
+                        self._last_synced_gameday = covered_day
+                        if probe.get("etag"):
+                            self._last_pbp_etag = str(probe["etag"])
+                        self._target_gameday = None
+                        self._next_check_at = None
+                        self._retry_attempt = 0
+                        self._phase = "synced"
+                        self._last_run_detail = f"{covered_day} 已随 nflverse PBP 更新同步完成"
+                        self._log(
+                            "INFO",
+                            f"sync pipeline completed: gameday={covered_day} status={self._last_run_status} etag={self._last_pbp_etag}",
+                            now=done_now,
+                        )
+                        self._save_state()
+                        return "synced"
+
+                    fail_detail = str(res.get("detail") or "")
+                    self._log(
+                        "WARN",
+                        f"sync pipeline failed: gameday={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')} detail={fail_detail}",
                         now=done_now,
                     )
-                    self._save_state()
-                    return "synced"
+                    return self._schedule_backoff(
+                        done_now, gdate, f"同步异常 ({self._last_run_status})"
+                    )
 
-                fail_detail = str(res.get("detail") or "")
-                self._log(
-                    "WARN",
-                    f"sync pipeline failed: gameday={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')} detail={fail_detail}",
-                    now=done_now,
-                )
-                return self._schedule_backoff(
-                    done_now, gdate, f"同步异常 ({self._last_run_status})"
-                )
-
-            self._target_gameday = None
-            self._next_check_at = None
-            self._phase = "idle"
-            self._log_wait_once(("idle", None), "INFO", "no upcoming game day, idle", now=now)
+            with self._lock:
+                self._target_gameday = None
+                self._next_check_at = None
+                self._phase = "idle"
+                self._log_wait_once(("idle", None), "INFO", "no upcoming game day, idle", now=now)
             return "idle"
 
     def _loop(self) -> None:
