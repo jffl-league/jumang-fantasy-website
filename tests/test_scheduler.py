@@ -824,9 +824,46 @@ class TestAutoSyncScheduler(unittest.TestCase):
             ):
                 run_prod_sync_pipeline(root, root / "cp" / "prod.db", checkpoint="F")
             self.assertEqual(len(seen_cmds), 1)
+            self.assertIn("--ignore-window", seen_cmds[0])
+            self.assertNotIn("--force", seen_cmds[0])
             self.assertIn("--checkpoint", seen_cmds[0])
             idx = seen_cmds[0].index("--checkpoint")
             self.assertEqual(seen_cmds[0][idx + 1], "F")
+
+            # NO_CHANGE with existing prod.db/dev.db skips build:web and ingest_workspace
+            cp_dir = root / "cp"
+            cp_dir.mkdir(parents=True, exist_ok=True)
+            prod_db = cp_dir / "prod.db"
+            dev_db = cp_dir / "dev.db"
+            prod_db.write_bytes(b"sqlite")
+            dev_db.write_bytes(b"sqlite")
+            no_change_cmds: list[list[str]] = []
+
+            def _fake_nc(cmd: list[str], **_kw: Any) -> Any:
+                no_change_cmds.append(list(cmd))
+                return mock.Mock(
+                    returncode=0,
+                    stdout='SYNC_RESULT {"status":"NO_CHANGE","changed":false}\n',
+                    stderr="",
+                )
+
+            with (
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_nc),
+                mock.patch("src.server.scheduler.ingest_workspace") as mock_ingest,
+            ):
+                run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
+            self.assertEqual(len(no_change_cmds), 1)
+            mock_ingest.assert_not_called()
+
+            # Missing prod.db still triggers initial ingest even when changed=False
+            prod_db.unlink()
+            with (
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_nc),
+                mock.patch("src.server.scheduler.ingest_workspace") as mock_ingest2,
+            ):
+                run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
+            self.assertEqual(mock_ingest2.call_count, 1)
+            self.assertEqual(mock_ingest2.call_args.kwargs["db_path"], prod_db)
 
 
 if __name__ == "__main__":

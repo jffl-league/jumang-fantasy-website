@@ -313,7 +313,7 @@ def run_prod_sync_pipeline(
             str(root),
             "--all-leagues",
             "--allow-delayed",
-            "--force",
+            "--ignore-window",
             "--write-status",
             "--json-only",
         ]
@@ -347,8 +347,13 @@ def run_prod_sync_pipeline(
                 subprocess.run(
                     ["npm", "run", "build:web"], cwd=str(root), env=child_env, check=False
                 )
-            ingest_workspace(root, db_path=db_path)
-            if mirror_db_path is not None and mirror_db_path.resolve() != db_path.resolve():
+            if changed or not db_path.is_file():
+                ingest_workspace(root, db_path=db_path)
+            if (
+                mirror_db_path is not None
+                and mirror_db_path.resolve() != db_path.resolve()
+                and (changed or not mirror_db_path.is_file())
+            ):
                 ingest_workspace(root, db_path=mirror_db_path)
             return {
                 "status": str(parsed.get("status") or ("SYNCED" if changed else "NO_CHANGE")),

@@ -262,6 +262,7 @@ npm run check:all
 - 发版默认**保护**运行时 `preview-fusion/data/`（最新赛况 JSON 与 `周报长图.png`）与 `preview-fusion/atlas/data/`（最新球员图鉴分片与索引），在 `git reset --hard` 前后自动备份与恢复；若需强制放弃本地数据可显式传 `--no-preserve-data`。
 - 发布、同步与 nflverse 拉取均通过 `stderr` 实时输出阶段进度、耗时与下载速率（不污染 `stdout` 协议 JSON），`git fetch` 与 Parquet 拉取内置瞬时网络重试，并支持 `JFFL_PBP_CACHE_DIR` 环境变量共享缓存目录。
 - 多盟同步（`sync --all-leagues`）会前置执行一次共享 nflverse Parquet 缓存同步（`pbp --sync-cache-only --tables atlas|core`），下游各盟 `pbp` 与 `atlas build` 统一复用 `--offline` 本地缓存；直链回退内置 `_pbp_cache/.nflverse-meta.json`（`HEAD`/`If-None-Match` ETag 短路、会话级 403 直链快路径、可选表 12h 404 冷却），避免重复探测与重复下载。
+- `sync-now.sh` 与后台调度器默认传 `--ignore-window`（仅跳过 ESPN 抓取时间窗，保留下游 `pbp` 与长图 `NO_CHANGE` 零开销跳过）；PBP 快照缓存键基于 `leagueSha256` + 3 张 Parquet 哈希（排除 `espn_raw` 噪音抖动），且 `NO_CHANGE` 时自动跳过 `npm run build:web` 与已有 SQLite 库的 `db ingest`（仍可显式传 `--force` 强制重算）。
 - 发版与 PM2 重启**不会覆盖已存在的 SQLite 数据库**（仅在库文件缺失或显式传 `--ingest` 时入库）；`deploy-dev.sh` 默认从 `.live-release` 镜像最新数据到 `dev.db`，当显式传 `--no-preserve-data` 或 `--ingest` 时会改为从 `dev` 工作树直接入库（便于在合入 `prod` 前验收新图鉴或数据改动）。
 - 后台自动调度器会写入滚动日志 `/srv/jffl/logs/auto-sync.log`（单文件 5 MB、最多保留 3 份），可用 `tail -f /srv/jffl/logs/auto-sync.log` 实时查看，`status.sh` 也会自动展示最近 15 行。
 - 启用网页版只读监控面板 `/ops/`：在 `/etc/jffl/env.d/main.env`（或本地 `.env`）中配置 `JFFL_OPS_TOKEN=<自定义随机口令>` 并重启服务后，直接访问 `https://<域名>/ops/` 或 `http://<地址>/ops/` 输入口令即可查看（留空时 `/api/ops/*` 默认关闭返回 HTTP 503）。

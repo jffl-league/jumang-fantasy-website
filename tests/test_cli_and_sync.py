@@ -837,6 +837,59 @@ class TestCliAndSync(unittest.TestCase):
             self.assertEqual(res_fb["steps"]["nflverse"]["status"], "NETWORK_ERROR")
             self.assertTrue(res_fb["steps"]["nflverse"]["nonBlocking"])
 
+    def test_sync_ignore_window_only_skips_fetch_window_and_preserves_downstream_caches(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seen_cmds: list[list[str]] = []
+
+            def _runner(cmd, _cwd):
+                seen_cmds.append(cmd)
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "fetch":
+                        return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "D"}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                return 0, "NO_CHANGE\n", ""
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(
+                    _make_args(root, ignore_window=True, force=False),
+                    runner=_runner,
+                )
+            self.assertEqual(rc, 0)
+            fetch_cmd = next(
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "fetch"
+            )
+            pbp_cmd = next(
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "pbp"
+            )
+            long_cmd = next(c for c in seen_cmds if "src.cli" not in c)
+            self.assertIn("--force", fetch_cmd)
+            self.assertNotIn("--force", pbp_cmd)
+            self.assertNotIn("--force", long_cmd)
+
+            seen_cmds.clear()
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = sync.run_sync(
+                    _make_args(root, force=True),
+                    runner=_runner,
+                )
+            self.assertEqual(rc2, 0)
+            fetch_cmd2 = next(
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "fetch"
+            )
+            pbp_cmd2 = next(
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "pbp"
+            )
+            long_cmd2 = next(c for c in seen_cmds if "src.cli" not in c)
+            self.assertIn("--force", fetch_cmd2)
+            self.assertIn("--force", pbp_cmd2)
+            self.assertIn("--force", long_cmd2)
+
 
 if __name__ == "__main__":
     unittest.main()

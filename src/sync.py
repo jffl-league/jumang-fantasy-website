@@ -354,7 +354,7 @@ def run_single_sync(
             fetch_cmd.extend(["--week", str(args.week)])
         if args.league_id is not None:
             fetch_cmd.extend(["--league-id", str(args.league_id)])
-        if args.force:
+        if args.force or getattr(args, "ignore_window", False):
             fetch_cmd.append("--force")
         if getattr(args, "allow_delayed", False):
             fetch_cmd.append("--allow-delayed")
@@ -607,7 +607,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--week", type=int)
     ap.add_argument("--league-id", type=int)
     ap.add_argument("--checkpoint", choices=CHECKPOINT_TAGS, help="显式指定检查点 A–F")
-    ap.add_argument("--force", action="store_true", help="跳过检查点窗口与缓存强制重算")
+    ap.add_argument("--force", action="store_true", help="跳过检查点窗口并强制重算 PBP 与长图缓存")
+    ap.add_argument(
+        "--ignore-window",
+        action="store_true",
+        help="仅跳过 ESPN 抓取检查点时间窗，保留下游 PBP 与长图的无变更缓存跳过",
+    )
     ap.add_argument(
         "--allow-delayed",
         action="store_true",

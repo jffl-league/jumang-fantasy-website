@@ -74,6 +74,11 @@ def main(argv=None) -> int:
     ap.add_argument("--league-id", type=int)
     ap.add_argument("--force", action="store_true", help="跳过检查点窗口判断")
     ap.add_argument(
+        "--ignore-window",
+        action="store_true",
+        help="跳过检查点窗口判断（等同 --force）",
+    )
+    ap.add_argument(
         "--allow-delayed",
         action="store_true",
         help="超窗时自动回溯到最近已过的检查点继续抓取（供云端延迟 schedule 使用）",
@@ -133,7 +138,7 @@ def main(argv=None) -> int:
     if checkpoint is None and args.allow_delayed:
         checkpoint = latest_past_checkpoint(now_bjt, config=cfg)
         delayed_fallback = checkpoint is not None
-    if checkpoint is None and not args.force:
+    if checkpoint is None and not (args.force or args.ignore_window):
         nxt = next_checkpoint(now_bjt, config=cfg)
         if not args.json_only:
             say(

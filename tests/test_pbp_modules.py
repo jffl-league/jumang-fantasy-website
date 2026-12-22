@@ -1585,6 +1585,125 @@ class TestPbpModules(unittest.TestCase):
             res_miss = json.loads(buf_miss.getvalue().strip().removeprefix("SYNC_RESULT "))
             self.assertEqual(res_miss["status"], "INPUT_ERROR")
 
+    def test_pbp_refresh_cache_key_uses_league_sha_and_all_parquet_hashes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "preview-fusion" / "data"
+            raw_dir = root / "espn_raw"
+            cache_dir = root / nflverse.CACHE_DIR
+            data_dir.mkdir(parents=True)
+            raw_dir.mkdir(parents=True)
+            cache_dir.mkdir(parents=True)
+
+            pd.DataFrame([{"season": 2026, "week": 14, "play_id": 1}]).to_parquet(
+                cache_dir / "play_by_play_2026.parquet"
+            )
+            pd.DataFrame([{"season": 2026, "week": 14, "game_id": "2026_14_A_B"}]).to_parquet(
+                cache_dir / "games.parquet"
+            )
+            pd.DataFrame([{"gsis_id": "p1", "espn_id": "1"}]).to_parquet(
+                cache_dir / "players.parquet"
+            )
+
+            league_path = data_dir / "league.json"
+            league_path.write_text(
+                json.dumps({"season": 2026, "week": 14, "teams": [], "matchups": []}),
+                encoding="utf-8",
+            )
+            raw_path = raw_dir / "espn_2026w14_a.json"
+            raw_path.write_text(json.dumps({"noise": 1}), encoding="utf-8")
+
+            pbp_sha = hashlib.sha256(
+                (cache_dir / "play_by_play_2026.parquet").read_bytes()
+            ).hexdigest()
+            games_sha = hashlib.sha256((cache_dir / "games.parquet").read_bytes()).hexdigest()
+            players_sha = hashlib.sha256((cache_dir / "players.parquet").read_bytes()).hexdigest()
+            league_sha = hashlib.sha256(league_path.read_bytes()).hexdigest()
+            raw_sha = hashlib.sha256(raw_path.read_bytes()).hexdigest()
+
+            snap = {
+                "schemaVersion": 1,
+                "season": 2026,
+                "week": 14,
+                "eventLabel": "AUTO",
+                "matchups": [
+                    {
+                        "id": 105,
+                        "pbpCurve": {
+                            "points": [{"t": 0.0, "homeScore": 0.0, "awayScore": 0.0}],
+                            "windows": [{"label": "周日", "x0": 0.0, "x1": 1.0}],
+                        },
+                    }
+                ],
+                "provenance": {
+                    "parquetSha256": pbp_sha,
+                    "parquetMeta": {
+                        "pbp": {"sha256": pbp_sha},
+                        "games": {"sha256": games_sha},
+                        "players": {"sha256": players_sha},
+                    },
+                    "rawSha256": raw_sha,
+                    "leagueSha256": league_sha,
+                },
+            }
+            (data_dir / "pbp-snapshot.json").write_text(json.dumps(snap), encoding="utf-8")
+
+            # 1) Mutate espn_raw noise only (rawSha256 changes, leagueSha256 unchanged) -> NO_CHANGE
+            raw_path.write_text(json.dumps({"noise": 2, "lastNewsDate": 999}), encoding="utf-8")
+            buf = io.StringIO()
+            with (
+                mock.patch("src.pbp.refresh.rebuild_baseline") as mock_rebuild,
+                contextlib.redirect_stdout(buf),
+            ):
+                rc = refresh.main(
+                    ["--root", str(root), "--season", "2026", "--offline", "--json-only"]
+                )
+            self.assertEqual(rc, 0)
+            res = json.loads(buf.getvalue().strip().removeprefix("SYNC_RESULT "))
+            self.assertEqual(res["status"], "NO_CHANGE")
+            self.assertEqual(res["leagueSha256"], league_sha)
+            mock_rebuild.assert_not_called()
+
+            # 2) Mutate games.parquet (pbp parquet unchanged) -> triggers recompute
+            games_orig = (cache_dir / "games.parquet").read_bytes()
+            pd.DataFrame(
+                [
+                    {"season": 2026, "week": 14, "game_id": "2026_14_A_B"},
+                    {"season": 2026, "week": 14, "game_id": "2026_14_C_D"},
+                ]
+            ).to_parquet(cache_dir / "games.parquet")
+            buf2 = io.StringIO()
+            with (
+                mock.patch(
+                    "src.pbp.refresh.rebuild_baseline", side_effect=RuntimeError("recompute-called")
+                ) as mock_rebuild2,
+                contextlib.redirect_stdout(buf2),
+            ):
+                rc2 = refresh.main(
+                    ["--root", str(root), "--season", "2026", "--offline", "--json-only"]
+                )
+            self.assertEqual(rc2, 5)
+            mock_rebuild2.assert_called_once()
+
+            # 3) Restore games.parquet and mutate league.json -> triggers recompute
+            (cache_dir / "games.parquet").write_bytes(games_orig)
+            league_path.write_text(
+                json.dumps({"season": 2026, "week": 14, "teams": [{"id": 1}], "matchups": []}),
+                encoding="utf-8",
+            )
+            buf3 = io.StringIO()
+            with (
+                mock.patch(
+                    "src.pbp.refresh.rebuild_baseline", side_effect=RuntimeError("recompute-called")
+                ) as mock_rebuild3,
+                contextlib.redirect_stdout(buf3),
+            ):
+                rc3 = refresh.main(
+                    ["--root", str(root), "--season", "2026", "--offline", "--json-only"]
+                )
+            self.assertEqual(rc3, 5)
+            mock_rebuild3.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
