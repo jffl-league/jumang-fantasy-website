@@ -31,10 +31,10 @@ except ImportError:  # pragma: no cover - Windows fallback
 ET_TZ = ZoneInfo("America/New_York")
 BJT_TZ = ZoneInfo("Asia/Shanghai")
 
-POST_KICKOFF_MIN_HOURS = 4.5
-POST_KICKOFF_MAX_HOURS = 5.5
-RETRY_BACKOFF_RANGE_SECONDS: tuple[float, float] = (30.0 * 60.0, 60.0 * 60.0)
-MAX_PROBE_RETRIES = 5
+POST_KICKOFF_MIN_HOURS = 3.5
+POST_KICKOFF_MAX_HOURS = 4.5
+RETRY_BACKOFF_RANGE_SECONDS: tuple[float, float] = (20.0 * 60.0, 40.0 * 60.0)
+MAX_PROBE_RETRIES = 8
 STARTUP_GRACE_RANGE_SECONDS: tuple[float, float] = (55.0, 95.0)
 COOLDOWN_RATE_LIMIT_SECONDS = 6 * 3600
 WEEK_OPEN_START_MIN = 18 * 60 + 5  # 18:05 BJT
@@ -144,7 +144,7 @@ def compute_probe_start_utc(
     season: int,
     salt: str = "jffl-pbp-probe",
 ) -> datetime:
-    """计算某比赛日首次探测 nflverse 的时间：最后一场开赛后 +4.5h ~ +5.5h 随机抖动。"""
+    """计算某比赛日首次探测 nflverse 的时间：最后一场开赛后 +3.5h ~ +4.5h 随机抖动。"""
     unit = _deterministic_unit(salt, season, game_date.isoformat())
     delay_hours = POST_KICKOFF_MIN_HOURS + unit * (POST_KICKOFF_MAX_HOURS - POST_KICKOFF_MIN_HOURS)
     return _to_naive_utc(latest_kickoff_utc) + timedelta(seconds=round(delay_hours * 3600.0))
