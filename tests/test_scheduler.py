@@ -494,6 +494,151 @@ class TestAutoSyncScheduler(unittest.TestCase):
                 s_fail.log_file.read_text(encoding="utf-8"),
             )
 
+    def test_run_prod_sync_pipeline_partial_ingest_and_structured_detail(self) -> None:
+        from src.server.scheduler import _format_sync_failure_detail, run_prod_sync_pipeline
+
+        parsed_partial = {
+            "status": "PARTIAL_FAILED",
+            "exitCode": -6,
+            "changed": True,
+            "circuitBreaker": {"tripped": False},
+            "leagues": {
+                "elite": {
+                    "status": "LONG_FAILED",
+                    "exitCode": -6,
+                    "steps": {
+                        "pbp": {"status": "BUILT", "exitCode": 0},
+                        "long": {"exitCode": -6, "stderr": "sharp abort\nSIGABRT"},
+                    },
+                },
+                "rookie": {"status": "SYNCED", "exitCode": 0, "steps": {}},
+            },
+        }
+        detail = _format_sync_failure_detail(parsed_partial, "noisy tail ignored")
+        self.assertIn("elite(exit=-6,status=LONG_FAILED, long=sharp abort SIGABRT)", detail)
+        self.assertNotIn("noisy tail ignored", detail)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            prod_db = Path(tmp) / "data" / "prod.db"
+            dev_db = Path(tmp) / "data" / "dev.db"
+            ingested: list[Path] = []
+            web_builds = 0
+            seen_envs: list[dict[str, str] | None] = []
+
+            def _fake_subprocess(cmd: list[str], **kw: Any) -> Any:
+                nonlocal web_builds
+                seen_envs.append(kw.get("env"))
+                if cmd[:3] == ["npm", "run", "build:web"]:
+                    web_builds += 1
+                    return mock.Mock(returncode=0, stdout="", stderr="")
+                return mock.Mock(
+                    returncode=-6,
+                    stdout=f"SYNC_RESULT {json.dumps(parsed_partial)}\n",
+                    stderr="",
+                )
+
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "NODE_CHANNEL_FD": "3",
+                        "NODE_CHANNEL_SERIALIZATION_MODE": "json",
+                        "JFFL_KEEP_TEST": "ok",
+                    },
+                    clear=False,
+                ),
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_subprocess),
+                mock.patch(
+                    "src.server.scheduler.ingest_workspace",
+                    side_effect=lambda _r, db_path: ingested.append(db_path),
+                ),
+            ):
+                res_partial = run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
+
+            self.assertEqual(res_partial["exitCode"], -6)
+            self.assertTrue(res_partial["changed"])
+            self.assertFalse(res_partial["circuitTripped"])
+            self.assertIn("sharp abort SIGABRT", res_partial["detail"])
+            self.assertEqual(web_builds, 1)
+            self.assertEqual(ingested, [prod_db, dev_db])
+            self.assertEqual(len(seen_envs), 2)
+            for child_env in seen_envs:
+                assert child_env is not None
+                self.assertNotIn("NODE_CHANNEL_FD", child_env)
+                self.assertNotIn("NODE_CHANNEL_SERIALIZATION_MODE", child_env)
+                self.assertEqual(child_env.get("JFFL_KEEP_TEST"), "ok")
+
+            # Circuit breaker tripped -> must NOT build or ingest
+            ingested.clear()
+            web_builds = 0
+            cb_payload = {
+                "status": "RATE_LIMITED",
+                "exitCode": 9,
+                "changed": True,
+                "circuitBreaker": {"tripped": True, "reason": "RATE_LIMITED"},
+            }
+            with (
+                mock.patch(
+                    "src.server.scheduler.subprocess.run",
+                    return_value=mock.Mock(
+                        returncode=9,
+                        stdout=f"SYNC_RESULT {json.dumps(cb_payload)}\n",
+                        stderr="",
+                    ),
+                ),
+                mock.patch(
+                    "src.server.scheduler.ingest_workspace",
+                    side_effect=lambda _r, db_path: ingested.append(db_path),
+                ),
+            ):
+                res_cb = run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
+
+            self.assertTrue(res_cb["circuitTripped"])
+            self.assertEqual(web_builds, 0)
+            self.assertEqual(ingested, [])
+
+    def test_scheduler_uses_post_sync_clock_for_failure_timestamp_and_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            gday = date(2026, 12, 21)
+            kickoff = datetime(2026, 12, 22, 1, 15, 0)
+            t_start = datetime(2026, 12, 22, 6, 32, 58)
+            t_end = t_start + timedelta(minutes=13)
+            current = [t_start]
+
+            def _slow_failing_sync() -> dict[str, Any]:
+                current[0] = t_end
+                return {
+                    "status": "SYNC_FAILED",
+                    "exitCode": 1,
+                    "detail": "boom",
+                }
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"v2"'},
+                sync_runner=_slow_failing_sync,
+                clock=lambda: current[0],
+                rng=random.Random(5),
+            )
+            self.assertEqual(sched.run_once(), "retry_scheduled")
+            st = sched.get_runtime_state()
+            self.assertEqual(st.last_run_at_utc, "2026-12-22T06:45:58Z")
+            assert st.next_check_at_utc is not None
+            next_dt = datetime.strptime(st.next_check_at_utc, "%Y-%m-%dT%H:%M:%SZ")
+            self.assertGreaterEqual(
+                (next_dt - t_end).total_seconds(), RETRY_BACKOFF_RANGE_SECONDS[0]
+            )
+            log_text = sched.log_file.read_text(encoding="utf-8")
+            self.assertIn("2026-12-22T06:32:58Z", log_text)
+            self.assertIn("2026-12-22T06:45:58Z] [WARN] sync pipeline failed:", log_text)
+
 
 if __name__ == "__main__":
     unittest.main()

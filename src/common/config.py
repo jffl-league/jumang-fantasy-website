@@ -5,12 +5,25 @@ from __future__ import annotations
 import copy
 import json
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SYSTEM_ENV_DIR = Path("/etc/jffl/env.d")
+SUBPROCESS_STRIP_ENV_KEYS: tuple[str, ...] = (
+    "NODE_CHANNEL_FD",
+    "NODE_CHANNEL_SERIALIZATION_MODE",
+)
+
+
+def clean_subprocess_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """构造剥离父进程 PM2/Node IPC 残留变量的子进程环境，防止子 Node 进程触发 SIGABRT (-6)。"""
+    env = dict(os.environ if base_env is None else base_env)
+    for key in SUBPROCESS_STRIP_ENV_KEYS:
+        env.pop(key, None)
+    return env
 
 
 @dataclass(frozen=True)

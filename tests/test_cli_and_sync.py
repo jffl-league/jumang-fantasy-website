@@ -598,6 +598,118 @@ class TestCliAndSync(unittest.TestCase):
             self.assertEqual(rc_skip, 0)
             self.assertNotIn("atlas", _last_sync_result(buf_skip.getvalue())["steps"])
 
+    def test_sync_long_non_guard_failure_degrades_to_warn_and_guard_still_blocks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            ran_cmds: list[str] = []
+
+            def _sigabrt_long_runner(cmd, _cwd):
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    ran_cmds.append(sub)
+                    if sub in ("build", "pbp"):
+                        return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                    if sub == "atlas":
+                        return 0, '{"status": "NO_CHANGE", "changed": false}\n', ""
+                    if sub == "deploy":
+                        return 0, 'SYNC_RESULT {"status": "DEPLOYED"}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                ran_cmds.append("long")
+                return -6, "", "Fatal error: SIGABRT in libvips\n"
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(
+                    _make_args(
+                        root,
+                        all_leagues=True,
+                        deploy=True,
+                        skip_fetch=True,
+                    ),
+                    runner=_sigabrt_long_runner,
+                )
+            self.assertEqual(rc, 0)
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["status"], "SYNCED")
+            self.assertTrue(res["changed"])
+            self.assertTrue(res["deployed"])
+            self.assertIn("atlas", ran_cmds)
+            self.assertIn("deploy", ran_cmds)
+            for slug in ("elite", "rookie"):
+                long_step = res["leagues"][slug]["steps"]["long"]
+                self.assertEqual(long_step["status"], "LONG_WARN")
+                self.assertTrue(long_step["nonBlocking"])
+                self.assertEqual(long_step["exitCode"], -6)
+
+            def _guard_fail_runner(cmd, _cwd):
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub in ("build", "pbp"):
+                        return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                return 1, "", "BUILD_FAIL 事件质量守卫：1 项不合格，阻断构建与部署\n"
+
+            buf_guard = io.StringIO()
+            with contextlib.redirect_stdout(buf_guard):
+                rc_guard = sync.run_sync(
+                    _make_args(root, league="elite", skip_fetch=True),
+                    runner=_guard_fail_runner,
+                )
+            self.assertEqual(rc_guard, 1)
+            res_guard = _last_sync_result(buf_guard.getvalue())
+            self.assertEqual(res_guard["status"], "LONG_FAILED")
+            self.assertEqual(res_guard["steps"]["long"]["exitCode"], 1)
+
+    def test_clean_subprocess_env_strips_pm2_ipc_vars(self) -> None:
+        import os
+        import sys
+        from unittest import mock
+
+        from src.common.config import clean_subprocess_env
+
+        cleaned = clean_subprocess_env(
+            {
+                "PATH": "/usr/bin",
+                "NODE_CHANNEL_FD": "3",
+                "NODE_CHANNEL_SERIALIZATION_MODE": "json",
+                "KEEP_ME": "yes",
+            }
+        )
+        self.assertNotIn("NODE_CHANNEL_FD", cleaned)
+        self.assertNotIn("NODE_CHANNEL_SERIALIZATION_MODE", cleaned)
+        self.assertEqual(cleaned["PATH"], "/usr/bin")
+        self.assertEqual(cleaned["KEEP_ME"], "yes")
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(
+                os.environ,
+                {
+                    "NODE_CHANNEL_FD": "3",
+                    "NODE_CHANNEL_SERIALIZATION_MODE": "json",
+                    "JFFL_TEST_KEEP": "1",
+                },
+                clear=False,
+            ),
+        ):
+            rc, out, err = sync.default_step_runner(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import json, os; print(json.dumps({"
+                        "'fd': 'NODE_CHANNEL_FD' in os.environ, "
+                        "'mode': 'NODE_CHANNEL_SERIALIZATION_MODE' in os.environ, "
+                        "'keep': os.environ.get('JFFL_TEST_KEEP')}))"
+                    ),
+                ],
+                Path(tmp),
+            )
+            self.assertEqual(rc, 0, msg=err)
+            payload = json.loads(out.strip())
+            self.assertEqual(payload, {"fd": False, "mode": False, "keep": "1"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.common.config import REPO_ROOT
+from src.common.config import REPO_ROOT, clean_subprocess_env
 from src.db.ingest import ingest_workspace
 from src.db.schema import default_db_path
 
@@ -80,6 +80,7 @@ def _default_runner(cmd: Sequence[str], cwd: Path) -> tuple[int, str]:
         proc = subprocess.run(
             cmd_list,
             cwd=str(cwd),
+            env=clean_subprocess_env(),
             capture_output=True,
             text=True,
             check=False,

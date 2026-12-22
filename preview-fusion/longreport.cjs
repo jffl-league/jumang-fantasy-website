@@ -14,6 +14,8 @@
  */
 const puppeteer = require('puppeteer-core');
 const sharp = require('sharp');
+sharp.cache(false);
+sharp.concurrency(1);
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -66,7 +68,12 @@ async function main() {
     headless: true,
     pipe: true,
     userDataDir: tmpProfile,
-    args: ['--no-sandbox', '--disable-gpu', '--force-device-scale-factor=' + SCALE],
+    args: [
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--force-device-scale-factor=' + SCALE,
+    ],
   });
   try {
     const page = await browser.newPage();

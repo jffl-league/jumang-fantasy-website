@@ -1296,8 +1296,13 @@ test('frontend modules route fetches via JFFLLeagueRegistry and longreport uses 
 
   assert.match(buildLongSrc, /arg\('league'\)/);
   assert.match(buildLongSrc, /\?league=/);
+  assert.match(buildLongSrc, /sharp\.cache\(false\)/);
+  assert.match(buildLongSrc, /sharp\.concurrency\(1\)/);
   assert.match(longReportSrc, /pipe:\s*true/);
   assert.match(longReportSrc, /os\.tmpdir\(\)/);
+  assert.match(longReportSrc, /sharp\.cache\(false\)/);
+  assert.match(longReportSrc, /sharp\.concurrency\(1\)/);
+  assert.match(longReportSrc, /--disable-dev-shm-usage/);
   assert.match(fusionSrc, /capabilities\.longReport !== false/);
   assert.match(fusionSrc, /周报长图待生成/);
 
