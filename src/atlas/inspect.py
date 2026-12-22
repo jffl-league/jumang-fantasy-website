@@ -416,11 +416,18 @@ def inspect_season(
         import requests
 
         session = requests.Session()
+        rl_state: dict[str, bool] = {"apiRateLimited": False}
         try:
             for key in ATLAS_TABLES:
                 try:
                     p_map, c_map, m_map = ensure_atlas_parquet(
-                        root, season, force=force, offline=False, tables=(key,), session=session
+                        root,
+                        season,
+                        force=force,
+                        offline=False,
+                        tables=(key,),
+                        session=session,
+                        rate_limit_state=rl_state,
                     )
                     paths.update(p_map)
                     changed.update(c_map)

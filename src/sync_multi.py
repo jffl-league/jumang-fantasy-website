@@ -55,6 +55,7 @@ def run_multi_sync(
         _sync_progress,
         run_atlas_step,
         run_deploy_step,
+        run_nflverse_prefetch_step,
         run_pack_step,
         run_single_sync,
     )
@@ -93,6 +94,31 @@ def run_multi_sync(
     failed_leagues: list[tuple[str, int]] = []
     active_results: list[tuple[str, int, dict[str, Any]]] = []
     dry_run = bool(getattr(args, "dry_run", False))
+    skip_pbp = bool(getattr(args, "skip_pbp", False))
+    skip_atlas = bool(getattr(args, "skip_atlas", False))
+    need_shared_prefetch = (
+        (not dry_run) and (not skip_pbp) and (len(enabled_slugs) > 1 or not skip_atlas)
+    )
+    prefetch_tables_mode = "atlas" if not skip_atlas else "core"
+    prefetched_seasons: dict[int, bool] = {}
+
+    def _on_before_pbp(target_season: int) -> bool:
+        if not need_shared_prefetch:
+            return False
+        if target_season in prefetched_seasons:
+            return prefetched_seasons[target_season]
+        rc_nf, nf_info = run_nflverse_prefetch_step(
+            root,
+            args,
+            runner,
+            season=target_season,
+            tables=prefetch_tables_mode,
+        )
+        steps["nflverse"] = nf_info
+        ok = rc_nf == 0
+        prefetched_seasons[target_season] = ok
+        return ok
+
     jitter_min = float(getattr(args, "league_jitter_min", 0.0) or 0.0)
     jitter_max = float(getattr(args, "league_jitter_max", 0.0) or 0.0)
     jitter_rng = rng or random.Random()
@@ -144,6 +170,7 @@ def run_multi_sync(
             emit_protocol=False,
             write_summary=False,
             append_history=False,
+            on_before_pbp=_on_before_pbp,
         )
         fetched_active_count += 1
         league_changed = bool(res.get("changed"))
@@ -183,7 +210,7 @@ def run_multi_sync(
         res.get("status") == "SKIP_OUTSIDE_WINDOW" for _, _, res in active_results
     )
 
-    if not getattr(args, "skip_atlas", False):
+    if not skip_atlas:
         if dry_run:
             steps["atlas"] = {"status": "SKIPPED_DRY_RUN", "exitCode": 0}
         elif all_active_failed:
@@ -191,7 +218,16 @@ def run_multi_sync(
         elif all_outside_window:
             steps["atlas"] = {"status": "SKIP_OUTSIDE_WINDOW", "exitCode": 0}
         else:
-            atlas_info, atlas_changed = run_atlas_step(root, args, runner)
+            raw_arg_season = getattr(args, "season", None)
+            atlas_season = (
+                int(raw_arg_season)
+                if raw_arg_season is not None
+                else int(load_league_config(root).get("defaultSeason", 2026))
+            )
+            atlas_offline = (prefetch_tables_mode == "atlas") and bool(
+                prefetched_seasons.get(atlas_season, False)
+            )
+            atlas_info, atlas_changed = run_atlas_step(root, args, runner, offline=atlas_offline)
             steps["atlas"] = atlas_info
             if atlas_changed:
                 any_changed = True

@@ -14,7 +14,7 @@ from src.common.config import REPO_ROOT, resolve_league_context
 from src.common.io import atomic_write, read_json, sha256_file
 from src.common.protocol import emit_sync
 from src.pbp.baseline import content_hash, inherit_events, rebuild_baseline
-from src.pbp.nflverse import check_deps, ensure_parquet
+from src.pbp.nflverse import check_deps, ensure_atlas_parquet, ensure_parquet
 
 
 def emit(status: str, code: int, **kw) -> int:
@@ -118,6 +118,18 @@ def main(argv=None) -> int:
     ap.add_argument("--event-label", default="AUTO")
     ap.add_argument("--generated-at")
     ap.add_argument("--force", action="store_true", help="即使 parquet 无更新也重算")
+    ap.add_argument("--offline", action="store_true", help="仅读取本地 _pbp_cache/，不联网")
+    ap.add_argument(
+        "--sync-cache-only",
+        action="store_true",
+        help="仅前置同步 nflverse 共享 parquet 缓存，不执行 PBP 导出",
+    )
+    ap.add_argument(
+        "--tables",
+        choices=("core", "atlas"),
+        default="core",
+        help="配合 --sync-cache-only 指定拉取的表集合（core 或 atlas）",
+    )
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--json-only", action="store_true")
     args = ap.parse_args(argv)
@@ -130,6 +142,48 @@ def main(argv=None) -> int:
 
     data_dir = ctx.data_dir
     league_path = data_dir / "league.json"
+
+    if args.sync_cache_only:
+        league_season = None
+        if league_path.exists():
+            try:
+                league_season = read_json(league_path).get("season")
+            except Exception:
+                league_season = None
+        season = args.season or league_season or int(ctx.config.get("defaultSeason", 2026))
+        try:
+            if args.tables == "atlas":
+                pq, changed, meta = ensure_atlas_parquet(
+                    root, season, force=args.force, offline=args.offline
+                )
+            else:
+                pq, changed, meta = ensure_parquet(root, season, args.force, offline=args.offline)
+        except FileNotFoundError as e:
+            return emit("INPUT_ERROR", 5, detail=str(e), season=season, tables=args.tables)
+        except Exception as e:
+            return emit(
+                "NETWORK_ERROR",
+                4,
+                detail="%s: %s" % (type(e).__name__, e),
+                season=season,
+                tables=args.tables,
+            )
+        downloaded = [k for k, v in changed.items() if v]
+        cached = [k for k, v in changed.items() if not v and k in pq]
+        degraded = [
+            k for k, m in meta.items() if isinstance(m, dict) and m.get("optional") and k not in pq
+        ]
+        status = "SYNCED" if downloaded else "CACHED"
+        return emit(
+            status,
+            0,
+            season=season,
+            tables=args.tables,
+            downloaded=downloaded,
+            cached=cached,
+            degraded=degraded,
+        )
+
     if not league_path.exists():
         return emit("INPUT_ERROR", 5, detail="league.json 不存在", root=str(root))
 
@@ -159,7 +213,9 @@ def main(argv=None) -> int:
         )
 
     try:
-        pq, changed, meta = ensure_parquet(root, season, args.force)
+        pq, changed, meta = ensure_parquet(root, season, args.force, offline=args.offline)
+    except FileNotFoundError as e:
+        return emit("INPUT_ERROR", 5, detail=str(e))
     except Exception as e:
         return emit("NETWORK_ERROR", 4, detail="%s: %s" % (type(e).__name__, e))
 

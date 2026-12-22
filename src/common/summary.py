@@ -17,6 +17,7 @@ STATUS_ICONS: dict[str, str] = {
     "PACKED": "✅",
     "OK": "✅",
     "NO_CHANGE": "⏭️",
+    "CACHED": "⏭️",
     "SKIP_OUTSIDE_WINDOW": "⏭️",
     "SKIP_NO_GAMES": "⏭️",
     "SKIPPED_NO_CHANGE": "⏭️",
@@ -39,6 +40,7 @@ STAGE_ORDER = (
     "fetch",
     "init",
     "build",
+    "nflverse",
     "pbp",
     "long",
     "manifest",
@@ -82,6 +84,16 @@ def _step_detail(step_name: str, info: dict[str, Any]) -> str:
         parts = [f"W{wk}"] if wk else []
         if diff is not None:
             parts.append(f"diff={diff}")
+        return " · ".join(parts) or "-"
+    if step_name == "nflverse":
+        tables = info.get("tables")
+        dl = info.get("downloaded")
+        cached = info.get("cached")
+        parts = [str(tables)] if tables else []
+        if isinstance(dl, list):
+            parts.append(f"下载 {len(dl)}")
+        if isinstance(cached, list):
+            parts.append(f"缓存 {len(cached)}")
         return " · ".join(parts) or "-"
     if step_name == "pbp":
         rows = info.get("pbpRows")
