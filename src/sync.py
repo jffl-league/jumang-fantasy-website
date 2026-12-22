@@ -269,6 +269,7 @@ def run_single_sync(
     write_summary: bool = True,
     append_history: bool = True,
     on_before_pbp: Callable[[int], bool] | None = None,
+    shared_public_file: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """按顺序串联单个联盟的同步流水线；任一关键环节失败或窗口外自动停止。"""
     root = Path(args.root).resolve() if args.root else REPO_ROOT
@@ -358,6 +359,8 @@ def run_single_sync(
             fetch_cmd.append("--force")
         if getattr(args, "allow_delayed", False):
             fetch_cmd.append("--allow-delayed")
+        if shared_public_file is not None and not args.dry_run:
+            fetch_cmd.extend(["--shared-public-file", str(shared_public_file)])
         if args.dry_run:
             fetch_cmd.append("--dry-run")
         if args.json_only:

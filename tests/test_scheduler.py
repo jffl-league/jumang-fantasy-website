@@ -230,6 +230,87 @@ class TestEspnAntiBanAndProbe(unittest.TestCase):
             self.assertEqual(payload["leagues"]["rookie"]["status"], "SKIPPED_CIRCUIT_BREAKER")
             self.assertEqual(payload["leagues"]["salarycap"]["status"], "SKIPPED_CIRCUIT_BREAKER")
 
+    def test_multi_sync_smart_jitter_subtracts_post_fetch_elapsed_and_skips_on_skip_fetch(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config" / "leagues").mkdir(parents=True)
+            (root / "config" / "rules").mkdir(parents=True)
+            (root / "config" / "league.json").write_text(
+                json.dumps({"defaultLeague": "elite", "leagues": ["elite", "rookie"]}),
+                encoding="utf-8",
+            )
+            (root / "config" / "rules" / "common.json").write_text("{}", encoding="utf-8")
+            for slug in ("elite", "rookie"):
+                (root / "config" / "leagues" / f"{slug}.json").write_text(
+                    json.dumps({"slug": slug, "syncEnabled": True}),
+                    encoding="utf-8",
+                )
+
+            # 1) League 1 took 27s total with 2s fetch -> 25s post-fetch >= 12s jitter -> 0 sleep
+            sleeps: list[float] = []
+            ticks = iter([100.0, 127.0, 130.0, 135.0])
+
+            def fake_slow_post(*_a: Any, **_kw: Any) -> tuple[int, dict[str, Any]]:
+                return 0, {
+                    "status": "SYNCED",
+                    "changed": True,
+                    "steps": {"fetch": {"durationSec": 2.0}},
+                }
+
+            args = argparse.Namespace(
+                root=str(root),
+                dry_run=False,
+                all_leagues=True,
+                league_jitter_min=12.0,
+                league_jitter_max=12.0,
+                json_only=True,
+            )
+            with (
+                mock.patch("src.sync.run_single_sync", side_effect=fake_slow_post),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc1 = run_multi_sync(
+                    args,
+                    runner=lambda _c, _d: (0, "", ""),
+                    sleep_fn=sleeps.append,
+                    mono_clock=lambda: next(ticks),
+                )
+            self.assertEqual(rc1, 0)
+            self.assertEqual(sleeps, [])
+
+            # 2) League 1 took 5s total with 2s fetch -> 3s post-fetch -> sleep remaining 9.0s
+            sleeps.clear()
+            ticks2 = iter([200.0, 205.0, 210.0, 212.0])
+            with (
+                mock.patch("src.sync.run_single_sync", side_effect=fake_slow_post),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc2 = run_multi_sync(
+                    args,
+                    runner=lambda _c, _d: (0, "", ""),
+                    sleep_fn=sleeps.append,
+                    mono_clock=lambda: next(ticks2),
+                )
+            self.assertEqual(rc2, 0)
+            self.assertEqual(sleeps, [9.0])
+
+            # 3) skip_fetch=True never sleeps
+            sleeps.clear()
+            args_skip = argparse.Namespace(**{**vars(args), "skip_fetch": True})
+            with (
+                mock.patch("src.sync.run_single_sync", side_effect=fake_slow_post),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc3 = run_multi_sync(
+                    args_skip,
+                    runner=lambda _c, _d: (0, "", ""),
+                    sleep_fn=sleeps.append,
+                )
+            self.assertEqual(rc3, 0)
+            self.assertEqual(sleeps, [])
+
 
 class TestAutoSyncScheduler(unittest.TestCase):
     def test_probe_start_window_is_deterministic_in_range(self) -> None:

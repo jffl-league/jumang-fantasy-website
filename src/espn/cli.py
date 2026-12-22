@@ -7,6 +7,7 @@ import json
 import urllib.error
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from src.common.config import (
     REPO_ROOT,
@@ -15,7 +16,7 @@ from src.common.config import (
     resolve_league_context,
 )
 from src.common.constants import BJT
-from src.common.io import configure_utf8_stdout
+from src.common.io import atomic_write, configure_utf8_stdout
 from src.common.protocol import emit_sync, redact, say
 from src.espn.archive import archive_payload
 from src.espn.checkpoints import (
@@ -24,7 +25,7 @@ from src.espn.checkpoints import (
     next_checkpoint,
     resolve_week,
 )
-from src.espn.client import fetch_league_payload, fetch_scoreboard
+from src.espn.client import fetch_league_payload, fetch_nfl_injuries, fetch_scoreboard
 from src.espn.credentials import (
     check_credentials,
     cookie_problem,
@@ -33,6 +34,26 @@ from src.espn.credentials import (
 from src.league.reconcile import assess_matchups, load_byes, release_summary
 
 DEFAULT_LEAGUE_ID = int(load_league_config().get("defaultLeagueId", 1669256142))
+
+
+def _load_shared_public(path: Path | None) -> dict[str, Any]:
+    if path is None or not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_shared_public(path: Path | None, data: dict[str, Any]) -> None:
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    except OSError:
+        pass
 
 
 def assess_release(
@@ -88,6 +109,10 @@ def main(argv=None) -> int:
         "--check-credentials",
         action="store_true",
         help="只体检凭据状态（已读取/缺失/失效），不写数据、不输出 Cookie 值",
+    )
+    ap.add_argument(
+        "--shared-public-file",
+        help="可选：多盟单轮同步共享的公开赛程/伤病 JSON 缓存路径",
     )
     ap.add_argument("--json-only", action="store_true", help="只输出 SYNC_RESULT 一行")
     args = ap.parse_args(argv)
@@ -189,17 +214,40 @@ def main(argv=None) -> int:
             )
         )
 
+    shared_public_path = (
+        Path(args.shared_public_file).resolve() if args.shared_public_file else None
+    )
+    shared_pub = _load_shared_public(shared_public_path)
     board_total, board_pending, board_error = None, [], None
 
     def _query_scoreboard(target_week: int) -> None:
         nonlocal board_total, board_pending, board_error
-        for _attempt in range(2):
-            try:
-                board_total, board_pending = fetch_scoreboard(season, target_week)
-                board_error = None
-                break
-            except Exception as e:
-                board_error = type(e).__name__ + ": " + str(e)
+        cached_board = shared_pub.get("scoreboard")
+        if (
+            isinstance(cached_board, dict)
+            and cached_board.get("season") == season
+            and cached_board.get("week") == target_week
+        ):
+            board_total = cached_board.get("total")
+            board_pending = list(cached_board.get("pending") or [])
+            board_error = cached_board.get("error")
+        else:
+            for _attempt in range(2):
+                try:
+                    board_total, board_pending = fetch_scoreboard(season, target_week)
+                    board_error = None
+                    break
+                except Exception as e:
+                    board_error = type(e).__name__ + ": " + str(e)
+            if shared_public_path is not None and board_error is None:
+                shared_pub["scoreboard"] = {
+                    "season": season,
+                    "week": target_week,
+                    "total": board_total,
+                    "pending": board_pending,
+                    "error": None,
+                }
+                _save_shared_public(shared_public_path, shared_pub)
         if not args.json_only:
             if board_error is None and board_total is not None:
                 say(
@@ -256,14 +304,40 @@ def main(argv=None) -> int:
             week=week,
         )
 
+    shared_injuries: dict[int, str] | None = None
+    cached_inj = shared_pub.get("injuries")
+    if isinstance(cached_inj, dict):
+        parsed_inj: dict[int, str] = {}
+        for k, v in cached_inj.items():
+            try:
+                parsed_inj[int(k)] = str(v)
+            except (TypeError, ValueError):
+                continue
+        shared_injuries = parsed_inj
+    else:
+        try:
+            shared_injuries = fetch_nfl_injuries()
+            if shared_public_path is not None:
+                shared_pub["injuries"] = {str(k): v for k, v in shared_injuries.items()}
+                _save_shared_public(shared_public_path, shared_pub)
+        except Exception:
+            shared_injuries = None
+
     if not args.json_only:
-        say("[SYNC] 正在请求 ESPN 联赛数据（约 1–2 分钟）...")
+        say("[SYNC] 正在请求 ESPN 联赛数据...")
     week_param = None if auto_week else week
     raw = b""
     try:
         for attempt in range(3):
             try:
-                raw = fetch_league_payload(season, week_param, league_id, swid, espn_s2)
+                raw = fetch_league_payload(
+                    season,
+                    week_param,
+                    league_id,
+                    swid,
+                    espn_s2,
+                    shared_injuries=shared_injuries,
+                )
                 break
             except urllib.error.HTTPError:
                 raise

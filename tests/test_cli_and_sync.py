@@ -890,6 +890,31 @@ class TestCliAndSync(unittest.TestCase):
             self.assertIn("--force", pbp_cmd2)
             self.assertIn("--force", long_cmd2)
 
+    def test_sync_all_leagues_shares_public_file_and_cleans_up(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            shared_paths: list[str] = []
+
+            def _runner(cmd, _cwd):
+                if "src.cli" in cmd and cmd[cmd.index("src.cli") + 1] == "fetch":
+                    idx = cmd.index("--shared-public-file")
+                    shared_paths.append(cmd[idx + 1])
+                    return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "E"}\n', ""
+                return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = sync.run_sync(
+                    _make_args(
+                        root, all_leagues=True, skip_pbp=True, skip_long=True, skip_atlas=True
+                    ),
+                    runner=_runner,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(shared_paths), 2)
+            self.assertEqual(shared_paths[0], shared_paths[1])
+            self.assertFalse(Path(shared_paths[0]).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

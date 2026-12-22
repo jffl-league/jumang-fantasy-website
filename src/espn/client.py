@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from collections.abc import Mapping
 from typing import Any, cast
 
 try:  # 优先用 requests：自动处理 gzip/分块/重试，大响应比 urllib 稳得多
@@ -27,6 +29,48 @@ ESPN_BROWSER_HEADERS: dict[str, str] = {
     "Referer": "https://fantasy.espn.com/",
 }
 
+NFL_INJURY_STATUS_MAP: dict[str, str] = {
+    "Out": "OUT",
+    "Doubtful": "DOUBTFUL",
+    "Questionable": "QUESTIONABLE",
+    "Injured Reserve": "INJURY_RESERVE",
+    "Suspension": "SUSPENSION",
+    "Suspended": "SUSPENSION",
+    "Active": "ACTIVE",
+}
+
+_ATHLETE_ID_RE = re.compile(r"/id/(\d+)")
+
+LEGACY_LEAGUE_VIEWS: tuple[tuple[str, str], ...] = (
+    ("view", "mSettings"),
+    ("view", "mRoster"),
+    ("view", "mMatchupScore"),
+    ("view", "mTeam"),
+    ("view", "mStandings"),
+)
+
+COMPACT_LEAGUE_VIEWS: tuple[tuple[str, str], ...] = (
+    ("view", "mSettings"),
+    ("view", "mBoxscore"),
+    ("view", "mMatchupScore"),
+    ("view", "mTeam"),
+    ("view", "mStandings"),
+    ("view", "kona_player_info"),
+)
+
+
+def _fetch_public_json(url: str) -> dict[str, Any]:
+    headers = dict(ESPN_BROWSER_HEADERS)
+    if requests is not None:
+        resp = requests.get(url, headers=headers, timeout=(10, 60))
+        resp.raise_for_status()
+        data = resp.json()
+    else:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.load(resp)
+    return data if isinstance(data, dict) else {}
+
 
 def fetch_scoreboard(season: int, week: int) -> tuple[int, list[str]]:
     """公开 ESPN 赛程，统计 final/total 与未完赛清单。"""
@@ -34,19 +78,7 @@ def fetch_scoreboard(season: int, week: int) -> tuple[int, list[str]]:
         "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
         f"?dates={season}&seasons={season}&week={week}"
     )
-    headers = dict(ESPN_BROWSER_HEADERS)
-    if requests is not None:
-        resp = requests.get(
-            url,
-            headers=headers,
-            timeout=(10, 60),
-        )
-        resp.raise_for_status()
-        data = resp.json()
-    else:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.load(resp)
+    data = _fetch_public_json(url)
     events = data.get("events") or []
     pending = [
         ev.get("shortName") or ev.get("name") or str(ev.get("id"))
@@ -56,24 +88,151 @@ def fetch_scoreboard(season: int, week: int) -> tuple[int, list[str]]:
     return len(events), pending
 
 
-def fetch_league_payload(
-    season: int, week: int | None, league_id: int, swid: str, espn_s2: str
-) -> bytes:
-    url = (
-        "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/"
-        f"seasons/{season}/segments/0/leagues/{league_id}"
-    )
-    params = [
-        ("view", "mSettings"),
-        ("view", "mRoster"),
-        ("view", "mMatchupScore"),
-        ("view", "mTeam"),
-        ("view", "mStandings"),
-    ]
-    if week is not None:
-        params.append(("scoringPeriodId", str(week)))
-    headers = dict(ESPN_BROWSER_HEADERS)
+def parse_nfl_injuries(data: Mapping[str, Any]) -> dict[int, str]:
+    """纯函数：从公开 NFL injuries 响应解析 {player_id: ESPN_INJURY_STATUS}。"""
+    out: dict[int, str] = {}
+    for tm in data.get("injuries") or []:
+        if not isinstance(tm, Mapping):
+            continue
+        for item in tm.get("injuries") or []:
+            if not isinstance(item, Mapping):
+                continue
+            athlete = item.get("athlete")
+            if not isinstance(athlete, Mapping):
+                continue
+            raw_pid = athlete.get("id")
+            pid: int | None = None
+            if raw_pid is not None and not isinstance(raw_pid, bool):
+                try:
+                    pid = int(raw_pid)
+                except (TypeError, ValueError):
+                    pid = None
+            if pid is None:
+                for lnk in athlete.get("links") or []:
+                    if not isinstance(lnk, Mapping):
+                        continue
+                    match = _ATHLETE_ID_RE.search(str(lnk.get("href") or ""))
+                    if match:
+                        pid = int(match.group(1))
+                        break
+            raw_status = str(item.get("status") or "").strip()
+            if pid is not None and raw_status:
+                out[pid] = NFL_INJURY_STATUS_MAP.get(raw_status, raw_status.upper())
+    return out
 
+
+def fetch_nfl_injuries() -> dict[int, str]:
+    """拉取公开 NFL 全联盟伤病状态表（可跨联盟共享复用）。"""
+    url = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries"
+    return parse_nfl_injuries(_fetch_public_json(url))
+
+
+def hydrate_boxscore_payload(
+    data: dict[str, Any],
+    week: int | None,
+    *,
+    shared_injuries: Mapping[int, str] | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """将紧凑 mBoxscore + kona_player_info payload 规范化为与 mRoster 等价的结构。
+
+    返回 (hydrated_payload, complete)，若任一球队缺失阵容条目则 complete=False。
+    """
+    target_week: int | None = (
+        week if isinstance(week, int) and not isinstance(week, bool) and week > 0 else None
+    )
+    if target_week is None:
+        detected = (data.get("status") or {}).get("currentMatchupPeriod") or data.get(
+            "scoringPeriodId"
+        )
+        if isinstance(detected, int) and not isinstance(detected, bool) and detected > 0:
+            target_week = detected
+
+    inj_by_pid: dict[int, str] = {}
+    if shared_injuries:
+        for pid, status in shared_injuries.items():
+            if status:
+                inj_by_pid[int(pid)] = str(status)
+    for item in data.get("players") or []:
+        if not isinstance(item, dict):
+            continue
+        pl = item.get("player")
+        if not isinstance(pl, dict):
+            continue
+        pid = pl.get("id")
+        if pid is None:
+            pid = item.get("id")
+        st = pl.get("injuryStatus")
+        if isinstance(pid, int) and not isinstance(pid, bool) and st:
+            inj_by_pid[pid] = str(st)
+
+    roster_by_tid: dict[int, dict[str, Any]] = {}
+    for m in data.get("schedule") or []:
+        if not isinstance(m, dict):
+            continue
+        if target_week is not None and m.get("matchupPeriodId") != target_week:
+            continue
+        for side in ("home", "away"):
+            side_data = m.get(side)
+            if not isinstance(side_data, dict):
+                continue
+            tid = side_data.get("teamId")
+            rfc = side_data.get("rosterForCurrentScoringPeriod")
+            if (
+                isinstance(tid, int)
+                and not isinstance(tid, bool)
+                and isinstance(rfc, dict)
+                and isinstance(rfc.get("entries"), list)
+                and rfc["entries"]
+            ):
+                entries: list[dict[str, Any]] = []
+                for entry in rfc["entries"]:
+                    if not isinstance(entry, dict):
+                        continue
+                    ec = dict(entry)
+                    ppe = ec.get("playerPoolEntry")
+                    if isinstance(ppe, dict):
+                        ppe_c = dict(ppe)
+                        pl = ppe_c.get("player")
+                        if isinstance(pl, dict):
+                            pl_c = dict(pl)
+                            pid = pl_c.get("id")
+                            if pid is None:
+                                pid = ec.get("playerId")
+                            st = (
+                                inj_by_pid.get(pid, "ACTIVE")
+                                if isinstance(pid, int) and not isinstance(pid, bool)
+                                else "ACTIVE"
+                            )
+                            pl_c["injuryStatus"] = st
+                            ec["injuryStatus"] = st
+                            ppe_c["player"] = pl_c
+                        ec["playerPoolEntry"] = ppe_c
+                    entries.append(ec)
+                roster_by_tid[tid] = {"entries": entries}
+
+    teams = data.get("teams") or []
+    for team in teams:
+        if not isinstance(team, dict):
+            continue
+        existing_entries = (team.get("roster") or {}).get("entries")
+        tid = team.get("id")
+        if not existing_entries and isinstance(tid, int) and tid in roster_by_tid:
+            team["roster"] = roster_by_tid[tid]
+
+    data.pop("players", None)
+    complete = bool(teams) and all(
+        isinstance(t, dict) and bool((t.get("roster") or {}).get("entries")) for t in teams
+    )
+    return data, complete
+
+
+def _http_get_bytes(
+    url: str,
+    params: list[tuple[str, str]],
+    headers: dict[str, str],
+    swid: str,
+    espn_s2: str,
+) -> bytes:
     if requests is not None:
         resp = requests.get(
             url,
@@ -105,3 +264,64 @@ def fetch_league_payload(
     elif "deflate" in encoding:
         raw = zlib.decompress(raw)
     return raw
+
+
+def fetch_league_payload(
+    season: int,
+    week: int | None,
+    league_id: int,
+    swid: str,
+    espn_s2: str,
+    *,
+    compact: bool = True,
+    shared_injuries: Mapping[int, str] | None = None,
+) -> bytes:
+    url = (
+        "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/"
+        f"seasons/{season}/segments/0/leagues/{league_id}"
+    )
+    headers = dict(ESPN_BROWSER_HEADERS)
+
+    if compact:
+        compact_params = list(COMPACT_LEAGUE_VIEWS)
+        if week is not None:
+            compact_params.append(("scoringPeriodId", str(week)))
+        stat_key = (
+            f"00{season}{week:02d}"
+            if isinstance(week, int) and not isinstance(week, bool)
+            else f"00{season}"
+        )
+        filter_payload = {
+            "players": {
+                "filterStatus": {"value": ["ONTEAM"]},
+                "filterInjured": {"value": True},
+                "filterStatsForTopScoringPeriodIds": {
+                    "value": 1,
+                    "additionalValue": [stat_key],
+                },
+                "sortPercOwned": {"sortAsc": False, "sortPriority": 1},
+                "limit": 500,
+            }
+        }
+        compact_headers = dict(
+            headers, **{"x-fantasy-filter": json.dumps(filter_payload, separators=(",", ":"))}
+        )
+        try:
+            raw_compact = _http_get_bytes(url, compact_params, compact_headers, swid, espn_s2)
+            parsed = json.loads(raw_compact.decode("utf-8"))
+            if isinstance(parsed, dict):
+                hydrated, complete = hydrate_boxscore_payload(
+                    parsed, week, shared_injuries=shared_injuries
+                )
+                if complete:
+                    return json.dumps(hydrated, ensure_ascii=False, separators=(",", ":")).encode(
+                        "utf-8"
+                    )
+        except urllib.error.HTTPError as e:
+            if e.code != 400:
+                raise
+
+    params = list(LEGACY_LEAGUE_VIEWS)
+    if week is not None:
+        params.append(("scoringPeriodId", str(week)))
+    return _http_get_bytes(url, params, headers, swid, espn_s2)
