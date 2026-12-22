@@ -11,8 +11,13 @@
   "regularSeasonWeeks": 15,
   "hasSeparatePlayoffPeriods": true,
   "reseed": true,
-  "lockPostseasonSeeds": false,
-  "relegation": null,
+  "lockPostseasonSeeds": true,
+  "relegation": {
+    "enabled": true,
+    "teams": 4,
+    "relegated": 3,
+    "ladder": "jffl-16-9"
+  },
   "lockedPlayoffSeeds": {},
   "brand": {
     "title": "巨蟒橄榄球范特西新人盟",

@@ -429,7 +429,11 @@ function renderConsolation() {
   const settings = league.playoffs;
   const plan =
     typeof JFFLConsolationLadder !== 'undefined'
-      ? JFFLConsolationLadder.buildPlan(teams, settings, league.matchupPeriod)
+      ? JFFLConsolationLadder.buildPlan(
+          teams,
+          settings,
+          Number(league.matchupPeriod || league.week || 0)
+        )
       : null;
   if (!plan) {
     badge.textContent = '等待完整排名';
