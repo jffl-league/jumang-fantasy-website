@@ -179,6 +179,47 @@ def build_log_entry(
             raw_err = raw_info.get("detail") or raw_info.get("stderr") or st
             error_msg = str(raw_err).replace("\n", " ").strip()[:240]
 
+    leagues_raw = result.get("leagues")
+    if failed_stage is None and isinstance(leagues_raw, dict):
+        league_err_parts: list[str] = []
+        for slug, raw_league in leagues_raw.items():
+            if not isinstance(raw_league, dict):
+                continue
+            l_rc = raw_league.get("exitCode", 0)
+            if not isinstance(l_rc, int) or isinstance(l_rc, bool) or l_rc == 0:
+                continue
+            l_status = str(raw_league.get("status") or "FAILED")
+            l_steps = raw_league.get("steps")
+            matched_step_name: str | None = None
+            matched_reason = l_status
+            if isinstance(l_steps, dict):
+                for s_name, s_info in l_steps.items():
+                    if not isinstance(s_info, dict):
+                        continue
+                    s_rc = s_info.get("exitCode", 0)
+                    if isinstance(s_rc, int) and not isinstance(s_rc, bool) and s_rc != 0:
+                        matched_step_name = str(s_name)
+                        raw_reason = (
+                            s_info.get("detail")
+                            or s_info.get("stderr")
+                            or s_info.get("output")
+                            or s_info.get("status")
+                            or l_status
+                        )
+                        matched_reason = str(raw_reason).replace("\n", " ").strip()
+                        break
+            if failed_stage is None:
+                failed_stage = (
+                    f"{slug}:{matched_step_name}" if matched_step_name else f"{slug}:{l_status}"
+                )
+            label = matched_step_name or l_status
+            league_err_parts.append(f"{slug}({label}: {matched_reason})")
+        if league_err_parts:
+            error_msg = "; ".join(league_err_parts)[:240]
+
+    if error_msg is None and result.get("detail"):
+        error_msg = str(result["detail"]).replace("\n", " ").strip()[:240]
+
     deploy_url = (steps_raw.get("deploy") or {}).get("deployUrl")
     resolved_cp = result.get("checkpoint") or (steps_raw.get("fetch") or {}).get("checkpoint")
     entry: dict[str, Any] = {

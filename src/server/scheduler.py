@@ -211,6 +211,56 @@ def _file_lock(lock_path: Path):
         fh.close()
 
 
+def _format_sync_failure_detail(parsed: dict[str, Any], combined: str) -> str:
+    """从 SYNC_RESULT 提取结构化失败原因（优先单盟失败步骤 stderr/detail，避免截断 JSON 噪音）。"""
+    failed_parts: list[str] = []
+    raw_leagues = parsed.get("leagues")
+    if isinstance(raw_leagues, dict):
+        for slug, info in raw_leagues.items():
+            if not isinstance(info, dict):
+                continue
+            rc = info.get("exitCode")
+            if not isinstance(rc, int) or isinstance(rc, bool) or rc == 0:
+                continue
+            status = str(info.get("status") or "FAILED")
+            step_suffix = ""
+            raw_steps = info.get("steps")
+            if isinstance(raw_steps, dict):
+                for s_name, s_info in raw_steps.items():
+                    if not isinstance(s_info, dict):
+                        continue
+                    s_rc = s_info.get("exitCode")
+                    if isinstance(s_rc, int) and not isinstance(s_rc, bool) and s_rc != 0:
+                        raw_snippet = (
+                            s_info.get("detail") or s_info.get("stderr") or s_info.get("output")
+                        )
+                        if raw_snippet:
+                            snippet = " ".join(str(raw_snippet).split())[:160]
+                            step_suffix = f", {s_name}={snippet}"
+                        break
+            failed_parts.append(f"{slug}(exit={rc},status={status}{step_suffix})")
+
+    if not failed_parts:
+        raw_steps = parsed.get("steps")
+        if isinstance(raw_steps, dict):
+            for s_name, s_info in raw_steps.items():
+                if not isinstance(s_info, dict):
+                    continue
+                s_rc = s_info.get("exitCode")
+                if isinstance(s_rc, int) and not isinstance(s_rc, bool) and s_rc != 0:
+                    status = str(s_info.get("status") or "FAILED")
+                    raw_snippet = (
+                        s_info.get("detail") or s_info.get("stderr") or s_info.get("output")
+                    )
+                    snippet = " ".join(str(raw_snippet).split())[:160] if raw_snippet else ""
+                    suffix = f", detail={snippet}" if snippet else ""
+                    failed_parts.append(f"{s_name}(exit={s_rc},status={status}{suffix})")
+
+    if failed_parts:
+        return "; ".join(failed_parts)
+    return combined.strip()[-300:]
+
+
 def run_prod_sync_pipeline(
     root: Path,
     db_path: Path,
@@ -271,22 +321,20 @@ def run_prod_sync_pipeline(
                 "circuitTripped": False,
             }
 
-        raw_leagues = parsed.get("leagues")
-        failed_parts: list[str] = []
-        if isinstance(raw_leagues, dict):
-            for slug, info in raw_leagues.items():
-                if isinstance(info, dict) and int(info.get("exitCode") or 0) != 0:
-                    failed_parts.append(
-                        f"{slug}(exit={info.get('exitCode')},status={info.get('status')})"
-                    )
-        tail_msg = combined.strip()[-300:]
-        detail = "; ".join(failed_parts)
-        if tail_msg:
-            detail = f"{detail} | {tail_msg}" if detail else tail_msg
+        detail = _format_sync_failure_detail(parsed, combined)
+        if changed:
+            try:
+                subprocess.run(["npm", "run", "build:web"], cwd=str(root), check=False)
+                ingest_workspace(root, db_path=db_path)
+                if mirror_db_path is not None and mirror_db_path.resolve() != db_path.resolve():
+                    ingest_workspace(root, db_path=mirror_db_path)
+            except Exception as exc:
+                err_note = f"partial_ingest_error={type(exc).__name__}: {exc}"
+                detail = f"{detail}; {err_note}" if detail else err_note
         return {
             "status": str(parsed.get("status") or "SYNC_FAILED"),
             "exitCode": proc.returncode,
-            "changed": False,
+            "changed": changed,
             "circuitTripped": False,
             "detail": detail,
         }
@@ -572,7 +620,14 @@ class AutoSyncScheduler:
             self._save_state()
         return None
 
-    def _handle_weekly_open(self, now: datetime, gdate: date) -> str | None:
+    def _resolve_now(self, now_utc: datetime | None) -> datetime:
+        return _to_naive_utc(now_utc if now_utc is not None else self._clock()).replace(
+            microsecond=0
+        )
+
+    def _handle_weekly_open(
+        self, now: datetime, gdate: date, *, explicit_now_utc: datetime | None = None
+    ) -> str | None:
         if gdate.weekday() != 3:  # Thursday
             return None
         iso_day = gdate.isoformat()
@@ -584,18 +639,19 @@ class AutoSyncScheduler:
         self._last_logged_wait_key = None
         self._log("INFO", f"weekly open sync triggered: gameday={iso_day}", now=now)
         res = self._sync_runner()
+        done_now = self._resolve_now(explicit_now_utc)
         if res.get("circuitTripped"):
-            self._apply_circuit_result(now, res)
+            self._apply_circuit_result(done_now, res)
             return "circuit_tripped"
         self._last_week_open_date = iso_day
-        self._last_run_at = now
+        self._last_run_at = done_now
         self._last_run_status = str(res.get("status") or "OK")
         self._last_run_detail = f"开新周轻量刷新 ({iso_day})"
         self._phase = "week_opened"
         self._log(
             "INFO" if int(res.get("exitCode") or 0) == 0 else "WARN",
             f"weekly open sync finished: gameday={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')}",
-            now=now,
+            now=done_now,
         )
         self._save_state()
         return "week_opened"
@@ -630,9 +686,7 @@ class AutoSyncScheduler:
         return "exhausted"
 
     def run_once(self, *, now_utc: datetime | None = None) -> str:
-        now = _to_naive_utc(now_utc if now_utc is not None else self._clock()).replace(
-            microsecond=0
-        )
+        now = self._resolve_now(now_utc)
         with self._lock:
             if self.pause_file is not None and self.pause_file.exists():
                 self._phase = "paused"
@@ -677,7 +731,7 @@ class AutoSyncScheduler:
                 if self._exhausted_date == gdate:
                     continue
 
-                week_open_res = self._handle_weekly_open(now, gdate)
+                week_open_res = self._handle_weekly_open(now, gdate, explicit_now_utc=now_utc)
                 if week_open_res is not None:
                     return week_open_res
 
@@ -719,21 +773,22 @@ class AutoSyncScheduler:
                 # Upstream PBP updated -> trigger single multi-league ESPN sync
                 self._log("INFO", f"sync pipeline triggered: gameday={iso_day}", now=now)
                 res = self._sync_runner()
+                done_now = self._resolve_now(now_utc)
                 if res.get("circuitTripped"):
-                    self._apply_circuit_result(now, res)
+                    self._apply_circuit_result(done_now, res)
                     return "circuit_tripped"
 
-                self._last_run_at = now
+                self._last_run_at = done_now
                 self._last_run_status = str(res.get("status") or "OK")
                 if int(res.get("exitCode") or 0) == 0:
                     covered_day = iso_day
                     for sched_day, sched_ko in schedule:
-                        if now - sched_ko > timedelta(days=4):
+                        if done_now - sched_ko > timedelta(days=4):
                             continue
                         sched_start = compute_probe_start_utc(
                             sched_day, sched_ko, season=self.season
                         )
-                        if sched_start <= now and sched_day.isoformat() > covered_day:
+                        if sched_start <= done_now and sched_day.isoformat() > covered_day:
                             covered_day = sched_day.isoformat()
                     self._last_synced_gameday = covered_day
                     if probe.get("etag"):
@@ -746,7 +801,7 @@ class AutoSyncScheduler:
                     self._log(
                         "INFO",
                         f"sync pipeline completed: gameday={covered_day} status={self._last_run_status} etag={self._last_pbp_etag}",
-                        now=now,
+                        now=done_now,
                     )
                     self._save_state()
                     return "synced"
@@ -755,9 +810,11 @@ class AutoSyncScheduler:
                 self._log(
                     "WARN",
                     f"sync pipeline failed: gameday={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')} detail={fail_detail}",
-                    now=now,
+                    now=done_now,
                 )
-                return self._schedule_backoff(now, gdate, f"同步异常 ({self._last_run_status})")
+                return self._schedule_backoff(
+                    done_now, gdate, f"同步异常 ({self._last_run_status})"
+                )
 
             self._target_gameday = None
             self._next_check_at = None

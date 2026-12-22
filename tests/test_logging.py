@@ -158,6 +158,44 @@ class TestLoggingAndObservability(unittest.TestCase):
             self.assertIn("PBP_FAILED", buf_tbl.getvalue())
             self.assertIn("+7.0m", buf_tbl.getvalue())
 
+    def test_build_log_entry_extracts_multi_league_failure_details(self) -> None:
+        with mock.patch.dict(os.environ, {"ESPN_S2": "ultra-secret-s2"}, clear=False):
+            entry = sync_log.build_log_entry(
+                {
+                    "status": "PARTIAL_FAILED",
+                    "exitCode": -6,
+                    "changed": True,
+                    "startedAt": "2026-12-22T14:32:59+08:00",
+                    "finishedAt": "2026-12-22T14:46:14+08:00",
+                    "durationSec": 795.09,
+                    "leagues": {
+                        "elite": {
+                            "status": "LONG_FAILED",
+                            "exitCode": -6,
+                            "steps": {
+                                "build": {"status": "BUILT", "exitCode": 0},
+                                "long": {
+                                    "status": "FAILED",
+                                    "exitCode": -6,
+                                    "stderr": "SIGABRT\nnear ultra-secret-s2",
+                                },
+                            },
+                        },
+                        "rookie": {
+                            "status": "SYNCED",
+                            "exitCode": 0,
+                            "steps": {"build": {"status": "BUILT", "exitCode": 0}},
+                        },
+                    },
+                    "steps": {
+                        "manifest": {"status": "NO_CHANGE", "exitCode": 0},
+                    },
+                }
+            )
+        self.assertEqual(entry["failedStage"], "elite:long")
+        self.assertIn("elite(long: SIGABRT near [REDACTED])", entry["error"])
+        self.assertNotIn("ultra-secret-s2", entry["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

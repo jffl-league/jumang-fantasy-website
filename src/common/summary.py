@@ -24,6 +24,7 @@ STATUS_ICONS: dict[str, str] = {
     "DRY_RUN_OK": "🧪",
     "PARTIAL_FAILED": "⚠️",
     "ATLAS_WARN": "⚠️",
+    "LONG_WARN": "⚠️",
     "SKIPPED_DISABLED": "⏭️",
     "SKIPPED_DRY_RUN": "⏭️",
     "SKIPPED_ALL_FAILED": "⏭️",

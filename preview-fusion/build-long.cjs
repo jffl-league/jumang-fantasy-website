@@ -359,15 +359,17 @@ async function validatePng(file) {
   let sharp;
   try {
     sharp = require('sharp');
+    sharp.cache(false);
+    sharp.concurrency(1);
   } catch (e) {
     fail('sharp 不可用：' + e.message);
   }
-  const meta = await sharp(file).metadata();
+  const meta = await sharp(file, { sequentialRead: true, limitInputPixels: false }).metadata();
   if (meta.format !== 'png' || meta.width !== 2040 || meta.height < 1000)
     fail('PNG 尺寸异常：' + meta.width + 'x' + meta.height);
   const bytes = fs.statSync(file).size;
   if (bytes < 1000000) fail('PNG 体积异常：' + bytes + ' 字节');
-  const { data, info } = await sharp(file)
+  const { data, info } = await sharp(file, { sequentialRead: true, limitInputPixels: false })
     .resize({ width: 120 })
     .raw()
     .toBuffer({ resolveWithObject: true });

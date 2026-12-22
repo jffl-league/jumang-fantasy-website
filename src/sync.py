@@ -28,6 +28,7 @@ from src.common.protocol import emit_sync, say
 from src.common.summary import write_summary_outputs
 
 CHECKPOINT_TAGS = ("A", "B", "C", "D", "E", "F")
+LONG_GUARD_BLOCK_TOKENS: tuple[str, ...] = ("事件质量守卫",)
 
 
 def parse_protocol_line(stdout: str, prefix: str = "SYNC_RESULT ") -> dict[str, Any] | None:
@@ -454,8 +455,17 @@ def run_single_sync(
                     f"[SYNC] [{ctx.slug}] 4/4 长图完成 rc={rc} ({long_info['durationSec']:.2f}s)"
                 )
             if rc != 0:
-                return fail_stage("long", rc)
-            if not args.dry_run and "BUILT " in out:
+                combined_long = f"{err}\n{out}"
+                if any(tok in combined_long for tok in LONG_GUARD_BLOCK_TOKENS):
+                    return fail_stage("long", rc)
+                long_info["status"] = "LONG_WARN"
+                long_info["nonBlocking"] = True
+                if not args.json_only:
+                    say(
+                        f"[ALL] [{ctx.slug}] 周报长图渲染异常（exitCode={rc}），"
+                        "已降级为 LONG_WARN，不影响主站赛况与 PBP 同步。"
+                    )
+            elif not args.dry_run and "BUILT " in out:
                 changed = True
 
     # 5. 可选 zip 打包
