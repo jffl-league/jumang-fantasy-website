@@ -39,7 +39,7 @@ from src.common.config import (
     resolve_league_context,
 )
 from src.common.io import atomic_write
-from src.pbp.nflverse import ASSET_NAME, ATLAS_TABLES, resolve_pbp_cache_dir
+from src.pbp.nflverse import ASSET_NAME, ATLAS_TABLES, ensure_atlas_parquet, resolve_pbp_cache_dir
 from src.scoring.calculator import compute_floor_ceiling, score_player_counts
 from src.scoring.rules import NflSettingsParser
 
@@ -493,6 +493,16 @@ def _compute_scores_by_league(
     return out
 
 
+def _normalize_table_fingerprint(entry: Mapping[str, Any] | None) -> dict[str, Any]:
+    raw = entry or {}
+    sha = str(raw.get("sha256") or "")
+    size = int(raw.get("bytes") or 0)
+    status = str(raw.get("status") or "")
+    if not sha and size == 0:
+        status = "missing"
+    return {"status": status, "sha256": sha, "bytes": size}
+
+
 def compute_atlas_inputs_sha256(
     season: int,
     tables_report: Mapping[str, Mapping[str, Any]],
@@ -506,12 +516,7 @@ def compute_atlas_inputs_sha256(
         "season": int(season),
         "defaultLeague": str(default_slug),
         "tables": {
-            key: {
-                "status": str((tables_report.get(key) or {}).get("status") or ""),
-                "sha256": str((tables_report.get(key) or {}).get("sha256") or ""),
-                "bytes": int((tables_report.get(key) or {}).get("bytes") or 0),
-            }
-            for key in ATLAS_TABLES
+            key: _normalize_table_fingerprint(tables_report.get(key)) for key in ATLAS_TABLES
         },
         "scoringByLeague": {
             slug: {
@@ -526,6 +531,96 @@ def compute_atlas_inputs_sha256(
     }
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _no_change_summary(
+    existing: Mapping[str, Any],
+    *,
+    season: int,
+    target_dir: Path,
+    default_slug: str,
+    inputs_sha: str,
+) -> dict[str, Any]:
+    pos_meta = existing.get("positions")
+    pos_map = pos_meta if isinstance(pos_meta, dict) else {}
+    roster_raw = existing.get("roster")
+    roster_list = roster_raw if isinstance(roster_raw, list) else []
+    return {
+        "status": "NO_CHANGE",
+        "changed": False,
+        "season": season,
+        "weeksReg": existing.get("weeksReg") or [],
+        "outDir": str(target_dir),
+        "defaultLeague": default_slug,
+        "totalPlayers": len(roster_list),
+        "positionCounts": {
+            pos: int((pos_map.get(pos) or {}).get("count", 0)) for pos in ATLAS_POSITIONS
+        },
+        "degradedFeatures": existing.get("degradedFeatures") or [],
+        "inputsSha256": inputs_sha,
+        "shards": {},
+    }
+
+
+def _try_fast_no_change(
+    root: Path,
+    season: int,
+    *,
+    target_dir: Path,
+    scoring_map: Mapping[str, Mapping[str, Any]],
+    default_slug: str,
+    offline: bool,
+) -> tuple[dict[str, Any] | None, bool]:
+    """在全表 pyarrow 扫描前快速校验文件哈希与计分规则指纹；返回 (no_change_summary, synced_online)。"""
+    index_path = target_dir / "atlas-index.json"
+    all_shards_exist = all(
+        (target_dir / f"players-{pos.lower()}.json").is_file() for pos in ATLAS_POSITIONS
+    )
+    if not (index_path.is_file() and all_shards_exist):
+        return None, False
+    try:
+        existing = json.loads(index_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None, False
+    if (
+        not isinstance(existing, dict)
+        or existing.get("season") != season
+        or not isinstance(existing.get("inputsSha256"), str)
+    ):
+        return None, False
+
+    try:
+        paths, _changed, meta = ensure_atlas_parquet(root, season, force=False, offline=offline)
+    except Exception:
+        return None, False
+
+    synced_online = not offline
+    fast_tables: dict[str, dict[str, Any]] = {}
+    for key in ATLAS_TABLES:
+        m = meta.get(key) if isinstance(meta.get(key), dict) else {}
+        if key in paths and m:
+            fast_tables[key] = {
+                "status": "ok",
+                "sha256": str(m.get("sha256") or ""),
+                "bytes": int(m.get("bytes") or 0),
+            }
+        else:
+            fast_tables[key] = {"status": "missing", "sha256": "", "bytes": 0}
+
+    fast_sha = compute_atlas_inputs_sha256(season, fast_tables, scoring_map, default_slug)
+    if existing.get("inputsSha256") == fast_sha:
+        _atlas_progress(f"[ATLAS] 快速指纹命中未变化（{fast_sha[:12]}），跳过扫表与重建")
+        return (
+            _no_change_summary(
+                existing,
+                season=season,
+                target_dir=target_dir,
+                default_slug=default_slug,
+                inputs_sha=fast_sha,
+            ),
+            synced_online,
+        )
+    return None, synced_online
 
 
 def _atlas_progress(msg: str) -> None:
@@ -544,17 +639,30 @@ def build_atlas(
     """构建 8 位置全量图鉴 JSON 分片与索引（含多盟动态计分原料、增量跳过与 E–S+ 评级）。"""
     import duckdb
 
-    _atlas_progress(f"[ATLAS] [1/3] 体检/同步 {season} 常规赛 nflverse 数据表...")
-    report = inspect_season(root, season, offline=offline, force=force)
-    if not report["readyForAtlas"]:
-        missing = ", ".join(report["missingRequired"])
-        raise RuntimeError(f"Atlas {season} 数据体检未就绪，缺少必需表: {missing}")
-
     target_dir = (out_dir or (root / "preview-fusion" / "atlas" / "data")).resolve()
     scoring_map = load_league_scoring_map(root)
     default_slug = get_default_league_slug(root)
     if default_slug not in scoring_map:
         default_slug = next(iter(scoring_map.keys()))
+
+    synced_online = False
+    if not force:
+        fast_res, synced_online = _try_fast_no_change(
+            root,
+            season,
+            target_dir=target_dir,
+            scoring_map=scoring_map,
+            default_slug=default_slug,
+            offline=offline,
+        )
+        if fast_res is not None:
+            return fast_res
+
+    _atlas_progress(f"[ATLAS] [1/3] 体检/同步 {season} 常规赛 nflverse 数据表...")
+    report = inspect_season(root, season, offline=(offline or synced_online), force=force)
+    if not report["readyForAtlas"]:
+        missing = ", ".join(report["missingRequired"])
+        raise RuntimeError(f"Atlas {season} 数据体检未就绪，缺少必需表: {missing}")
 
     inputs_sha = compute_atlas_inputs_sha256(season, report["tables"], scoring_map, default_slug)
     index_path = target_dir / "atlas-index.json"
@@ -572,25 +680,13 @@ def build_atlas(
             and existing.get("season") == season
         ):
             _atlas_progress(f"[ATLAS] 输入指纹未变化（{inputs_sha[:12]}），跳过重建")
-            pos_meta = existing.get("positions")
-            pos_map = pos_meta if isinstance(pos_meta, dict) else {}
-            roster_raw = existing.get("roster")
-            roster_list = roster_raw if isinstance(roster_raw, list) else []
-            return {
-                "status": "NO_CHANGE",
-                "changed": False,
-                "season": season,
-                "weeksReg": existing.get("weeksReg") or [],
-                "outDir": str(target_dir),
-                "defaultLeague": default_slug,
-                "totalPlayers": len(roster_list),
-                "positionCounts": {
-                    pos: int((pos_map.get(pos) or {}).get("count", 0)) for pos in ATLAS_POSITIONS
-                },
-                "degradedFeatures": existing.get("degradedFeatures") or [],
-                "inputsSha256": inputs_sha,
-                "shards": {},
-            }
+            return _no_change_summary(
+                existing,
+                season=season,
+                target_dir=target_dir,
+                default_slug=default_slug,
+                inputs_sha=inputs_sha,
+            )
 
     cache = resolve_pbp_cache_dir(root)
     pbp_path = cache / ASSET_NAME["pbp"].format(season=season)

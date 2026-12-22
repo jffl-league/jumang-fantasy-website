@@ -316,6 +316,44 @@ class TestJfflDb(unittest.TestCase):
             self.assertEqual(status["journalMode"].lower(), "wal")
             self.assertEqual(status["counts"]["atlas_players"], 3)
 
+    def test_ingest_incremental_skips_unchanged_docs_and_atlas_and_reingests_on_shard_change(
+        self,
+    ) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ws"
+            db_path = Path(tmp) / "inc.db"
+            _build_synthetic_workspace(root)
+
+            first = ingest_workspace(root, db_path=db_path)
+            self.assertEqual(first["docsSkipped"], 0)
+            self.assertFalse(first["atlasSkipped"])
+            self.assertEqual(first["atlasPlayers"], 3)
+
+            with mock.patch.object(
+                JfflStore, "upsert_atlas_players", side_effect=AssertionError("should skip atlas")
+            ):
+                second = ingest_workspace(root, db_path=db_path)
+            self.assertTrue(second["atlasSkipped"])
+            self.assertEqual(second["atlasPlayers"], 3)
+            self.assertEqual(second["docsSkipped"], first["sharedDocs"] + first["leagueDocs"])
+
+            # Mutate a single player inside players-qb.json without touching atlas-index.json
+            qb_path = root / "preview-fusion" / "atlas" / "data" / "players-qb.json"
+            qb_doc = json.loads(qb_path.read_text(encoding="utf-8"))
+            qb_doc["players"][0]["team"] = "PHI"
+            qb_path.write_text(json.dumps(qb_doc, ensure_ascii=False), encoding="utf-8")
+
+            third = ingest_workspace(root, db_path=db_path)
+            self.assertFalse(third["atlasSkipped"])
+            self.assertEqual(third["atlasPlayers"], 3)
+            with JfflStore(db_path) as store:
+                burrow = store.get_atlas_player("p-burrow")
+                self.assertIsNotNone(burrow)
+                assert burrow is not None
+                self.assertEqual(burrow["team"], "PHI")
+
 
 if __name__ == "__main__":
     unittest.main()

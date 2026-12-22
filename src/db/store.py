@@ -121,24 +121,73 @@ class JfflStore:
         week: int = 0,
         archive_snapshot: bool = False,
     ) -> str:
+        digest, _changed = self.upsert_document_if_changed(
+            league_slug,
+            kind,
+            payload,
+            season=season,
+            week=week,
+            archive_snapshot=archive_snapshot,
+        )
+        return digest
+
+    def upsert_document_if_changed(
+        self,
+        league_slug: str,
+        kind: str,
+        payload: Any,
+        *,
+        season: int = 0,
+        week: int = 0,
+        archive_snapshot: bool = False,
+    ) -> tuple[str, bool]:
         raw, digest = _canonical_json(payload)
+        int_season = int(season)
+        int_week = int(week)
+        row = self._conn.execute(
+            "SELECT season, week, sha256 FROM league_documents WHERE league_slug = ? AND kind = ?",
+            (league_slug, kind),
+        ).fetchone()
+        doc_unchanged = row is not None and (
+            int(row["season"]),
+            int(row["week"]),
+            str(row["sha256"]),
+        ) == (int_season, int_week, digest)
+
+        need_snapshot = archive_snapshot and int_season > 0 and int_week > 0
+        if need_snapshot:
+            snap_row = self._conn.execute(
+                """
+                SELECT sha256 FROM league_snapshots
+                WHERE league_slug = ? AND season = ? AND week = ? AND kind = ?
+                """,
+                (league_slug, int_season, int_week, kind),
+            ).fetchone()
+            snap_unchanged = snap_row is not None and str(snap_row["sha256"]) == digest
+        else:
+            snap_unchanged = True
+
+        if doc_unchanged and snap_unchanged:
+            return digest, False
+
         now = utc_now_iso()
         with self._conn:
-            self._conn.execute(
-                """
-                INSERT INTO league_documents
-                    (league_slug, kind, season, week, sha256, payload_json, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(league_slug, kind) DO UPDATE SET
-                    season = excluded.season,
-                    week = excluded.week,
-                    sha256 = excluded.sha256,
-                    payload_json = excluded.payload_json,
-                    updated_at = excluded.updated_at
-                """,
-                (league_slug, kind, int(season), int(week), digest, raw, now),
-            )
-            if archive_snapshot and season > 0 and week > 0:
+            if not doc_unchanged:
+                self._conn.execute(
+                    """
+                    INSERT INTO league_documents
+                        (league_slug, kind, season, week, sha256, payload_json, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(league_slug, kind) DO UPDATE SET
+                        season = excluded.season,
+                        week = excluded.week,
+                        sha256 = excluded.sha256,
+                        payload_json = excluded.payload_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (league_slug, kind, int_season, int_week, digest, raw, now),
+                )
+            if need_snapshot and not snap_unchanged:
                 self._conn.execute(
                     """
                     INSERT INTO league_snapshots
@@ -149,9 +198,9 @@ class JfflStore:
                         payload_json = excluded.payload_json,
                         updated_at = excluded.updated_at
                     """,
-                    (league_slug, int(season), int(week), kind, digest, raw, now),
+                    (league_slug, int_season, int_week, kind, digest, raw, now),
                 )
-        return digest
+        return digest, True
 
     def upsert_atlas_meta(self, season: int, kind: str, payload: Any) -> str:
         raw, digest = _canonical_json(payload)
@@ -243,6 +292,12 @@ class JfflStore:
         if not run_id:
             return False
         raw, _ = _canonical_json(run)
+        existing_row = self._conn.execute(
+            "SELECT summary_json FROM sync_runs WHERE league_slug = ? AND run_id = ?",
+            (league_slug, run_id),
+        ).fetchone()
+        if existing_row is not None and str(existing_row["summary_json"]) == raw:
+            return True
         exit_val = run.get("exitCode")
         exit_code = (
             int(exit_val)
@@ -355,6 +410,20 @@ class JfflStore:
         if row is None or row["s"] is None:
             return None
         return int(row["s"])
+
+    def count_atlas_meta(self, season: int) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS cnt FROM atlas_meta WHERE season = ?",
+            (int(season),),
+        ).fetchone()
+        return int(row["cnt"]) if row is not None else 0
+
+    def count_atlas_players(self, season: int) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS cnt FROM atlas_players WHERE season = ?",
+            (int(season),),
+        ).fetchone()
+        return int(row["cnt"]) if row is not None else 0
 
     def get_atlas_index(self, season: int | None = None) -> StoredDocument | None:
         target = self.latest_atlas_season() if season is None else int(season)

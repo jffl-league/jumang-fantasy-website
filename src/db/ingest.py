@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -61,16 +62,19 @@ def _extract_season_week(payload: Any) -> tuple[int, int]:
     return season, week
 
 
-def _ingest_shared(store: JfflStore, root: Path) -> int:
+def _ingest_shared(store: JfflStore, root: Path) -> tuple[int, int]:
     shared_dir = root / "preview-fusion" / "data"
     count = 0
+    skipped = 0
     for kind, filename in SHARED_DOC_FILES:
         payload = _read_json(shared_dir / filename)
         if payload is None:
             continue
-        store.upsert_document(SHARED_LEAGUE_SLUG, kind, payload)
+        _digest, changed = store.upsert_document_if_changed(SHARED_LEAGUE_SLUG, kind, payload)
         count += 1
-    return count
+        if not changed:
+            skipped += 1
+    return count, skipped
 
 
 def _ingest_league_sync_runs(store: JfflStore, slug: str, payload: Any) -> int:
@@ -92,9 +96,10 @@ def _ingest_league_sync_runs(store: JfflStore, slug: str, payload: Any) -> int:
     return inserted
 
 
-def _ingest_leagues(store: JfflStore, root: Path) -> tuple[list[str], int, int, int]:
+def _ingest_leagues(store: JfflStore, root: Path) -> tuple[list[str], int, int, int, int]:
     slugs = list_configured_leagues(root)
     docs_count = 0
+    docs_skipped = 0
     snapshots_count = 0
     runs_count = 0
     for slug in slugs:
@@ -119,7 +124,7 @@ def _ingest_leagues(store: JfflStore, root: Path) -> tuple[list[str], int, int, 
             ):
                 payload = {**payload, "snapshotSha256": snapshot_digest}
             archive = kind in SNAPSHOT_KINDS and season > 0 and week > 0
-            digest = store.upsert_document(
+            digest, changed = store.upsert_document_if_changed(
                 slug,
                 kind,
                 payload,
@@ -131,21 +136,44 @@ def _ingest_leagues(store: JfflStore, root: Path) -> tuple[list[str], int, int, 
                 snapshot_digest = digest
                 snapshot_sw = (season, week)
             docs_count += 1
+            if not changed:
+                docs_skipped += 1
             if archive:
                 snapshots_count += 1
             if kind == "sync-status":
                 runs_count += _ingest_league_sync_runs(store, slug, payload)
-    return slugs, docs_count, snapshots_count, runs_count
+    return slugs, docs_count, snapshots_count, runs_count, docs_skipped
 
 
-def _ingest_atlas(store: JfflStore, root: Path) -> tuple[int, int, int]:
+def _compute_atlas_bundle_sha256(atlas_dir: Path) -> str:
+    """计算 atlas-index.json 与所有 players-*.json 分片的快速联合 sha256。"""
+    hasher = hashlib.sha256()
+    index_path = atlas_dir / "atlas-index.json"
+    if index_path.is_file():
+        hasher.update(b"atlas-index.json\0")
+        hasher.update(index_path.read_bytes())
+    for pos_file in sorted(atlas_dir.glob("players-*.json")):
+        hasher.update(pos_file.name.encode("utf-8"))
+        hasher.update(b"\0")
+        hasher.update(pos_file.read_bytes())
+    return hasher.hexdigest()
+
+
+def _ingest_atlas(store: JfflStore, root: Path) -> tuple[int, int, int, bool]:
     atlas_dir = root / "preview-fusion" / "atlas" / "data"
     index_payload = _read_json(atlas_dir / "atlas-index.json")
     if not isinstance(index_payload, dict):
-        return 0, 0, 0
+        return 0, 0, 0, False
     season, _ = _extract_season_week(index_payload)
     if season <= 0:
-        return 0, 0, 0
+        return 0, 0, 0, False
+
+    bundle_sha = _compute_atlas_bundle_sha256(atlas_dir)
+    meta_key = f"atlas_bundle_sha:{season}"
+    existing_meta = store.count_atlas_meta(season)
+    existing_players = store.count_atlas_players(season)
+    if store.get_meta(meta_key) == bundle_sha and existing_meta > 0 and existing_players > 0:
+        return season, existing_meta, existing_players, True
 
     meta_count = 1
     players_count = 0
@@ -164,7 +192,8 @@ def _ingest_atlas(store: JfflStore, root: Path) -> tuple[int, int, int]:
             players = [p for p in raw_players if isinstance(p, dict)]
             players_count += store.upsert_atlas_players(season, players)
 
-    return season, meta_count, players_count
+    store.set_meta(meta_key, bundle_sha)
+    return season, meta_count, players_count, False
 
 
 def ingest_workspace(root: Path, db_path: Path | None = None) -> dict[str, Any]:
@@ -173,9 +202,13 @@ def ingest_workspace(root: Path, db_path: Path | None = None) -> dict[str, Any]:
     work_root = root.resolve()
     target_db = db_path.resolve() if db_path is not None else default_db_path(work_root)
     with JfflStore(target_db) as store:
-        shared_docs = _ingest_shared(store, work_root)
-        slugs, league_docs, snapshots_written, sync_runs = _ingest_leagues(store, work_root)
-        atlas_season, atlas_meta_count, atlas_players_count = _ingest_atlas(store, work_root)
+        shared_docs, shared_skipped = _ingest_shared(store, work_root)
+        slugs, league_docs, snapshots_written, sync_runs, league_skipped = _ingest_leagues(
+            store, work_root
+        )
+        atlas_season, atlas_meta_count, atlas_players_count, atlas_skipped = _ingest_atlas(
+            store, work_root
+        )
         store.set_meta("default_league", get_default_league_slug(work_root))
         store.set_meta("last_ingest_at", utc_now_iso())
 
@@ -186,10 +219,12 @@ def ingest_workspace(root: Path, db_path: Path | None = None) -> dict[str, Any]:
         "leagues": slugs,
         "sharedDocs": shared_docs,
         "leagueDocs": league_docs,
+        "docsSkipped": shared_skipped + league_skipped,
         "snapshotsArchived": snapshots_written,
         "syncRuns": sync_runs,
         "atlasSeason": atlas_season or None,
         "atlasMeta": atlas_meta_count,
         "atlasPlayers": atlas_players_count,
+        "atlasSkipped": atlas_skipped,
         "durationSec": duration_sec,
     }
