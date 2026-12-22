@@ -305,6 +305,12 @@ test('repository data snapshot and manifest integrity regression check', () => {
   assert.ok(Weekly.valid(report, report.season, report.week));
 });
 
+test('legacy workbuddy analytics script and unused html-to-image asset are removed', () => {
+  const indexHtml = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8');
+  assert.doesNotMatch(indexHtml, /workbuddy-analytics/);
+  assert.equal(fs.existsSync(path.join(SITE_DIR, 'assets', 'html-to-image.js')), false);
+});
+
 test('pbp-chart resolveBands prefers pbpCurve.windows and falls back to winTrend.windows', () => {
   const curveWindows = [
     {

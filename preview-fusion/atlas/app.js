@@ -31,6 +31,18 @@
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
   const SALARYCAP_SUBS = ['DT', 'DE', 'LB', 'CB', 'S'];
   const PAGE_LIMIT = 60;
+  const searchHayCache = new WeakMap();
+
+  function getSearchHay(item) {
+    if (!item || typeof item !== 'object') return '';
+    let hay = searchHayCache.get(item);
+    if (hay === undefined) {
+      hay =
+        `${item.name || ''} ${item.team || ''} ${item.pos || ''} ${item.rawPos || ''}`.toLowerCase();
+      searchHayCache.set(item, hay);
+    }
+    return hay;
+  }
 
   function scoreForLeague(item, slug, dynScore) {
     if (dynScore) return dynScore;
@@ -50,9 +62,7 @@
       if (!scoring.matchesSubPositionFilter(item, pos, subPos)) return false;
       if (team !== 'ALL' && String(item.team || '').toUpperCase() !== team) return false;
       if (q) {
-        const hay =
-          `${item.name || ''} ${item.team || ''} ${item.pos || ''} ${item.rawPos || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        if (!getSearchHay(item).includes(q)) return false;
       }
       return true;
     });
@@ -144,7 +154,7 @@
     if (!items.length) return '';
     return (
       '<section class="atlas-panel-preview">' +
-      '<div class="atlas-rh"><h3>位置专项数据底座</h3><span>TASK 7–8 全量图表面板即将接入</span></div>' +
+      '<div class="atlas-rh"><h3>位置专项数据底座</h3><span>高阶数据摘要</span></div>' +
       `<div class="atlas-mini-grid">${items.join('')}</div>` +
       '</section>'
     );

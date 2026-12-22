@@ -248,6 +248,9 @@ test('Atlas roster filter, weekly bar strip, and MPA HTML integration are wired 
   ];
   assert.equal(AtlasApp.filterRoster(roster, { query: 'burrow' }).length, 1);
   assert.equal(AtlasApp.filterRoster(roster, { pos: 'DL', subPos: 'DE' }).length, 1);
+  const frozenRoster = [Object.freeze({ ...roster[0] }), Object.freeze({ ...roster[1] })];
+  assert.equal(AtlasApp.filterRoster(frozenRoster, { query: 'bosa' }).length, 1);
+  assert.equal(AtlasApp.filterRoster(frozenRoster, { query: 'cin' }).length, 1);
   const bars = AtlasApp.renderWeeklyBarsMarkup(
     [{ week: 1, opp: 'BAL', counts: { pass_yards: 300, pass_td: 3 } }],
     { 'Pass Yds': 0.04, 'Pass TD': 4 },

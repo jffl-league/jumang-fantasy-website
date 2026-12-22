@@ -184,8 +184,8 @@
 
   function scheduleNote() {
     const phase = league.phase === 'closed' ? '上周收官' : '本周进行中';
-    const source = leagueDataSource === 'static' ? '静态备份' : '边缘数据';
-    return `${phase} · ${source} · 六个固定检查点；数据以最近同步时间为准，边缘传播约 1 分钟（另有最多 30 秒接口缓存）。重新打开或刷新页面可查看更新。概率模型保留原始时间；走势记录各检查点的真实胜率。`;
+    const source = leagueDataSource === 'static' ? '站内数据' : '接口数据';
+    return `${phase} · ${source} · 赛后自动同步与定期更新；数据以最近同步时间为准，刷新页面可查看最新进展。概率模型保留原始时间；走势记录各节点的真实胜率。`;
   }
 
   function applyLeagueBrand(entry, leagueData) {
@@ -264,9 +264,6 @@
           .join('')
       : '<p class="empty-state">此状态下暂无对阵。</p>';
     $('#match-count').textContent = `显示 ${list.length} 组对阵`;
-    document
-      .querySelectorAll('[data-match]')
-      .forEach((b) => (b.onclick = () => root.openMatch(+b.dataset.match)));
     images();
   }
 
@@ -330,16 +327,38 @@
 
   async function init() {
     try {
-      const state = root.JFFLLeagueRegistry?.loadManifest
-        ? await root.JFFLLeagueRegistry.loadManifest()
-        : { manifest: null, active: null };
+      const reg = root.JFFLLeagueRegistry;
+      const defaultEntry = reg?.DEFAULT_ENTRY || null;
+      const reqSlug = reg?.parseRequestedSlug ? reg.parseRequestedSlug() : '';
+      let savedSlug = '';
+      try {
+        savedSlug = (root.localStorage?.getItem('jfflActiveLeague') || '').trim().toLowerCase();
+      } catch {}
+      const speculateDefault =
+        Boolean(defaultEntry) && !reqSlug && (!savedSlug || savedSlug === defaultEntry.slug);
+      const specLeaguePromise = speculateDefault
+        ? loadLeague(defaultEntry).catch(() => null)
+        : null;
+      const specByePromise = speculateDefault
+        ? fetchByeWeeksData(defaultEntry).catch(() => undefined)
+        : null;
+
+      const state = reg?.loadManifest ? await reg.loadManifest() : { manifest: null, active: null };
       if (state.manifest && state.active) {
         renderLeagueSwitch(state.manifest, state.active.slug);
       }
-      const [data, byeData] = await Promise.all([
-        loadLeague(state.active),
-        fetchByeWeeksData(state.active),
-      ]);
+      const useSpec = speculateDefault && state.active && state.active.slug === defaultEntry.slug;
+      const dataPromise =
+        useSpec && specLeaguePromise
+          ? specLeaguePromise.then((res) => res || loadLeague(state.active))
+          : loadLeague(state.active);
+      const byePromise =
+        useSpec && specByePromise
+          ? specByePromise.then((res) =>
+              res !== undefined ? res : fetchByeWeeksData(state.active)
+            )
+          : fetchByeWeeksData(state.active);
+      const [data, byeData] = await Promise.all([dataPromise, byePromise]);
       await renderLeagueData(state.active, data, byeData);
     } catch {
       $('#data-banner').textContent = '联盟数据暂时无法加载，请刷新页面重试。';
@@ -349,6 +368,11 @@
 
   if (typeof document !== 'undefined' && $('#matches')) {
     root.JFFLStandings?.initTabs(ranksCtx);
+    $('#matches')?.addEventListener('click', (e) => {
+      const target = /** @type {HTMLElement | null} */ (e.target);
+      const card = target?.closest?.('[data-match]');
+      if (card) root.openMatch(+(/** @type {HTMLElement} */ (card).dataset.match));
+    });
     $('#team-search')?.addEventListener(
       'input',
       debounce(() => root.JFFLStandings.renderRanks(ranksCtx()), 120)
