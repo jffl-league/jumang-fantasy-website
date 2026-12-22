@@ -480,7 +480,16 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
         self.assertEqual(rookie_cfg["playoffTeams"], 7)
         self.assertTrue(rookie_cfg["hasSeparatePlayoffPeriods"])
         self.assertTrue(rookie_cfg["reseed"])
-        self.assertIsNone(rookie_cfg["relegation"])
+        self.assertTrue(rookie_cfg["lockPostseasonSeeds"])
+        self.assertEqual(
+            rookie_cfg["relegation"],
+            {"enabled": True, "teams": 4, "relegated": 3, "ladder": "jffl-16-9"},
+        )
+        self.assertEqual(
+            rookie_cfg["lockedPlayoffSeeds"]["2026"],
+            [16, 11, 7, 13, 12, 4, 3, 6, 1, 10, 15, 5, 2, 8, 9, 14],
+        )
+        self.assertEqual(len(set(rookie_cfg["lockedPlayoffSeeds"]["2026"])), 16)
         self.assertTrue(rookie_cfg["syncEnabled"])
 
         salarycap_cfg = load_league_config(REPO_ROOT, league="salarycap")
@@ -594,10 +603,16 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
             self.assertTrue((root / "preview-fusion" / "assets" / "teams" / "7.png").is_file())
 
     def test_unlocked_postseason_seeds_and_native_consolation_tiers(self) -> None:
-        from src.league.builder import build_playoffs, build_teams
+        from src.league.builder import build_playoffs, build_teams, resolve_locked_seed_map
 
         rookie_cfg = load_league_config(REPO_ROOT, league="rookie")
-        self.assertFalse(rookie_cfg["lockPostseasonSeeds"])
+        salarycap_cfg = load_league_config(REPO_ROOT, league="salarycap")
+        self.assertTrue(rookie_cfg["lockPostseasonSeeds"])
+        self.assertFalse(salarycap_cfg["lockPostseasonSeeds"])
+        rookie_locked_map = resolve_locked_seed_map(2026, rookie_cfg)
+        self.assertEqual(rookie_locked_map[16], 1)
+        self.assertEqual(rookie_locked_map[6], 8)
+        self.assertEqual(rookie_locked_map[14], 16)
 
         baseline = {
             "playoffs": {"regularSeasonWeeks": 15, "teamCount": 7},
@@ -632,10 +647,32 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
             ],
         }
 
-        locked = build_teams(payload, baseline, 16, cross_week=True, lock_postseason_seeds=True)
+        locked = build_teams(
+            payload,
+            baseline,
+            16,
+            cross_week=True,
+            lock_postseason_seeds=rookie_cfg["lockPostseasonSeeds"],
+        )
         self.assertEqual([t["rank"] for t in locked], [1, 2])
 
-        unlocked = build_teams(payload, baseline, 16, cross_week=True, lock_postseason_seeds=False)
+        pinned = build_teams(
+            payload,
+            baseline,
+            16,
+            cross_week=True,
+            locked_seeds={1: 9, 2: 8},
+            lock_postseason_seeds=rookie_cfg["lockPostseasonSeeds"],
+        )
+        self.assertEqual([t["rank"] for t in pinned], [9, 8])
+
+        unlocked = build_teams(
+            payload,
+            baseline,
+            16,
+            cross_week=True,
+            lock_postseason_seeds=salarycap_cfg["lockPostseasonSeeds"],
+        )
         self.assertEqual([t["rank"] for t in unlocked], [4, 1])
 
         po = build_playoffs(payload, baseline)

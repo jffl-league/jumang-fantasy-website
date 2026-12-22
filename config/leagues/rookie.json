@@ -11,9 +11,16 @@
   "regularSeasonWeeks": 15,
   "hasSeparatePlayoffPeriods": true,
   "reseed": true,
-  "lockPostseasonSeeds": false,
-  "relegation": null,
-  "lockedPlayoffSeeds": {},
+  "lockPostseasonSeeds": true,
+  "relegation": {
+    "enabled": true,
+    "teams": 4,
+    "relegated": 3,
+    "ladder": "jffl-16-9"
+  },
+  "lockedPlayoffSeeds": {
+    "2026": [16, 11, 7, 13, 12, 4, 3, 6, 1, 10, 15, 5, 2, 8, 9, 14]
+  },
   "brand": {
     "title": "巨蟒橄榄球范特西新人盟",
     "code": "JFFL-R",

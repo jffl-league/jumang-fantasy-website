@@ -126,6 +126,9 @@ const JFFLConsolationLadder = (() => {
       ? settings.regularSeasonWeeks
       : 14;
     const first = regWeeks + 1;
+    const w1 = first;
+    const w2 = first + 1;
+    const w3 = first + 2;
     const projected = !Number.isInteger(currentPeriod) || currentPeriod <= regWeeks;
 
     const byRank = new Map(seeds.map((t) => [t.rank, t]));
@@ -141,7 +144,7 @@ const JFFLConsolationLadder = (() => {
       {
         id: 'c-r1-1',
         label: '排位赛 1 · 9 VS 10',
-        note: '胜者进 W16 顶组（保级）· 败者打次轮 1',
+        note: `胜者进 W${w2} 顶组（保级）· 败者打次轮 1`,
         pair: [9, 10],
         ranks: [9, 10],
       },
@@ -162,7 +165,7 @@ const JFFLConsolationLadder = (() => {
       {
         id: 'c-r1-4',
         label: '保级首轮 · 15 VS 16',
-        note: '胜者进保级半决赛 · 败者直接降级（W16 轮空）',
+        note: `胜者进保级半决赛 · 败者直接降级（W${w2} 轮空）`,
         pair: [15, 16],
         ranks: [15, 16],
       },
@@ -178,7 +181,7 @@ const JFFLConsolationLadder = (() => {
         kind: 'bye',
         label: '首轮轮空 · 第八种子',
         tone: 'bye',
-        note: 'BYE · 直接晋级 W16 顶组（提前保级）',
+        note: `BYE · 直接晋级 W${w2} 顶组（提前保级）`,
         top: makeTeamSlot(seed8, { ladderRank: 8 }),
         bottom: null,
       },
@@ -205,7 +208,7 @@ const JFFLConsolationLadder = (() => {
         id: 'c-r2-0',
         label: '第 8 名资格战',
         tone: 'bye',
-        note: '胜者锁定 #8（W17 轮空）· 败者争 #9 / #10',
+        note: `胜者锁定 #8（W${w3} 轮空）· 败者争 #9 / #10`,
         ranks: [8, 9],
         top: seed8,
         topPh: '第八种子',
@@ -276,7 +279,7 @@ const JFFLConsolationLadder = (() => {
         kind: 'bye',
         label: '垫底待定席 · 轮空',
         tone: 'relegation',
-        note: 'BYE · 已直接降级（#16），W17 打 #15 / #16 排位赛',
+        note: `BYE · 已直接降级（#16），W${w3} 打 #15 / #16 排位赛`,
         top: r1Out[3].loserTeam
           ? makeTeamSlot(r1Out[3].loserTeam, { ladderRank: 16 })
           : makeTeamSlot(null, {
@@ -299,10 +302,10 @@ const JFFLConsolationLadder = (() => {
         note: '双方均已保级 · 争夺第 9 名',
         ranks: [9, 10],
         top: r2Out[0].loserTeam,
-        topPh: 'W16 顶组败者',
+        topPh: `W${w2} 顶组败者`,
         topSub: '次轮结束后确定',
         bottom: r2Out[1].winnerTeam,
-        botPh: 'W16 次轮 1 胜者',
+        botPh: `W${w2} 次轮 1 胜者`,
         botSub: '次轮结束后确定',
       },
       {
@@ -312,10 +315,10 @@ const JFFLConsolationLadder = (() => {
         note: '双方均已保级 · 争夺第 11 名',
         ranks: [11, 12],
         top: r2Out[1].loserTeam,
-        topPh: 'W16 次轮 1 败者',
+        topPh: `W${w2} 次轮 1 败者`,
         topSub: '次轮结束后确定',
         bottom: r2Out[2].winnerTeam,
-        botPh: 'W16 次轮 2 胜者',
+        botPh: `W${w2} 次轮 2 胜者`,
         botSub: '次轮结束后确定',
       },
       {
@@ -325,10 +328,10 @@ const JFFLConsolationLadder = (() => {
         note: '胜者 #13 惊险保级 · 败者 #14 降级至新手盟',
         ranks: [13, 14],
         top: r2Out[2].loserTeam,
-        topPh: 'W16 次轮 2 败者',
+        topPh: `W${w2} 次轮 2 败者`,
         topSub: '次轮结束后确定',
         bottom: r2Out[3].winnerTeam,
-        botPh: 'W16 保级半决赛胜者',
+        botPh: `W${w2} 保级半决赛胜者`,
         botSub: '次轮结束后确定',
       },
       {
@@ -338,11 +341,11 @@ const JFFLConsolationLadder = (() => {
         note: '双方均已降级 · 争夺最终第 15 名',
         ranks: [15, 16],
         top: r2Out[3].loserTeam,
-        topPh: 'W16 保级半决赛败者',
+        topPh: `W${w2} 保级半决赛败者`,
         topSub: '次轮结束后确定',
         bottom: r1Out[3].loserTeam,
         botPh: '15 / 16 首轮败者',
-        botSub: 'W16 轮空直接落位',
+        botSub: `W${w2} 轮空直接落位`,
       },
     ];
     const r3Data = r3Specs.map((spec) =>
@@ -359,7 +362,7 @@ const JFFLConsolationLadder = (() => {
           ? makeTeamSlot(r2Out[0].winnerTeam, { ladderRank: 8 })
           : makeTeamSlot(null, {
               ladderRank: 8,
-              placeholder: 'W16 顶组胜者',
+              placeholder: `W${w2} 顶组胜者`,
               sub: '第 8 名最终锁定',
             }),
         bottom: null,
@@ -395,7 +398,7 @@ const JFFLConsolationLadder = (() => {
       ? `<strong>第 8 名轮空 · 相邻种子阶梯交锋 · 决出 #8–#16 最终名次</strong><span>如果常规赛以当前排名结束，第 ${regWeeks} 周后将按以下阶梯式排位天梯展开，#15/#16 仍可通过三连胜逆袭保级，最终第 14–16 名降级。</span>`
       : pendingSync
         ? '<strong>第 8 名首轮轮空 · 相邻阶梯自主推进 · 部分场次等待 ESPN 对阵同步</strong><span>已锁定常规赛种子并按阶梯规则推进；与预期对阵尚未匹配的对局暂不更新赛果，待 ESPN 同步后自动填入。</span>'
-        : '<strong>第 8 名首轮轮空 · 相邻阶梯自主推进 · 第 13 / 14 名决战定最后保级名额</strong><span>已锁定常规赛种子并按阶梯式规则自主推进 W15–W17（仅精确匹配 ESPN 赛果）；排名越高保级容错越大，第 14–16 名降级。</span>';
+        : `<strong>第 8 名首轮轮空 · 相邻阶梯自主推进 · 第 13 / 14 名决战定最后保级名额</strong><span>已锁定常规赛种子并按阶梯式规则自主推进 W${w1}–W${w3}（仅精确匹配 ESPN 赛果）；排名越高保级容错越大，第 14–16 名降级。</span>`;
 
     return {
       projected,

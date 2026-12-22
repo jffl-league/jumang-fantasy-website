@@ -860,6 +860,98 @@ test('consolation-ladder builds decoupled #8-BYE staggered bracket with exact-pa
   assert.equal(altLive.rounds[1][2].top.team.id, 111);
 });
 
+test('consolation-ladder uses dynamic W16-W18 labels for 15-week rookie regular season', () => {
+  const mkTeams = (n) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: 200 + i + 1,
+      rank: i + 1,
+      name: `Rookie ${i + 1}`,
+      managers: [{ name: `RM${i + 1}` }],
+      logo: '',
+    }));
+  const teams16 = mkTeams(16);
+  const rookieSettings = {
+    teamCount: 7,
+    regularSeasonWeeks: 15,
+    matchupPeriods: { 16: [16], 17: [17], 18: [18] },
+    consolationMatchups: [],
+  };
+
+  const projected = ConsolationLadder.buildPlan(teams16, rookieSettings, 15);
+  assert.ok(projected);
+  assert.equal(projected.projected, true);
+  assert.deepEqual(projected.weeks, [16, 17, 18]);
+  assert.match(projected.rounds[0][0].note, /W17/);
+  assert.match(projected.rounds[0][1].note, /W17/);
+  assert.match(projected.rounds[1][0].note, /W18/);
+  assert.match(projected.rounds[1][4].note, /W18/);
+  assert.match(projected.rounds[2][0].top.placeholder, /W17/);
+  assert.match(projected.rounds[2][4].top.placeholder, /W17/);
+  assert.doesNotMatch(JSON.stringify(projected.rounds), /W15/);
+  assert.doesNotMatch(projected.intro, /W15/);
+  assert.doesNotMatch(projected.badge, /W15/);
+
+  const w16Matchups = [
+    {
+      id: 401,
+      matchupPeriod: 16,
+      winner: 'UNDECIDED',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 208, points: 0 }, away: null },
+    },
+    {
+      id: 402,
+      matchupPeriod: 16,
+      winner: 'HOME',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 209, points: 180.5 }, away: { teamId: 210, points: 160.2 } },
+    },
+    {
+      id: 403,
+      matchupPeriod: 16,
+      winner: 'HOME',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 211, points: 170.0 }, away: { teamId: 212, points: 155.0 } },
+    },
+    {
+      id: 404,
+      matchupPeriod: 16,
+      winner: 'HOME',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 213, points: 165.0 }, away: { teamId: 214, points: 150.0 } },
+    },
+    {
+      id: 405,
+      matchupPeriod: 16,
+      winner: 'HOME',
+      playoffTierType: 'LOSERS_CONSOLATION_LADDER',
+      sides: { home: { teamId: 215, points: 160.0 }, away: { teamId: 216, points: 145.0 } },
+    },
+  ];
+  const liveW16 = ConsolationLadder.buildPlan(
+    teams16,
+    { ...rookieSettings, consolationMatchups: w16Matchups },
+    16
+  );
+  assert.ok(liveW16);
+  assert.equal(liveW16.projected, false);
+  assert.equal(liveW16.pendingSync, false);
+  assert.match(liveW16.intro, /W16–W18/);
+  assert.equal(liveW16.rounds[1][0].top.team.id, 208);
+  assert.equal(liveW16.rounds[1][0].bottom.team.id, 209);
+  assert.equal(liveW16.rounds[1][1].top.team.id, 210);
+  assert.equal(liveW16.rounds[1][1].bottom.team.id, 211);
+
+  const mismatchedW17 = ConsolationLadder.buildPlan(
+    teams16,
+    { ...rookieSettings, consolationMatchups: w16Matchups },
+    17
+  );
+  assert.equal(mismatchedW17.pendingSync, true);
+  assert.equal(mismatchedW17.rounds[1][0].pendingSync, true);
+  assert.equal(mismatchedW17.rounds[1][0].top.points, null);
+});
+
 test('pwa install state hides when installed or standalone and handles native/iOS flows', () => {
   // Standalone detection across iOS navigator.standalone, display-mode media queries, and TWA referrer.
   assert.equal(Pwa.isStandalone({ standalone: true }), true);
@@ -1185,6 +1277,25 @@ test('playoffs resolveFormat handles elite, rookie single-division, and 4/6/8 te
   assert.equal(rookieFmt.relegationEnabled, false);
   assert.equal(rookieFmt.hasSeparatePlayoffPeriods, false);
   assert.equal(rookieFmt.regularSeasonWeeks, 15);
+
+  const rookieLockedFmt = Playoffs.resolveFormat(
+    {
+      divisions: [{ id: 0, name: 'League Standings' }],
+      playoffs: { teamCount: 7, regularSeasonWeeks: 15, hasSeparatePlayoffPeriods: true },
+      rules: {
+        divisions: 1,
+        regularSeasonWeeks: 15,
+        hasSeparatePlayoffPeriods: true,
+        relegation: { enabled: true, teams: 4, relegated: 3, ladder: 'jffl-16-9' },
+      },
+    },
+    Array.from({ length: 16 }, (_, i) => ({ id: i + 1 }))
+  );
+  assert.equal(rookieLockedFmt.multiDivision, false);
+  assert.equal(rookieLockedFmt.hasSeparatePlayoffPeriods, true);
+  assert.equal(rookieLockedFmt.regularSeasonWeeks, 15);
+  assert.equal(rookieLockedFmt.relegationEnabled, true);
+  assert.equal(rookieLockedFmt.ladder, 'jffl-16-9');
 
   const sixFmt = Playoffs.resolveFormat(
     {
