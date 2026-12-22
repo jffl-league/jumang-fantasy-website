@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from src.common.constants import BYE_FILE, NON_SCORING_SLOTS, PRO_TEAM, RECON_TOLERANCE
+from src.league.matchups import is_same_week_rekeyed
 from src.league.roster import extract_side_points, pick_stat
 
 
@@ -98,10 +99,10 @@ def assess_matchups(payload, baseline, week, byes, cross_week=False):
     espn_sched = {
         s.get("id"): s for s in (payload.get("schedule") or []) if s.get("matchupPeriodId") == week
     }
-    # 跨周时对局 ID 与对阵全换，按 ESPN 当周 schedule 逐场体检
+    # 跨周或同周重排换新 ID 时，按 ESPN 当周 schedule 逐场体检
     match_sources = (
         [{"id": mid} for mid in sorted(espn_sched, key=lambda x: (x is None, x))]
-        if cross_week
+        if cross_week or is_same_week_rekeyed(espn_sched, baseline)
         else (baseline.get("matchups") or [])
     )
     out = []

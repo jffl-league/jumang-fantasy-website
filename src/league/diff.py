@@ -105,7 +105,7 @@ def diff_report(old, new, limit=200):
                 if canon(a) != canon(b):
                     critical.append("matchups[%s].sides.%s: %r → %r" % (mid, side, a, b))
                 continue
-            for field in ("points", "adjustment"):
+            for field in ("teamId", "points", "adjustment"):
                 if canon(a.get(field)) != canon(b.get(field)):
                     critical.append(
                         "matchups[%s].sides.%s.%s: %r → %r"

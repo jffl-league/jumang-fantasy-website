@@ -1029,6 +1029,116 @@ class TestReleaseAndBuild(unittest.TestCase):
         self.assertEqual(info["missingBlocks"], [])
         self.assertEqual(info["state"], "inconsistent")
 
+    def test_same_week_pairing_swap_and_bye_transition(self) -> None:
+        week = self.baseline["week"]
+        byes = load_byes(REPO_ROOT, week)
+        base = copy.deepcopy(self.baseline)
+        two_sided = [
+            m
+            for m in base["matchups"]
+            if isinstance((m.get("sides") or {}).get("home"), dict)
+            and isinstance((m.get("sides") or {}).get("away"), dict)
+        ]
+        bye_matches = [
+            m
+            for m in base["matchups"]
+            if (m.get("sides") or {}).get("home") is None
+            or (m.get("sides") or {}).get("away") is None
+        ]
+        self.assertGreaterEqual(len(two_sided), 3)
+        self.assertGreaterEqual(len(bye_matches), 1)
+        m_a, m_b, m_keep = two_sided[0], two_sided[1], two_sided[2]
+        m_bye = bye_matches[0]
+
+        for m in (m_a, m_b, m_keep):
+            m["winTrend"] = {"latestObservedAt": "2026-12-20T00:00:00Z", "points": []}
+
+        payload = rc._fake_payload(base, week)
+        sched_by_id = {s["id"]: s for s in payload["schedule"] if s["matchupPeriodId"] == week}
+
+        # Swap away teams between m_a and m_b on same matchup IDs
+        old_a_away = m_a["sides"]["away"]["teamId"]
+        old_b_away = m_b["sides"]["away"]["teamId"]
+        sched_by_id[m_a["id"]]["away"], sched_by_id[m_b["id"]]["away"] = (
+            sched_by_id[m_b["id"]]["away"],
+            sched_by_id[m_a["id"]]["away"],
+        )
+
+        # Rotate m_a's away team (old_b_away) into m_bye's missing slot so m_a becomes BYE and m_bye becomes 2-sided
+        bye_missing_side = "away" if m_bye["sides"].get("away") is None else "home"
+        bye_present_side = "home" if bye_missing_side == "away" else "away"
+        sched_by_id[m_a["id"]]["away"], sched_by_id[m_bye["id"]][bye_missing_side] = (
+            sched_by_id[m_bye["id"]].get(bye_missing_side),
+            sched_by_id[m_a["id"]]["away"],
+        )
+        self.assertIsNone(sched_by_id[m_a["id"]]["away"])
+        self.assertIsNotNone(sched_by_id[m_bye["id"]][bye_missing_side])
+        self.assertIsNotNone(sched_by_id[m_bye["id"]][bye_present_side])
+
+        verdicts = assess_matchups(payload, base, week, byes, cross_week=False)
+        verdict_by_id = {v["id"]: v for v in verdicts}
+        built = build_league(payload, base, week, "B", verdict_by_id, cross_week=False)
+        self.assertIsNone(validate(built, base, week, cross_week=False))
+        self.assertTrue(substantive_changed(base, built))
+
+        built_by_id = {m["id"]: m for m in built["matchups"]}
+        self.assertIsNone(built_by_id[m_a["id"]]["sides"]["away"])
+        self.assertEqual(built_by_id[m_b["id"]]["sides"]["away"]["teamId"], old_a_away)
+        self.assertEqual(built_by_id[m_bye["id"]]["sides"][bye_missing_side]["teamId"], old_b_away)
+
+        # Changed matchups strip stale winTrend; unchanged matchup preserves winTrend
+        self.assertNotIn("winTrend", built_by_id[m_a["id"]])
+        self.assertNotIn("winTrend", built_by_id[m_b["id"]])
+        self.assertEqual(built_by_id[m_keep["id"]].get("winTrend"), m_keep["winTrend"])
+
+        # Diff report includes teamId change
+        lines = diff_report(base, built)
+        self.assertTrue(
+            any(f"matchups[{m_b['id']}].sides.away.teamId:" in ln for ln in lines),
+            lines,
+        )
+
+        # Immediate re-sync with same payload is NO_CHANGE
+        built_again = build_league(
+            payload, copy.deepcopy(built), week, "B", verdict_by_id, cross_week=False
+        )
+        self.assertFalse(substantive_changed(built, built_again))
+
+    def test_same_week_rekeyed_playoff_matchup_ids(self) -> None:
+        week = self.baseline["week"]
+        byes = load_byes(REPO_ROOT, week)
+        base = copy.deepcopy(self.baseline)
+        payload = rc._fake_payload(base, week)
+        for item in payload["schedule"]:
+            if item["matchupPeriodId"] == week:
+                item["id"] = item["id"] + 1000
+                item["playoffTierType"] = "LOSERS_CONSOLATION_LADDER"
+
+        verdicts = assess_matchups(payload, base, week, byes, cross_week=False)
+        verdict_by_id = {v["id"]: v for v in verdicts}
+        built = build_league(payload, base, week, "B", verdict_by_id, cross_week=False)
+        self.assertIsNone(validate(built, base, week, cross_week=False))
+        self.assertEqual(
+            sorted(m["id"] for m in built["matchups"]),
+            sorted(m["id"] + 1000 for m in base["matchups"]),
+        )
+
+    def test_validate_rejects_duplicate_team_same_week(self) -> None:
+        week = self.baseline["week"]
+        base = copy.deepcopy(self.baseline)
+        dup = copy.deepcopy(base)
+        two_sided = [
+            m
+            for m in dup["matchups"]
+            if isinstance((m.get("sides") or {}).get("home"), dict)
+            and isinstance((m.get("sides") or {}).get("away"), dict)
+        ]
+        dup_tid = two_sided[0]["sides"]["home"]["teamId"]
+        two_sided[1]["sides"]["away"]["teamId"] = dup_tid
+        err = validate(dup, base, week, cross_week=False)
+        self.assertIsNotNone(err)
+        self.assertIn("重复", str(err))
+
 
 if __name__ == "__main__":
     unittest.main()
