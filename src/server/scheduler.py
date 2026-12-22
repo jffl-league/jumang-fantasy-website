@@ -39,6 +39,9 @@ STARTUP_GRACE_RANGE_SECONDS: tuple[float, float] = (55.0, 95.0)
 COOLDOWN_RATE_LIMIT_SECONDS = 6 * 3600
 WEEK_OPEN_START_MIN = 18 * 60 + 5  # 18:05 BJT
 WEEK_OPEN_END_MIN = 18 * 60 + 25  # 18:25 BJT
+WEEK_ROLLOVER_START_MIN = 16 * 60 + 15  # 16:15 BJT
+WEEK_ROLLOVER_END_MIN = 16 * 60 + 45  # 16:45 BJT
+WEEK_ROLLOVER_WINDOW_HOURS = 6
 DEFAULT_PAUSE_FILE = Path("/etc/jffl/sync.paused")
 DEFAULT_ENV_FILE = Path("/etc/jffl/env.d/main.env")
 AUTO_SYNC_LOG_MAX_BYTES = 5 * 1024 * 1024
@@ -167,6 +170,32 @@ def compute_weekly_open_utc(
     )
 
 
+def compute_week_rollover_utc(
+    rollover_date: date,
+    *,
+    season: int,
+    salt: str = "jffl-week-rollover",
+) -> datetime:
+    """计算周二翻周收官刷新时间：当日 16:15..16:45 BJT 随机抖动。"""
+    unit = _deterministic_unit(salt, season, rollover_date.isoformat())
+    offset_min = WEEK_ROLLOVER_START_MIN + unit * (WEEK_ROLLOVER_END_MIN - WEEK_ROLLOVER_START_MIN)
+    midnight_bjt = datetime.combine(rollover_date, time(0, 0), tzinfo=BJT_TZ)
+    return (
+        (midnight_bjt + timedelta(seconds=round(offset_min * 60.0)))
+        .astimezone(UTC)
+        .replace(tzinfo=None)
+    )
+
+
+def _has_recent_gameday_for_rollover(
+    schedule: list[tuple[date, datetime]], bjt_today: date
+) -> bool:
+    """判定当前北京时间周二是否处于刚打完本周赛程后的翻周收官日。"""
+    return bjt_today.weekday() == 1 and any(
+        0 <= (bjt_today - gdate).days <= 3 for gdate, _ in schedule
+    )
+
+
 def _stat_mtime(path: Path | None) -> float | None:
     if path is None:
         return None
@@ -267,6 +296,7 @@ def run_prod_sync_pipeline(
     *,
     mirror_db_path: Path | None = None,
     lock_path: Path | None = None,
+    checkpoint: str | None = None,
 ) -> dict[str, Any]:
     """在子进程内执行单轮多盟同步、构建 dist/ 并幂等写入 prod.db（及可选镜像 dev.db）。"""
     effective_lock = lock_path or (db_path.parent / "sync.lock")
@@ -287,6 +317,8 @@ def run_prod_sync_pipeline(
             "--write-status",
             "--json-only",
         ]
+        if checkpoint:
+            cmd.extend(["--checkpoint", checkpoint])
         child_env = clean_subprocess_env()
         proc = subprocess.run(
             cmd,
@@ -429,6 +461,7 @@ class AutoSyncScheduler:
         self._probe_fn = probe_fn or (
             lambda tag, name, prev: probe_release_etag(tag, name, prev_etag=prev)
         )
+        self._custom_sync_runner = sync_runner
         self._sync_runner = sync_runner or (
             lambda: run_prod_sync_pipeline(
                 self.root,
@@ -457,6 +490,7 @@ class AutoSyncScheduler:
         self._last_synced_gameday: str | None = persisted.get("lastSyncedGameday")
         self._last_pbp_etag: str | None = persisted.get("lastPbpEtag")
         self._last_week_open_date: str | None = persisted.get("lastWeekOpenDate")
+        self._last_week_rollover_date: str | None = persisted.get("lastWeekRolloverDate")
         self._cooldown_reason: str | None = persisted.get("cooldownReason")
         self._cooldown_until: datetime | None = self._parse_iso(persisted.get("cooldownUntilUtc"))
         self._auth_hold_env_mtime: float | None = persisted.get("authHoldEnvMtime")
@@ -487,6 +521,7 @@ class AutoSyncScheduler:
             "lastSyncedGameday": self._last_synced_gameday,
             "lastPbpEtag": self._last_pbp_etag,
             "lastWeekOpenDate": self._last_week_open_date,
+            "lastWeekRolloverDate": self._last_week_rollover_date,
             "cooldownReason": self._cooldown_reason,
             "cooldownUntilUtc": format_utc_iso(self._cooldown_until),
             "authHoldEnvMtime": self._auth_hold_env_mtime,
@@ -632,6 +667,72 @@ class AutoSyncScheduler:
             microsecond=0
         )
 
+    def _invoke_sync(self, *, checkpoint: str | None = None) -> dict[str, Any]:
+        if self._custom_sync_runner is not None:
+            return self._custom_sync_runner()
+        return run_prod_sync_pipeline(
+            self.root,
+            self.db_path,
+            mirror_db_path=self.mirror_db_path,
+            lock_path=self.log_file.parent / "sync.lock",
+            checkpoint=checkpoint,
+        )
+
+    def _handle_tuesday_rollover(
+        self, now: datetime, bjt_today: date, *, explicit_now_utc: datetime | None = None
+    ) -> str | None:
+        iso_day = bjt_today.isoformat()
+        with self._lock:
+            if self._last_week_rollover_date == iso_day:
+                return None
+            rollover_utc = compute_week_rollover_utc(bjt_today, season=self.season)
+            if now < rollover_utc or now >= rollover_utc + timedelta(
+                hours=WEEK_ROLLOVER_WINDOW_HOURS
+            ):
+                return None
+            self._phase = "syncing"
+            self._target_gameday = bjt_today
+            self._last_logged_wait_key = None
+            self._last_run_detail = f"正在执行周二翻周收官同步 ({iso_day})"
+            self._log("INFO", f"tuesday rollover sync triggered: date={iso_day}", now=now)
+
+        try:
+            res = self._invoke_sync(checkpoint="F")
+        except Exception:
+            with self._lock:
+                self._phase = "idle"
+            raise
+
+        done_now = self._resolve_now(explicit_now_utc)
+        with self._lock:
+            if res.get("circuitTripped"):
+                self._apply_circuit_result(done_now, res)
+                return "circuit_tripped"
+            self._last_week_rollover_date = iso_day
+            self._last_run_at = done_now
+            self._last_run_status = str(res.get("status") or "OK")
+            exit_code = int(res.get("exitCode") or 0)
+            fail_detail = str(res.get("detail") or "")
+            if exit_code == 0:
+                self._last_run_detail = f"周二翻周收官同步 ({iso_day})"
+            elif fail_detail:
+                self._last_run_detail = f"周二翻周收官同步 ({iso_day}) 异常：{fail_detail}"
+            else:
+                self._last_run_detail = (
+                    f"周二翻周收官同步 ({iso_day}) 异常 ({self._last_run_status})"
+                )
+            self._target_gameday = None
+            self._next_check_at = None
+            self._retry_attempt = 0
+            self._phase = "week_rollover"
+            self._log(
+                "INFO" if exit_code == 0 else "WARN",
+                f"tuesday rollover sync finished: date={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')}",
+                now=done_now,
+            )
+            self._save_state()
+            return "week_rollover"
+
     def _handle_weekly_open(
         self, now: datetime, gdate: date, *, explicit_now_utc: datetime | None = None
     ) -> str | None:
@@ -651,7 +752,7 @@ class AutoSyncScheduler:
             self._log("INFO", f"weekly open sync triggered: gameday={iso_day}", now=now)
 
         try:
-            res = self._sync_runner()
+            res = self._invoke_sync(checkpoint="A")
         except Exception:
             with self._lock:
                 self._phase = "idle"
@@ -744,6 +845,20 @@ class AutoSyncScheduler:
                     )
                 return "idle_no_schedule"
 
+            bjt_today = now.replace(tzinfo=UTC).astimezone(BJT_TZ).date()
+            pending_rollover_utc: datetime | None = None
+            if _has_recent_gameday_for_rollover(schedule, bjt_today):
+                rollover_res = self._handle_tuesday_rollover(
+                    now, bjt_today, explicit_now_utc=now_utc
+                )
+                if rollover_res is not None:
+                    return rollover_res
+                with self._lock:
+                    if self._last_week_rollover_date != bjt_today.isoformat():
+                        r_utc = compute_week_rollover_utc(bjt_today, season=self.season)
+                        if now < r_utc:
+                            pending_rollover_utc = r_utc
+
             with self._lock:
                 last_synced = self._last_synced_gameday
                 exhausted_date = self._exhausted_date
@@ -767,6 +882,21 @@ class AutoSyncScheduler:
                         else base_start
                     )
                     if now < effective_start:
+                        if (
+                            pending_rollover_utc is not None
+                            and pending_rollover_utc < effective_start
+                        ):
+                            self._target_gameday = bjt_today
+                            self._next_check_at = pending_rollover_utc
+                            self._phase = "waiting_window"
+                            next_iso = format_utc_iso(pending_rollover_utc)
+                            self._log_wait_once(
+                                ("waiting_rollover", f"{bjt_today.isoformat()}@{next_iso}"),
+                                "INFO",
+                                f"waiting tuesday rollover: date={bjt_today.isoformat()} nextCheckAtUtc={next_iso}",
+                                now=now,
+                            )
+                            return "waiting_window"
                         self._target_gameday = gdate
                         self._next_check_at = effective_start
                         self._phase = (
@@ -817,7 +947,7 @@ class AutoSyncScheduler:
                     self._log("INFO", f"sync pipeline triggered: gameday={iso_day}", now=now)
 
                 try:
-                    res = self._sync_runner()
+                    res = self._invoke_sync(checkpoint=None)
                 except Exception:
                     with self._lock:
                         self._phase = "idle"
@@ -868,6 +998,18 @@ class AutoSyncScheduler:
                     )
 
             with self._lock:
+                if pending_rollover_utc is not None:
+                    self._target_gameday = bjt_today
+                    self._next_check_at = pending_rollover_utc
+                    self._phase = "waiting_window"
+                    next_iso = format_utc_iso(pending_rollover_utc)
+                    self._log_wait_once(
+                        ("waiting_rollover", f"{bjt_today.isoformat()}@{next_iso}"),
+                        "INFO",
+                        f"waiting tuesday rollover: date={bjt_today.isoformat()} nextCheckAtUtc={next_iso}",
+                        now=now,
+                    )
+                    return "waiting_window"
                 self._target_gameday = None
                 self._next_check_at = None
                 self._phase = "idle"

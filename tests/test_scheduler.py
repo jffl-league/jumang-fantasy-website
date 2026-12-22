@@ -20,12 +20,16 @@ from src.espn.client import ESPN_BROWSER_HEADERS
 from src.pbp.nflverse import probe_release_etag
 from src.server import ServerConfig, create_app
 from src.server.scheduler import (
+    BJT_TZ,
     MAX_PROBE_RETRIES,
     POST_KICKOFF_MAX_HOURS,
     POST_KICKOFF_MIN_HOURS,
     RETRY_BACKOFF_RANGE_SECONDS,
+    WEEK_ROLLOVER_END_MIN,
+    WEEK_ROLLOVER_START_MIN,
     AutoSyncScheduler,
     compute_probe_start_utc,
+    compute_week_rollover_utc,
 )
 from src.sync_multi import run_multi_sync
 from tests.test_server import _asgi_get
@@ -724,6 +728,105 @@ class TestAutoSyncScheduler(unittest.TestCase):
 
             self.assertEqual(outcome, ["synced"])
             self.assertEqual(sched.get_runtime_state().phase, "synced")
+
+    def test_tuesday_rollover_window_lifecycle_and_checkpoint_f(self) -> None:
+        from datetime import UTC
+
+        from src.server.scheduler import format_utc_iso, run_prod_sync_pipeline
+
+        tue_bjt = date(2026, 12, 22)
+        r1 = compute_week_rollover_utc(tue_bjt, season=2026)
+        r2 = compute_week_rollover_utc(tue_bjt, season=2026)
+        self.assertEqual(r1, r2)
+        r1_bjt = r1.replace(tzinfo=UTC).astimezone(BJT_TZ)
+        self.assertEqual(r1_bjt.date(), tue_bjt)
+        bjt_min = r1_bjt.hour * 60 + r1_bjt.minute
+        self.assertGreaterEqual(bjt_min, WEEK_ROLLOVER_START_MIN)
+        self.assertLessEqual(bjt_min, WEEK_ROLLOVER_END_MIN)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            mon = date(2026, 12, 21)
+            mon_ko = datetime(2026, 12, 22, 1, 15, 0)
+            thu = date(2026, 12, 24)
+            thu_ko = datetime(2026, 12, 25, 1, 15, 0)
+            sync_calls = 0
+
+            def fake_sync() -> dict[str, Any]:
+                nonlocal sync_calls
+                sync_calls += 1
+                return {"status": "SYNCED", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(mon, mon_ko), (thu, thu_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"mnf"'},
+                sync_runner=fake_sync,
+            )
+
+            # Monday MNF completes at its post-kickoff probe window (~12:45-13:45 BJT)
+            mnf_start = compute_probe_start_utc(mon, mon_ko, season=2026)
+            self.assertEqual(sched.run_once(now_utc=mnf_start), "synced")
+            self.assertEqual(sync_calls, 1)
+
+            # Tuesday 14:00 BJT (06:00 UTC) waits specifically for Tuesday rollover window
+            self.assertEqual(
+                sched.run_once(now_utc=datetime(2026, 12, 22, 6, 0, 0)), "waiting_window"
+            )
+            st_wait = sched.get_runtime_state()
+            self.assertEqual(st_wait.target_gameday, "2026-12-22")
+            self.assertEqual(st_wait.next_check_at_utc, format_utc_iso(r1))
+
+            # At rollover window -> triggers week_rollover and persists lastWeekRolloverDate
+            self.assertEqual(sched.run_once(now_utc=r1), "week_rollover")
+            self.assertEqual(sync_calls, 2)
+            self.assertEqual(sched.get_runtime_state().phase, "week_rollover")
+            persisted = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted.get("lastWeekRolloverDate"), "2026-12-22")
+
+            # Later Tuesday tick does not repeat rollover
+            self.assertEqual(sched.run_once(now_utc=r1 + timedelta(minutes=30)), "waiting_window")
+            self.assertEqual(sync_calls, 2)
+            self.assertEqual(sched.get_runtime_state().target_gameday, "2026-12-24")
+
+            # Off-season Tuesday (no game in past 3 days) stays idle
+            off_sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "off" / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [
+                    (date(2026, 12, 10), datetime(2026, 12, 11, 1, 15))
+                ],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": None},
+                sync_runner=fake_sync,
+            )
+            self.assertEqual(off_sched.run_once(now_utc=r1), "idle")
+            self.assertEqual(sync_calls, 2)
+
+            # run_prod_sync_pipeline passes --checkpoint F when requested
+            seen_cmds: list[list[str]] = []
+
+            def _fake_run(cmd: list[str], **_kw: Any) -> Any:
+                seen_cmds.append(list(cmd))
+                return mock.Mock(
+                    returncode=0,
+                    stdout='SYNC_RESULT {"status":"NO_CHANGE","changed":false}\n',
+                    stderr="",
+                )
+
+            with (
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_run),
+                mock.patch("src.server.scheduler.ingest_workspace"),
+            ):
+                run_prod_sync_pipeline(root, root / "cp" / "prod.db", checkpoint="F")
+            self.assertEqual(len(seen_cmds), 1)
+            self.assertIn("--checkpoint", seen_cmds[0])
+            idx = seen_cmds[0].index("--checkpoint")
+            self.assertEqual(seen_cmds[0][idx + 1], "F")
 
 
 if __name__ == "__main__":
