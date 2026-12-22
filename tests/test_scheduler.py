@@ -22,6 +22,7 @@ from src.server.scheduler import (
     MAX_PROBE_RETRIES,
     POST_KICKOFF_MAX_HOURS,
     POST_KICKOFF_MIN_HOURS,
+    RETRY_BACKOFF_RANGE_SECONDS,
     AutoSyncScheduler,
     compute_probe_start_utc,
 )
@@ -227,6 +228,10 @@ class TestEspnAntiBanAndProbe(unittest.TestCase):
 
 class TestAutoSyncScheduler(unittest.TestCase):
     def test_probe_start_window_is_deterministic_in_range(self) -> None:
+        self.assertEqual(POST_KICKOFF_MIN_HOURS, 3.5)
+        self.assertEqual(POST_KICKOFF_MAX_HOURS, 4.5)
+        self.assertEqual(RETRY_BACKOFF_RANGE_SECONDS, (20.0 * 60.0, 40.0 * 60.0))
+        self.assertEqual(MAX_PROBE_RETRIES, 8)
         gday = date(2026, 12, 20)
         kickoff = datetime(2026, 12, 21, 1, 20)
         p1 = compute_probe_start_utc(gday, kickoff, season=2026)
@@ -284,6 +289,9 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertEqual(st.retry_attempt, 1)
             assert st.next_check_at_utc is not None
             next_dt = datetime.strptime(st.next_check_at_utc, "%Y-%m-%dT%H:%M:%SZ")
+            wait_seconds = (next_dt - base_start).total_seconds()
+            self.assertGreaterEqual(wait_seconds, RETRY_BACKOFF_RANGE_SECONDS[0])
+            self.assertLessEqual(wait_seconds, RETRY_BACKOFF_RANGE_SECONDS[1])
             self.assertEqual(
                 sched.run_once(now_utc=next_dt - timedelta(seconds=5)), "waiting_window"
             )
