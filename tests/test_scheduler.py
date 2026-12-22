@@ -525,9 +525,11 @@ class TestAutoSyncScheduler(unittest.TestCase):
             dev_db = Path(tmp) / "data" / "dev.db"
             ingested: list[Path] = []
             web_builds = 0
+            seen_envs: list[dict[str, str] | None] = []
 
-            def _fake_subprocess(cmd: list[str], **_kw: Any) -> Any:
+            def _fake_subprocess(cmd: list[str], **kw: Any) -> Any:
                 nonlocal web_builds
+                seen_envs.append(kw.get("env"))
                 if cmd[:3] == ["npm", "run", "build:web"]:
                     web_builds += 1
                     return mock.Mock(returncode=0, stdout="", stderr="")
@@ -538,6 +540,15 @@ class TestAutoSyncScheduler(unittest.TestCase):
                 )
 
             with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "NODE_CHANNEL_FD": "3",
+                        "NODE_CHANNEL_SERIALIZATION_MODE": "json",
+                        "JFFL_KEEP_TEST": "ok",
+                    },
+                    clear=False,
+                ),
                 mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_subprocess),
                 mock.patch(
                     "src.server.scheduler.ingest_workspace",
@@ -552,6 +563,12 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertIn("sharp abort SIGABRT", res_partial["detail"])
             self.assertEqual(web_builds, 1)
             self.assertEqual(ingested, [prod_db, dev_db])
+            self.assertEqual(len(seen_envs), 2)
+            for child_env in seen_envs:
+                assert child_env is not None
+                self.assertNotIn("NODE_CHANNEL_FD", child_env)
+                self.assertNotIn("NODE_CHANNEL_SERIALIZATION_MODE", child_env)
+                self.assertEqual(child_env.get("JFFL_KEEP_TEST"), "ok")
 
             # Circuit breaker tripped -> must NOT build or ingest
             ingested.clear()

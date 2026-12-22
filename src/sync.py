@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from src.common.config import REPO_ROOT, resolve_league_context
+from src.common.config import REPO_ROOT, clean_subprocess_env, resolve_league_context
 from src.common.constants import BJT
 from src.common.io import configure_utf8_stdout
 from src.common.logging import (
@@ -56,6 +56,7 @@ def default_step_runner(cmd: list[str], cwd: Path) -> tuple[int, str, str]:
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),
+        env=clean_subprocess_env(),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

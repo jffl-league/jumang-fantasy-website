@@ -661,6 +661,55 @@ class TestCliAndSync(unittest.TestCase):
             self.assertEqual(res_guard["status"], "LONG_FAILED")
             self.assertEqual(res_guard["steps"]["long"]["exitCode"], 1)
 
+    def test_clean_subprocess_env_strips_pm2_ipc_vars(self) -> None:
+        import os
+        import sys
+        from unittest import mock
+
+        from src.common.config import clean_subprocess_env
+
+        cleaned = clean_subprocess_env(
+            {
+                "PATH": "/usr/bin",
+                "NODE_CHANNEL_FD": "3",
+                "NODE_CHANNEL_SERIALIZATION_MODE": "json",
+                "KEEP_ME": "yes",
+            }
+        )
+        self.assertNotIn("NODE_CHANNEL_FD", cleaned)
+        self.assertNotIn("NODE_CHANNEL_SERIALIZATION_MODE", cleaned)
+        self.assertEqual(cleaned["PATH"], "/usr/bin")
+        self.assertEqual(cleaned["KEEP_ME"], "yes")
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(
+                os.environ,
+                {
+                    "NODE_CHANNEL_FD": "3",
+                    "NODE_CHANNEL_SERIALIZATION_MODE": "json",
+                    "JFFL_TEST_KEEP": "1",
+                },
+                clear=False,
+            ),
+        ):
+            rc, out, err = sync.default_step_runner(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import json, os; print(json.dumps({"
+                        "'fd': 'NODE_CHANNEL_FD' in os.environ, "
+                        "'mode': 'NODE_CHANNEL_SERIALIZATION_MODE' in os.environ, "
+                        "'keep': os.environ.get('JFFL_TEST_KEEP')}))"
+                    ),
+                ],
+                Path(tmp),
+            )
+            self.assertEqual(rc, 0, msg=err)
+            payload = json.loads(out.strip())
+            self.assertEqual(payload, {"fd": False, "mode": False, "keep": "1"})
+
 
 if __name__ == "__main__":
     unittest.main()

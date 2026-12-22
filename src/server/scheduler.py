@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from src.common.config import load_league_config
+from src.common.config import clean_subprocess_env, load_league_config
 from src.common.io import atomic_write
 from src.common.logging import collect_runtime_secrets
 from src.common.protocol import redact
@@ -287,9 +287,11 @@ def run_prod_sync_pipeline(
             "--write-status",
             "--json-only",
         ]
+        child_env = clean_subprocess_env()
         proc = subprocess.run(
             cmd,
             cwd=str(root),
+            env=child_env,
             capture_output=True,
             text=True,
             check=False,
@@ -310,7 +312,9 @@ def run_prod_sync_pipeline(
         changed = bool(parsed.get("changed"))
         if proc.returncode == 0:
             if changed:
-                subprocess.run(["npm", "run", "build:web"], cwd=str(root), check=False)
+                subprocess.run(
+                    ["npm", "run", "build:web"], cwd=str(root), env=child_env, check=False
+                )
             ingest_workspace(root, db_path=db_path)
             if mirror_db_path is not None and mirror_db_path.resolve() != db_path.resolve():
                 ingest_workspace(root, db_path=mirror_db_path)
@@ -324,7 +328,9 @@ def run_prod_sync_pipeline(
         detail = _format_sync_failure_detail(parsed, combined)
         if changed:
             try:
-                subprocess.run(["npm", "run", "build:web"], cwd=str(root), check=False)
+                subprocess.run(
+                    ["npm", "run", "build:web"], cwd=str(root), env=child_env, check=False
+                )
                 ingest_workspace(root, db_path=db_path)
                 if mirror_db_path is not None and mirror_db_path.resolve() != db_path.resolve():
                     ingest_workspace(root, db_path=mirror_db_path)
