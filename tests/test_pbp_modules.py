@@ -1335,6 +1335,375 @@ class TestPbpModules(unittest.TestCase):
             ):
                 pbp_export.export(ns)
 
+    def test_direct_download_etag_head_short_circuit_and_403_fast_path(self) -> None:
+        class _FakeResp:
+            def __init__(self, status_code: int, content: bytes = b"", headers=None) -> None:
+                self.status_code = status_code
+                self._content = content
+                self.headers = headers or {}
+
+            def raise_for_status(self) -> None:
+                if self.status_code >= 400:
+                    raise RuntimeError(f"HTTP {self.status_code}")
+
+            def iter_content(self, _size: int):
+                if self._content:
+                    yield self._content
+
+        class _FakeRateLimitedSession:
+            def __init__(self) -> None:
+                self.api_calls = 0
+                self.head_calls: list[tuple[str, dict[str, str]]] = []
+                self.direct_get_calls: list[tuple[str, dict[str, str]]] = []
+                self.etag = '"v1"'
+                self.payload = b"parquet-v1"
+                self.use_304 = False
+
+            def head(self, url: str, headers=None, **_kw):
+                hdrs = dict(headers or {})
+                self.head_calls.append((url, hdrs))
+                if self.use_304 and hdrs.get("If-None-Match") == self.etag:
+                    return _FakeResp(304)
+                return _FakeResp(
+                    200,
+                    b"",
+                    {"ETag": self.etag, "Content-Length": str(len(self.payload))},
+                )
+
+            def get(self, url: str, headers=None, **_kw):
+                if "api.github.com" in url:
+                    self.api_calls += 1
+                    return _FakeResp(403)
+                self.direct_get_calls.append((url, dict(headers or {})))
+                return _FakeResp(
+                    200,
+                    self.payload,
+                    {"ETag": self.etag, "Content-Length": str(len(self.payload))},
+                )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sess1 = _FakeRateLimitedSession()
+            with contextlib.redirect_stdout(io.StringIO()):
+                paths1, changed1, _meta1 = nflverse.ensure_parquet(root, 2026, session=sess1)
+            self.assertEqual(set(paths1.keys()), {"pbp", "games", "players"})
+            self.assertTrue(all(changed1.values()))
+            # First table hits 403 on api.github.com; remaining tables skip api.github.com
+            self.assertEqual(sess1.api_calls, 1)
+            self.assertEqual(len(sess1.direct_get_calls), 3)
+            meta_file = root / nflverse.CACHE_DIR / nflverse.META_CACHE_FILE
+            self.assertTrue(meta_file.is_file())
+
+            # Second run with unchanged ETag: HEAD 200 matches -> zero GET downloads
+            sess2 = _FakeRateLimitedSession()
+            with contextlib.redirect_stdout(io.StringIO()):
+                _paths2, changed2, meta2 = nflverse.ensure_parquet(root, 2026, session=sess2)
+            self.assertFalse(any(changed2.values()))
+            self.assertEqual(len(sess2.head_calls), 3)
+            self.assertEqual(len(sess2.direct_get_calls), 0)
+            self.assertEqual(meta2["pbp"]["status"], "cached")
+
+            # Third run with 304 Not Modified: zero GET downloads
+            sess3 = _FakeRateLimitedSession()
+            sess3.use_304 = True
+            with contextlib.redirect_stdout(io.StringIO()):
+                _paths3, changed3, _meta3 = nflverse.ensure_parquet(root, 2026, session=sess3)
+            self.assertFalse(any(changed3.values()))
+            self.assertEqual(len(sess3.head_calls), 3)
+            self.assertEqual(len(sess3.direct_get_calls), 0)
+
+            # Fourth run with updated ETag: GET re-downloads new payload
+            sess4 = _FakeRateLimitedSession()
+            sess4.etag = '"v2"'
+            sess4.payload = b"parquet-v2-updated"
+            with contextlib.redirect_stdout(io.StringIO()):
+                paths4, changed4, _meta4 = nflverse.ensure_parquet(root, 2026, session=sess4)
+            self.assertTrue(all(changed4.values()))
+            self.assertEqual(len(sess4.direct_get_calls), 3)
+            self.assertEqual(paths4["pbp"].read_bytes(), b"parquet-v2-updated")
+
+    def test_optional_table_404_cooldown_in_ensure_atlas_parquet(self) -> None:
+        class _FakeResp:
+            def __init__(self, status_code: int, payload=None, content: bytes = b"") -> None:
+                self.status_code = status_code
+                self._payload = payload
+                self._content = content
+                self.headers: dict[str, str] = {}
+
+            def raise_for_status(self) -> None:
+                if self.status_code >= 400:
+                    raise RuntimeError(f"HTTP {self.status_code}")
+
+            def json(self):
+                return self._payload
+
+            def iter_content(self, _size: int):
+                if self._content:
+                    yield self._content
+
+        class _FakeSession:
+            def __init__(self) -> None:
+                self.part_probes = 0
+
+            def get(self, url: str, **_kw):
+                if "releases/tags/pbp_participation" in url:
+                    self.part_probes += 1
+                    return _FakeResp(
+                        200, {"assets": [{"id": 1, "name": "pbp_participation_2025.parquet"}]}
+                    )
+                if "releases/tags/" in url:
+                    tag = url.rsplit("/", 1)[-1]
+                    assets_by_tag = {
+                        "pbp": "play_by_play_2026.parquet",
+                        "schedules": "games.parquet",
+                        "players": "players.parquet",
+                        "stats_player": "stats_player_week_2026.parquet",
+                        "ftn_charting": "ftn_charting_2026.parquet",
+                        "snap_counts": "snap_counts_2026.parquet",
+                    }
+                    return _FakeResp(
+                        200, {"assets": [{"id": 10, "name": assets_by_tag[tag], "size": 4}]}
+                    )
+                if "releases/assets/" in url:
+                    return _FakeResp(200, content=b"pq01")
+                return _FakeResp(404)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sess1 = _FakeSession()
+            with contextlib.redirect_stdout(io.StringIO()):
+                _p1, _c1, m1 = nflverse.ensure_atlas_parquet(
+                    root, 2026, session=sess1, now_fn=lambda: 1000.0
+                )
+            self.assertEqual(sess1.part_probes, 1)
+            self.assertEqual(m1["pbp_participation"]["status"], "missing_upstream")
+
+            # Within 12h cooldown: skips probing pbp_participation
+            sess2 = _FakeSession()
+            with contextlib.redirect_stdout(io.StringIO()):
+                _p2, _c2, m2 = nflverse.ensure_atlas_parquet(
+                    root, 2026, session=sess2, now_fn=lambda: 1000.0 + 3600.0
+                )
+            self.assertEqual(sess2.part_probes, 0)
+            self.assertEqual(m2["pbp_participation"]["reason"], "cooldown_cached_404")
+
+            # force=True bypasses cooldown
+            sess3 = _FakeSession()
+            with contextlib.redirect_stdout(io.StringIO()):
+                nflverse.ensure_atlas_parquet(
+                    root, 2026, force=True, session=sess3, now_fn=lambda: 1000.0 + 3600.0
+                )
+            self.assertEqual(sess3.part_probes, 1)
+
+            # After cooldown expires (>12h from latest probe at 4600.0): probes again
+            sess4 = _FakeSession()
+            with contextlib.redirect_stdout(io.StringIO()):
+                nflverse.ensure_atlas_parquet(
+                    root,
+                    2026,
+                    session=sess4,
+                    now_fn=lambda: 4600.0 + nflverse.OPTIONAL_MISSING_COOLDOWN_SECONDS + 1.0,
+                )
+            self.assertEqual(sess4.part_probes, 1)
+
+    def test_pbp_sync_cache_only_and_offline_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / nflverse.CACHE_DIR
+            cache.mkdir(parents=True)
+            for name in (
+                "play_by_play_2026.parquet",
+                "games.parquet",
+                "players.parquet",
+                "stats_player_week_2026.parquet",
+            ):
+                (cache / name).write_bytes(b"pq-data")
+
+            buf_core = io.StringIO()
+            with contextlib.redirect_stdout(buf_core):
+                rc_core = refresh.main(
+                    [
+                        "--root",
+                        str(root),
+                        "--season",
+                        "2026",
+                        "--sync-cache-only",
+                        "--tables",
+                        "core",
+                        "--offline",
+                        "--json-only",
+                    ]
+                )
+            self.assertEqual(rc_core, 0)
+            res_core = json.loads(buf_core.getvalue().strip().removeprefix("SYNC_RESULT "))
+            self.assertEqual(res_core["status"], "CACHED")
+            self.assertEqual(res_core["tables"], "core")
+            self.assertEqual(set(res_core["cached"]), {"pbp", "games", "players"})
+            self.assertFalse((cache / nflverse.META_CACHE_FILE).exists())
+
+            buf_atlas = io.StringIO()
+            with contextlib.redirect_stdout(buf_atlas):
+                rc_atlas = refresh.main(
+                    [
+                        "--root",
+                        str(root),
+                        "--season",
+                        "2026",
+                        "--sync-cache-only",
+                        "--tables",
+                        "atlas",
+                        "--offline",
+                        "--json-only",
+                    ]
+                )
+            self.assertEqual(rc_atlas, 0)
+            res_atlas = json.loads(buf_atlas.getvalue().strip().removeprefix("SYNC_RESULT "))
+            self.assertEqual(res_atlas["status"], "CACHED")
+            self.assertEqual(res_atlas["tables"], "atlas")
+            self.assertIn("player_stats", res_atlas["cached"])
+            self.assertIn("pbp_participation", res_atlas["degraded"])
+            self.assertFalse((cache / nflverse.META_CACHE_FILE).exists())
+
+            # Missing required cache file returns INPUT_ERROR (5)
+            (cache / "play_by_play_2026.parquet").unlink()
+            buf_miss = io.StringIO()
+            with contextlib.redirect_stdout(buf_miss):
+                rc_miss = refresh.main(
+                    [
+                        "--root",
+                        str(root),
+                        "--season",
+                        "2026",
+                        "--sync-cache-only",
+                        "--tables",
+                        "core",
+                        "--offline",
+                        "--json-only",
+                    ]
+                )
+            self.assertEqual(rc_miss, 5)
+            res_miss = json.loads(buf_miss.getvalue().strip().removeprefix("SYNC_RESULT "))
+            self.assertEqual(res_miss["status"], "INPUT_ERROR")
+
+    def test_pbp_refresh_cache_key_uses_league_sha_and_all_parquet_hashes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "preview-fusion" / "data"
+            raw_dir = root / "espn_raw"
+            cache_dir = root / nflverse.CACHE_DIR
+            data_dir.mkdir(parents=True)
+            raw_dir.mkdir(parents=True)
+            cache_dir.mkdir(parents=True)
+
+            pd.DataFrame([{"season": 2026, "week": 14, "play_id": 1}]).to_parquet(
+                cache_dir / "play_by_play_2026.parquet"
+            )
+            pd.DataFrame([{"season": 2026, "week": 14, "game_id": "2026_14_A_B"}]).to_parquet(
+                cache_dir / "games.parquet"
+            )
+            pd.DataFrame([{"gsis_id": "p1", "espn_id": "1"}]).to_parquet(
+                cache_dir / "players.parquet"
+            )
+
+            league_path = data_dir / "league.json"
+            league_path.write_text(
+                json.dumps({"season": 2026, "week": 14, "teams": [], "matchups": []}),
+                encoding="utf-8",
+            )
+            raw_path = raw_dir / "espn_2026w14_a.json"
+            raw_path.write_text(json.dumps({"noise": 1}), encoding="utf-8")
+
+            pbp_sha = hashlib.sha256(
+                (cache_dir / "play_by_play_2026.parquet").read_bytes()
+            ).hexdigest()
+            games_sha = hashlib.sha256((cache_dir / "games.parquet").read_bytes()).hexdigest()
+            players_sha = hashlib.sha256((cache_dir / "players.parquet").read_bytes()).hexdigest()
+            league_sha = hashlib.sha256(league_path.read_bytes()).hexdigest()
+            raw_sha = hashlib.sha256(raw_path.read_bytes()).hexdigest()
+
+            snap = {
+                "schemaVersion": 1,
+                "season": 2026,
+                "week": 14,
+                "eventLabel": "AUTO",
+                "matchups": [
+                    {
+                        "id": 105,
+                        "pbpCurve": {
+                            "points": [{"t": 0.0, "homeScore": 0.0, "awayScore": 0.0}],
+                            "windows": [{"label": "周日", "x0": 0.0, "x1": 1.0}],
+                        },
+                    }
+                ],
+                "provenance": {
+                    "parquetSha256": pbp_sha,
+                    "parquetMeta": {
+                        "pbp": {"sha256": pbp_sha},
+                        "games": {"sha256": games_sha},
+                        "players": {"sha256": players_sha},
+                    },
+                    "rawSha256": raw_sha,
+                    "leagueSha256": league_sha,
+                },
+            }
+            (data_dir / "pbp-snapshot.json").write_text(json.dumps(snap), encoding="utf-8")
+
+            # 1) Mutate espn_raw noise only (rawSha256 changes, leagueSha256 unchanged) -> NO_CHANGE
+            raw_path.write_text(json.dumps({"noise": 2, "lastNewsDate": 999}), encoding="utf-8")
+            buf = io.StringIO()
+            with (
+                mock.patch("src.pbp.refresh.rebuild_baseline") as mock_rebuild,
+                contextlib.redirect_stdout(buf),
+            ):
+                rc = refresh.main(
+                    ["--root", str(root), "--season", "2026", "--offline", "--json-only"]
+                )
+            self.assertEqual(rc, 0)
+            res = json.loads(buf.getvalue().strip().removeprefix("SYNC_RESULT "))
+            self.assertEqual(res["status"], "NO_CHANGE")
+            self.assertEqual(res["leagueSha256"], league_sha)
+            mock_rebuild.assert_not_called()
+
+            # 2) Mutate games.parquet (pbp parquet unchanged) -> triggers recompute
+            games_orig = (cache_dir / "games.parquet").read_bytes()
+            pd.DataFrame(
+                [
+                    {"season": 2026, "week": 14, "game_id": "2026_14_A_B"},
+                    {"season": 2026, "week": 14, "game_id": "2026_14_C_D"},
+                ]
+            ).to_parquet(cache_dir / "games.parquet")
+            buf2 = io.StringIO()
+            with (
+                mock.patch(
+                    "src.pbp.refresh.rebuild_baseline", side_effect=RuntimeError("recompute-called")
+                ) as mock_rebuild2,
+                contextlib.redirect_stdout(buf2),
+            ):
+                rc2 = refresh.main(
+                    ["--root", str(root), "--season", "2026", "--offline", "--json-only"]
+                )
+            self.assertEqual(rc2, 5)
+            mock_rebuild2.assert_called_once()
+
+            # 3) Restore games.parquet and mutate league.json -> triggers recompute
+            (cache_dir / "games.parquet").write_bytes(games_orig)
+            league_path.write_text(
+                json.dumps({"season": 2026, "week": 14, "teams": [{"id": 1}], "matchups": []}),
+                encoding="utf-8",
+            )
+            buf3 = io.StringIO()
+            with (
+                mock.patch(
+                    "src.pbp.refresh.rebuild_baseline", side_effect=RuntimeError("recompute-called")
+                ) as mock_rebuild3,
+                contextlib.redirect_stdout(buf3),
+            ):
+                rc3 = refresh.main(
+                    ["--root", str(root), "--season", "2026", "--offline", "--json-only"]
+                )
+            self.assertEqual(rc3, 5)
+            mock_rebuild3.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -126,16 +126,63 @@ def _parse_atlas_output(out: str) -> dict[str, Any] | None:
         return None
 
 
+def run_nflverse_prefetch_step(
+    root: Path,
+    args: argparse.Namespace,
+    runner: Callable[[list[str], Path], tuple[int, str, str]],
+    *,
+    season: int,
+    tables: str,
+) -> tuple[int, dict[str, Any]]:
+    """执行单次共享 nflverse parquet 前置同步（不透传 --force 以保留 ETag 与 404 冷却）。"""
+    cmd = cli_cmd(
+        "pbp",
+        "--root",
+        str(root),
+        "--sync-cache-only",
+        "--tables",
+        tables,
+        "--season",
+        str(season),
+    )
+    if getattr(args, "json_only", False):
+        cmd.append("--json-only")
+
+    t0 = time.monotonic()
+    if not getattr(args, "json_only", False):
+        _sync_progress(f"[SYNC] [nflverse] 前置同步共享缓存 ({tables}, season={season})...")
+    rc, out, err = runner(cmd, REPO_ROOT)
+    dur = round(time.monotonic() - t0, 2)
+    parsed = parse_protocol_line(out)
+    info = step_info(rc, parsed, err)
+    info["durationSec"] = dur
+    info.setdefault("season", season)
+    info.setdefault("tables", tables)
+    if rc != 0:
+        info["nonBlocking"] = True
+        if not getattr(args, "json_only", False):
+            say(f"[ALL] nflverse 前置同步失败（exitCode={rc}），下游将自动回退各自在线检查。")
+    elif not getattr(args, "json_only", False):
+        _sync_progress(
+            f"[SYNC] [nflverse] 前置同步完成 status={info.get('status', 'OK')} ({dur:.2f}s)"
+        )
+    return rc, info
+
+
 def run_atlas_step(
     root: Path,
     args: argparse.Namespace,
     runner: Callable[[list[str], Path], tuple[int, str, str]],
+    *,
+    offline: bool = False,
 ) -> tuple[dict[str, Any], bool]:
     """执行单次全局图鉴增量构建；异常仅降级告警，不阻断主站赛况同步与部署。"""
     atlas_cmd = cli_cmd("atlas", "build", "--root", str(root), "--json-only")
     season = getattr(args, "season", None)
     if season is not None:
         atlas_cmd.extend(["--season", str(season)])
+    if offline:
+        atlas_cmd.append("--offline")
 
     t0 = time.monotonic()
     if not getattr(args, "json_only", False):
@@ -221,6 +268,8 @@ def run_single_sync(
     emit_protocol: bool = True,
     write_summary: bool = True,
     append_history: bool = True,
+    on_before_pbp: Callable[[int], bool] | None = None,
+    shared_public_file: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """按顺序串联单个联盟的同步流水线；任一关键环节失败或窗口外自动停止。"""
     root = Path(args.root).resolve() if args.root else REPO_ROOT
@@ -306,10 +355,12 @@ def run_single_sync(
             fetch_cmd.extend(["--week", str(args.week)])
         if args.league_id is not None:
             fetch_cmd.extend(["--league-id", str(args.league_id)])
-        if args.force:
+        if args.force or getattr(args, "ignore_window", False):
             fetch_cmd.append("--force")
         if getattr(args, "allow_delayed", False):
             fetch_cmd.append("--allow-delayed")
+        if shared_public_file is not None and not args.dry_run:
+            fetch_cmd.extend(["--shared-public-file", str(shared_public_file)])
         if args.dry_run:
             fetch_cmd.append("--dry-run")
         if args.json_only:
@@ -389,6 +440,22 @@ def run_single_sync(
 
     # 3. 刷新 PBP 胜率曲线快照
     if not args.skip_pbp:
+        pbp_season: int | None = args.season
+        if pbp_season is None:
+            league_file = ctx.data_dir / "league.json"
+            if league_file.is_file():
+                try:
+                    raw_season = json.loads(league_file.read_text(encoding="utf-8")).get("season")
+                    if isinstance(raw_season, int) and not isinstance(raw_season, bool):
+                        pbp_season = raw_season
+                except Exception:
+                    pbp_season = None
+        if pbp_season is None:
+            pbp_season = int(ctx.config.get("defaultSeason", 2026))
+        use_pbp_offline = False
+        if on_before_pbp is not None and not args.dry_run:
+            use_pbp_offline = bool(on_before_pbp(pbp_season))
+
         pbp_cmd = cli_cmd("pbp", "--root", str(root))
         if league_slug:
             pbp_cmd.extend(["--league", league_slug])
@@ -396,6 +463,8 @@ def run_single_sync(
             pbp_cmd.extend(["--season", str(args.season)])
         if args.week is not None:
             pbp_cmd.extend(["--week", str(args.week)])
+        if use_pbp_offline:
+            pbp_cmd.append("--offline")
         if args.force:
             pbp_cmd.append("--force")
         if args.dry_run:
@@ -541,7 +610,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--week", type=int)
     ap.add_argument("--league-id", type=int)
     ap.add_argument("--checkpoint", choices=CHECKPOINT_TAGS, help="显式指定检查点 A–F")
-    ap.add_argument("--force", action="store_true", help="跳过检查点窗口与缓存强制重算")
+    ap.add_argument("--force", action="store_true", help="跳过检查点窗口并强制重算 PBP 与长图缓存")
+    ap.add_argument(
+        "--ignore-window",
+        action="store_true",
+        help="仅跳过 ESPN 抓取检查点时间窗，保留下游 PBP 与长图的无变更缓存跳过",
+    )
     ap.add_argument(
         "--allow-delayed",
         action="store_true",

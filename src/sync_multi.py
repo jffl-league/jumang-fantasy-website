@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import random
+import tempfile
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -49,12 +51,14 @@ def run_multi_sync(
     runner: Callable[[list[str], Path], tuple[int, str, str]],
     sleep_fn: Callable[[float], None] = time.sleep,
     rng: random.Random | None = None,
+    mono_clock: Callable[[], float] = time.monotonic,
 ) -> int:
     """按配置清单依次同步所有已启用联盟，统一刷新 leagues.json 并执行单次打包与部署。"""
     from src.sync import (
         _sync_progress,
         run_atlas_step,
         run_deploy_step,
+        run_nflverse_prefetch_step,
         run_pack_step,
         run_single_sync,
     )
@@ -93,76 +97,129 @@ def run_multi_sync(
     failed_leagues: list[tuple[str, int]] = []
     active_results: list[tuple[str, int, dict[str, Any]]] = []
     dry_run = bool(getattr(args, "dry_run", False))
+    skip_fetch = bool(getattr(args, "skip_fetch", False))
+    skip_pbp = bool(getattr(args, "skip_pbp", False))
+    skip_atlas = bool(getattr(args, "skip_atlas", False))
+    need_shared_prefetch = (
+        (not dry_run) and (not skip_pbp) and (len(enabled_slugs) > 1 or not skip_atlas)
+    )
+    prefetch_tables_mode = "atlas" if not skip_atlas else "core"
+    prefetched_seasons: dict[int, bool] = {}
+
+    def _on_before_pbp(target_season: int) -> bool:
+        if not need_shared_prefetch:
+            return False
+        if target_season in prefetched_seasons:
+            return prefetched_seasons[target_season]
+        rc_nf, nf_info = run_nflverse_prefetch_step(
+            root,
+            args,
+            runner,
+            season=target_season,
+            tables=prefetch_tables_mode,
+        )
+        steps["nflverse"] = nf_info
+        ok = rc_nf == 0
+        prefetched_seasons[target_season] = ok
+        return ok
+
     jitter_min = float(getattr(args, "league_jitter_min", 0.0) or 0.0)
     jitter_max = float(getattr(args, "league_jitter_max", 0.0) or 0.0)
     jitter_rng = rng or random.Random()
     circuit_breaker: dict[str, Any] = {"tripped": False, "reason": None, "league": None}
     fetched_active_count = 0
+    last_post_fetch_elapsed = 0.0
 
-    for slug in all_slugs:
-        if slug not in enabled_slugs:
-            leagues_report[slug] = {
-                "status": "SKIPPED_DISABLED",
-                "exitCode": 0,
-                "changed": False,
-            }
-            continue
+    with contextlib.ExitStack() as stack:
+        shared_public_file: Path | None = None
+        if not dry_run and not skip_fetch:
+            pub_tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix="jffl-espn-pub-"))
+            shared_public_file = Path(pub_tmp) / "shared-public.json"
 
-        if circuit_breaker["tripped"]:
-            leagues_report[slug] = {
-                "status": "SKIPPED_CIRCUIT_BREAKER",
-                "exitCode": 0,
-                "changed": False,
-                "reason": circuit_breaker["reason"],
-            }
-            continue
+        for slug in all_slugs:
+            if slug not in enabled_slugs:
+                leagues_report[slug] = {
+                    "status": "SKIPPED_DISABLED",
+                    "exitCode": 0,
+                    "changed": False,
+                }
+                continue
 
-        if fetched_active_count > 0 and not dry_run and jitter_max > 0:
-            lo = min(max(0.0, jitter_min), max(0.0, jitter_max))
-            hi = max(max(0.0, jitter_min), max(0.0, jitter_max))
-            wait_sec = jitter_rng.uniform(lo, hi) if hi > lo else lo
-            if wait_sec > 0:
-                if not json_only:
-                    say(f"[ALL] 风控错峰：等待 {wait_sec:.1f}s 后抓取下一盟 ({slug})...")
-                sleep_fn(wait_sec)
+            if circuit_breaker["tripped"]:
+                leagues_report[slug] = {
+                    "status": "SKIPPED_CIRCUIT_BREAKER",
+                    "exitCode": 0,
+                    "changed": False,
+                    "reason": circuit_breaker["reason"],
+                }
+                continue
 
-        if not json_only:
-            _sync_progress(f"[SYNC] 开始同步联盟: {slug}")
-        sub_vars = dict(vars(args))
-        sub_vars.update(
-            {
-                "league": slug,
-                "all_leagues": False,
-                "pack": False,
-                "deploy": False,
-                "summary_json": None,
-            }
-        )
-        rc, res = run_single_sync(
-            argparse.Namespace(**sub_vars),
-            runner=runner,
-            emit_protocol=False,
-            write_summary=False,
-            append_history=False,
-        )
-        fetched_active_count += 1
-        league_changed = bool(res.get("changed"))
-        any_changed = any_changed or league_changed
-        active_results.append((slug, rc, res))
-        if rc != 0:
-            failed_leagues.append((slug, rc))
-        leagues_report[slug] = {
-            "status": res.get("status") or ("SYNCED" if rc == 0 else "FAILED"),
-            "exitCode": rc,
-            "changed": league_changed,
-            "durationSec": res.get("durationSec"),
-            "steps": res.get("steps") or {},
-        }
-        trip_reason = _detect_circuit_breaker_reason(rc, res)
-        if trip_reason:
-            circuit_breaker = {"tripped": True, "reason": trip_reason, "league": slug}
+            if fetched_active_count > 0 and not dry_run and not skip_fetch and jitter_max > 0:
+                lo = min(max(0.0, jitter_min), max(0.0, jitter_max))
+                hi = max(max(0.0, jitter_min), max(0.0, jitter_max))
+                target_wait = jitter_rng.uniform(lo, hi) if hi > lo else lo
+                wait_sec = max(0.0, target_wait - last_post_fetch_elapsed)
+                if wait_sec > 0.05:
+                    if not json_only:
+                        say(
+                            f"[ALL] 风控错峰：已间隔 {last_post_fetch_elapsed:.1f}s，"
+                            f"补足等待 {wait_sec:.1f}s 后抓取下一盟 ({slug})..."
+                        )
+                    sleep_fn(wait_sec)
+                elif not json_only and target_wait > 0:
+                    say(
+                        f"[ALL] 风控错峰：距上次抓取已过 {last_post_fetch_elapsed:.1f}s，"
+                        f"无需额外等待直接抓取下一盟 ({slug})。"
+                    )
+
             if not json_only:
-                say(f"[ALL] 熔断触发（{slug}: {trip_reason}），立即中止剩余联盟抓取。")
+                _sync_progress(f"[SYNC] 开始同步联盟: {slug}")
+            sub_vars = dict(vars(args))
+            sub_vars.update(
+                {
+                    "league": slug,
+                    "all_leagues": False,
+                    "pack": False,
+                    "deploy": False,
+                    "summary_json": None,
+                }
+            )
+            league_t0 = mono_clock()
+            rc, res = run_single_sync(
+                argparse.Namespace(**sub_vars),
+                runner=runner,
+                emit_protocol=False,
+                write_summary=False,
+                append_history=False,
+                on_before_pbp=_on_before_pbp,
+                shared_public_file=shared_public_file,
+            )
+            league_elapsed = max(0.0, mono_clock() - league_t0)
+            fetch_step = (res.get("steps") or {}).get("fetch")
+            if isinstance(fetch_step, dict):
+                fetch_dur = float(fetch_step.get("durationSec") or 0.0)
+                last_post_fetch_elapsed = max(0.0, league_elapsed - fetch_dur)
+            else:
+                last_post_fetch_elapsed = 0.0
+
+            fetched_active_count += 1
+            league_changed = bool(res.get("changed"))
+            any_changed = any_changed or league_changed
+            active_results.append((slug, rc, res))
+            if rc != 0:
+                failed_leagues.append((slug, rc))
+            leagues_report[slug] = {
+                "status": res.get("status") or ("SYNCED" if rc == 0 else "FAILED"),
+                "exitCode": rc,
+                "changed": league_changed,
+                "durationSec": res.get("durationSec"),
+                "steps": res.get("steps") or {},
+            }
+            trip_reason = _detect_circuit_breaker_reason(rc, res)
+            if trip_reason:
+                circuit_breaker = {"tripped": True, "reason": trip_reason, "league": slug}
+                if not json_only:
+                    say(f"[ALL] 熔断触发（{slug}: {trip_reason}），立即中止剩余联盟抓取。")
 
     manifest_res = write_leagues_manifest(root, dry_run=dry_run)
     manifest_status = str(manifest_res.get("status") or "NO_CHANGE")
@@ -183,7 +240,7 @@ def run_multi_sync(
         res.get("status") == "SKIP_OUTSIDE_WINDOW" for _, _, res in active_results
     )
 
-    if not getattr(args, "skip_atlas", False):
+    if not skip_atlas:
         if dry_run:
             steps["atlas"] = {"status": "SKIPPED_DRY_RUN", "exitCode": 0}
         elif all_active_failed:
@@ -191,7 +248,16 @@ def run_multi_sync(
         elif all_outside_window:
             steps["atlas"] = {"status": "SKIP_OUTSIDE_WINDOW", "exitCode": 0}
         else:
-            atlas_info, atlas_changed = run_atlas_step(root, args, runner)
+            raw_arg_season = getattr(args, "season", None)
+            atlas_season = (
+                int(raw_arg_season)
+                if raw_arg_season is not None
+                else int(load_league_config(root).get("defaultSeason", 2026))
+            )
+            atlas_offline = (prefetch_tables_mode == "atlas") and bool(
+                prefetched_seasons.get(atlas_season, False)
+            )
+            atlas_info, atlas_changed = run_atlas_step(root, args, runner, offline=atlas_offline)
             steps["atlas"] = atlas_info
             if atlas_changed:
                 any_changed = True

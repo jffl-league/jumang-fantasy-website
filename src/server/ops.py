@@ -465,7 +465,11 @@ def build_ops_overview(
     paused = bool(config.pause_file is not None and config.pause_file.exists())
     site_dir_mode = "dist" if config.site_dir.name == "dist" else config.site_dir.name
 
-    store: JfflStore | None = JfflStore(config.db_path) if config.db_path.is_file() else None
+    store: JfflStore | None = (
+        JfflStore(config.db_path, readonly=True)
+        if (config.db_path.is_file() and config.db_path.stat().st_size > 0)
+        else None
+    )
     try:
         if store is not None:
             summary = store.status_summary()

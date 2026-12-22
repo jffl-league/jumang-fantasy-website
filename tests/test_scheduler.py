@@ -20,12 +20,16 @@ from src.espn.client import ESPN_BROWSER_HEADERS
 from src.pbp.nflverse import probe_release_etag
 from src.server import ServerConfig, create_app
 from src.server.scheduler import (
+    BJT_TZ,
     MAX_PROBE_RETRIES,
     POST_KICKOFF_MAX_HOURS,
     POST_KICKOFF_MIN_HOURS,
     RETRY_BACKOFF_RANGE_SECONDS,
+    WEEK_ROLLOVER_END_MIN,
+    WEEK_ROLLOVER_START_MIN,
     AutoSyncScheduler,
     compute_probe_start_utc,
+    compute_week_rollover_utc,
 )
 from src.sync_multi import run_multi_sync
 from tests.test_server import _asgi_get
@@ -225,6 +229,87 @@ class TestEspnAntiBanAndProbe(unittest.TestCase):
             self.assertTrue(payload["circuitBreaker"]["tripped"])
             self.assertEqual(payload["leagues"]["rookie"]["status"], "SKIPPED_CIRCUIT_BREAKER")
             self.assertEqual(payload["leagues"]["salarycap"]["status"], "SKIPPED_CIRCUIT_BREAKER")
+
+    def test_multi_sync_smart_jitter_subtracts_post_fetch_elapsed_and_skips_on_skip_fetch(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config" / "leagues").mkdir(parents=True)
+            (root / "config" / "rules").mkdir(parents=True)
+            (root / "config" / "league.json").write_text(
+                json.dumps({"defaultLeague": "elite", "leagues": ["elite", "rookie"]}),
+                encoding="utf-8",
+            )
+            (root / "config" / "rules" / "common.json").write_text("{}", encoding="utf-8")
+            for slug in ("elite", "rookie"):
+                (root / "config" / "leagues" / f"{slug}.json").write_text(
+                    json.dumps({"slug": slug, "syncEnabled": True}),
+                    encoding="utf-8",
+                )
+
+            # 1) League 1 took 27s total with 2s fetch -> 25s post-fetch >= 12s jitter -> 0 sleep
+            sleeps: list[float] = []
+            ticks = iter([100.0, 127.0, 130.0, 135.0])
+
+            def fake_slow_post(*_a: Any, **_kw: Any) -> tuple[int, dict[str, Any]]:
+                return 0, {
+                    "status": "SYNCED",
+                    "changed": True,
+                    "steps": {"fetch": {"durationSec": 2.0}},
+                }
+
+            args = argparse.Namespace(
+                root=str(root),
+                dry_run=False,
+                all_leagues=True,
+                league_jitter_min=12.0,
+                league_jitter_max=12.0,
+                json_only=True,
+            )
+            with (
+                mock.patch("src.sync.run_single_sync", side_effect=fake_slow_post),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc1 = run_multi_sync(
+                    args,
+                    runner=lambda _c, _d: (0, "", ""),
+                    sleep_fn=sleeps.append,
+                    mono_clock=lambda: next(ticks),
+                )
+            self.assertEqual(rc1, 0)
+            self.assertEqual(sleeps, [])
+
+            # 2) League 1 took 5s total with 2s fetch -> 3s post-fetch -> sleep remaining 9.0s
+            sleeps.clear()
+            ticks2 = iter([200.0, 205.0, 210.0, 212.0])
+            with (
+                mock.patch("src.sync.run_single_sync", side_effect=fake_slow_post),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc2 = run_multi_sync(
+                    args,
+                    runner=lambda _c, _d: (0, "", ""),
+                    sleep_fn=sleeps.append,
+                    mono_clock=lambda: next(ticks2),
+                )
+            self.assertEqual(rc2, 0)
+            self.assertEqual(sleeps, [9.0])
+
+            # 3) skip_fetch=True never sleeps
+            sleeps.clear()
+            args_skip = argparse.Namespace(**{**vars(args), "skip_fetch": True})
+            with (
+                mock.patch("src.sync.run_single_sync", side_effect=fake_slow_post),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc3 = run_multi_sync(
+                    args_skip,
+                    runner=lambda _c, _d: (0, "", ""),
+                    sleep_fn=sleeps.append,
+                )
+            self.assertEqual(rc3, 0)
+            self.assertEqual(sleeps, [])
 
 
 class TestAutoSyncScheduler(unittest.TestCase):
@@ -724,6 +809,142 @@ class TestAutoSyncScheduler(unittest.TestCase):
 
             self.assertEqual(outcome, ["synced"])
             self.assertEqual(sched.get_runtime_state().phase, "synced")
+
+    def test_tuesday_rollover_window_lifecycle_and_checkpoint_f(self) -> None:
+        from datetime import UTC
+
+        from src.server.scheduler import format_utc_iso, run_prod_sync_pipeline
+
+        tue_bjt = date(2026, 12, 22)
+        r1 = compute_week_rollover_utc(tue_bjt, season=2026)
+        r2 = compute_week_rollover_utc(tue_bjt, season=2026)
+        self.assertEqual(r1, r2)
+        r1_bjt = r1.replace(tzinfo=UTC).astimezone(BJT_TZ)
+        self.assertEqual(r1_bjt.date(), tue_bjt)
+        bjt_min = r1_bjt.hour * 60 + r1_bjt.minute
+        self.assertGreaterEqual(bjt_min, WEEK_ROLLOVER_START_MIN)
+        self.assertLessEqual(bjt_min, WEEK_ROLLOVER_END_MIN)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            mon = date(2026, 12, 21)
+            mon_ko = datetime(2026, 12, 22, 1, 15, 0)
+            thu = date(2026, 12, 24)
+            thu_ko = datetime(2026, 12, 25, 1, 15, 0)
+            sync_calls = 0
+
+            def fake_sync() -> dict[str, Any]:
+                nonlocal sync_calls
+                sync_calls += 1
+                return {"status": "SYNCED", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(mon, mon_ko), (thu, thu_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"mnf"'},
+                sync_runner=fake_sync,
+            )
+
+            # Monday MNF completes at its post-kickoff probe window (~12:45-13:45 BJT)
+            mnf_start = compute_probe_start_utc(mon, mon_ko, season=2026)
+            self.assertEqual(sched.run_once(now_utc=mnf_start), "synced")
+            self.assertEqual(sync_calls, 1)
+
+            # Tuesday 14:00 BJT (06:00 UTC) waits specifically for Tuesday rollover window
+            self.assertEqual(
+                sched.run_once(now_utc=datetime(2026, 12, 22, 6, 0, 0)), "waiting_window"
+            )
+            st_wait = sched.get_runtime_state()
+            self.assertEqual(st_wait.target_gameday, "2026-12-22")
+            self.assertEqual(st_wait.next_check_at_utc, format_utc_iso(r1))
+
+            # At rollover window -> triggers week_rollover and persists lastWeekRolloverDate
+            self.assertEqual(sched.run_once(now_utc=r1), "week_rollover")
+            self.assertEqual(sync_calls, 2)
+            self.assertEqual(sched.get_runtime_state().phase, "week_rollover")
+            persisted = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted.get("lastWeekRolloverDate"), "2026-12-22")
+
+            # Later Tuesday tick does not repeat rollover
+            self.assertEqual(sched.run_once(now_utc=r1 + timedelta(minutes=30)), "waiting_window")
+            self.assertEqual(sync_calls, 2)
+            self.assertEqual(sched.get_runtime_state().target_gameday, "2026-12-24")
+
+            # Off-season Tuesday (no game in past 3 days) stays idle
+            off_sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "off" / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [
+                    (date(2026, 12, 10), datetime(2026, 12, 11, 1, 15))
+                ],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": None},
+                sync_runner=fake_sync,
+            )
+            self.assertEqual(off_sched.run_once(now_utc=r1), "idle")
+            self.assertEqual(sync_calls, 2)
+
+            # run_prod_sync_pipeline passes --checkpoint F when requested
+            seen_cmds: list[list[str]] = []
+
+            def _fake_run(cmd: list[str], **_kw: Any) -> Any:
+                seen_cmds.append(list(cmd))
+                return mock.Mock(
+                    returncode=0,
+                    stdout='SYNC_RESULT {"status":"NO_CHANGE","changed":false}\n',
+                    stderr="",
+                )
+
+            with (
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_run),
+                mock.patch("src.server.scheduler.ingest_workspace"),
+            ):
+                run_prod_sync_pipeline(root, root / "cp" / "prod.db", checkpoint="F")
+            self.assertEqual(len(seen_cmds), 1)
+            self.assertIn("--ignore-window", seen_cmds[0])
+            self.assertNotIn("--force", seen_cmds[0])
+            self.assertIn("--checkpoint", seen_cmds[0])
+            idx = seen_cmds[0].index("--checkpoint")
+            self.assertEqual(seen_cmds[0][idx + 1], "F")
+
+            # NO_CHANGE with existing prod.db/dev.db skips build:web and ingest_workspace
+            cp_dir = root / "cp"
+            cp_dir.mkdir(parents=True, exist_ok=True)
+            prod_db = cp_dir / "prod.db"
+            dev_db = cp_dir / "dev.db"
+            prod_db.write_bytes(b"sqlite")
+            dev_db.write_bytes(b"sqlite")
+            no_change_cmds: list[list[str]] = []
+
+            def _fake_nc(cmd: list[str], **_kw: Any) -> Any:
+                no_change_cmds.append(list(cmd))
+                return mock.Mock(
+                    returncode=0,
+                    stdout='SYNC_RESULT {"status":"NO_CHANGE","changed":false}\n',
+                    stderr="",
+                )
+
+            with (
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_nc),
+                mock.patch("src.server.scheduler.ingest_workspace") as mock_ingest,
+            ):
+                run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
+            self.assertEqual(len(no_change_cmds), 1)
+            mock_ingest.assert_not_called()
+
+            # Missing prod.db still triggers initial ingest even when changed=False
+            prod_db.unlink()
+            with (
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_nc),
+                mock.patch("src.server.scheduler.ingest_workspace") as mock_ingest2,
+            ):
+                run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
+            self.assertEqual(mock_ingest2.call_count, 1)
+            self.assertEqual(mock_ingest2.call_args.kwargs["db_path"], prod_db)
 
 
 if __name__ == "__main__":

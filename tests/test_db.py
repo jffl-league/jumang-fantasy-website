@@ -316,6 +316,72 @@ class TestJfflDb(unittest.TestCase):
             self.assertEqual(status["journalMode"].lower(), "wal")
             self.assertEqual(status["counts"]["atlas_players"], 3)
 
+    def test_ingest_incremental_skips_unchanged_docs_and_atlas_and_reingests_on_shard_change(
+        self,
+    ) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ws"
+            db_path = Path(tmp) / "inc.db"
+            _build_synthetic_workspace(root)
+
+            first = ingest_workspace(root, db_path=db_path)
+            self.assertEqual(first["docsSkipped"], 0)
+            self.assertFalse(first["atlasSkipped"])
+            self.assertEqual(first["atlasPlayers"], 3)
+
+            with mock.patch.object(
+                JfflStore, "upsert_atlas_players", side_effect=AssertionError("should skip atlas")
+            ):
+                second = ingest_workspace(root, db_path=db_path)
+            self.assertTrue(second["atlasSkipped"])
+            self.assertEqual(second["atlasPlayers"], 3)
+            self.assertEqual(second["docsSkipped"], first["sharedDocs"] + first["leagueDocs"])
+
+            # Mutate a single player inside players-qb.json without touching atlas-index.json
+            qb_path = root / "preview-fusion" / "atlas" / "data" / "players-qb.json"
+            qb_doc = json.loads(qb_path.read_text(encoding="utf-8"))
+            qb_doc["players"][0]["team"] = "PHI"
+            qb_path.write_text(json.dumps(qb_doc, ensure_ascii=False), encoding="utf-8")
+
+            third = ingest_workspace(root, db_path=db_path)
+            self.assertFalse(third["atlasSkipped"])
+            self.assertEqual(third["atlasPlayers"], 3)
+            with JfflStore(db_path) as store:
+                burrow = store.get_atlas_player("p-burrow")
+                self.assertIsNotNone(burrow)
+                assert burrow is not None
+                self.assertEqual(burrow["team"], "PHI")
+
+    def test_readonly_store_blocks_writes_and_raw_atlas_bundle_matches(self) -> None:
+        import sqlite3
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ws"
+            db_path = Path(tmp) / "ro.db"
+            _build_synthetic_workspace(root)
+            ingest_workspace(root, db_path=db_path)
+
+            with mock.patch("src.db.store.ensure_schema") as mock_schema:
+                with JfflStore(db_path, readonly=True) as ro:
+                    mock_schema.assert_not_called()
+                    self.assertTrue(ro.readonly)
+                    with self.assertRaises(sqlite3.OperationalError):
+                        ro.set_meta("should_fail", "1")
+                    raw_pair = ro.get_atlas_position_bundle_raw("QB", season=2026)
+                    self.assertIsNotNone(raw_pair)
+                    assert raw_pair is not None
+                    raw_json, raw_digest = raw_pair
+                    parsed_raw = json.loads(raw_json)
+                    parsed_dict = ro.get_atlas_position_bundle("QB", season=2026)
+                    self.assertEqual(parsed_raw, parsed_dict)
+                    fast_tag = ro.get_atlas_position_etag_digest("QB", season=2026)
+                    self.assertIsNotNone(fast_tag)
+                    assert fast_tag is not None
+                    self.assertEqual(fast_tag[1], raw_digest)
+
 
 if __name__ == "__main__":
     unittest.main()

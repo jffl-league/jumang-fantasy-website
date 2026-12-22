@@ -130,6 +130,12 @@
           tone: 'ok',
           hint: '周四开新周轻量刷新已完成，继续等待后续赛程',
         };
+      case 'week_rollover':
+        return {
+          label: '已完成周二翻周收官',
+          tone: 'ok',
+          hint: '周二 16:00 ESPN 翻周后已完成收官同步并放出下周赛程',
+        };
       case 'cooldown_rate_limit':
         return {
           label: '限流冷却中',

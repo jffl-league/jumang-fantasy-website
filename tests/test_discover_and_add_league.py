@@ -300,7 +300,7 @@ class TestDiscoverAndAddLeague(unittest.TestCase):
                 "teams": [{"id": 1}, {"id": 2}],
             }
 
-            def fake_fetch(_season: int, week_arg: int | None, *_rest):
+            def fake_fetch(_season: int, week_arg: int | None, *_rest, **_kw):
                 seen_week_args.append(week_arg)
                 return json.dumps(payload).encode("utf-8")
 
@@ -309,6 +309,7 @@ class TestDiscoverAndAddLeague(unittest.TestCase):
                 mock.patch.dict(os.environ, {"ESPN_SWID": "{TEST}", "ESPN_S2": "s2test"}),
                 mock.patch.object(espn_cli, "fetch_league_payload", side_effect=fake_fetch),
                 mock.patch.object(espn_cli, "fetch_scoreboard", return_value=(16, [])),
+                mock.patch.object(espn_cli, "fetch_nfl_injuries", return_value={}),
                 contextlib.redirect_stdout(buf),
             ):
                 rc = espn_cli.main(

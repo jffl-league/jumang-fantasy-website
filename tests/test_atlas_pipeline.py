@@ -734,6 +734,51 @@ class TestAtlasPipeline(unittest.TestCase):
             self.assertTrue(res3["changed"])
             self.assertEqual(res3["inputsSha256"], res1["inputsSha256"])
 
+            # 3b) Fast fingerprint shortcut skips inspect_season completely when not forced
+            from unittest import mock
+
+            with mock.patch(
+                "src.atlas.builder.inspect_season",
+                side_effect=AssertionError("should not scan parquets"),
+            ):
+                res_fast = build_atlas(root, 2026, offline=True)
+            self.assertEqual(res_fast["status"], "NO_CHANGE")
+            self.assertFalse(res_fast["changed"])
+            self.assertEqual(res_fast["inputsSha256"], res1["inputsSha256"])
+
+            # 3c) force=True bypasses fast shortcut and invokes inspect_season
+            with mock.patch(
+                "src.atlas.builder.inspect_season",
+                side_effect=RuntimeError("inspect-called"),
+            ) as mock_inspect:
+                with self.assertRaisesRegex(RuntimeError, "inspect-called"):
+                    build_atlas(root, 2026, offline=True, force=True)
+            mock_inspect.assert_called_once()
+
+            # 3d) Absent optional table status normalizes identically across offline/online
+            from src.atlas.builder import compute_atlas_inputs_sha256, load_league_scoring_map
+
+            smap = load_league_scoring_map(root)
+            sha_local = compute_atlas_inputs_sha256(
+                2026,
+                {
+                    "pbp": {"status": "ok", "sha256": "abc", "bytes": 10},
+                    "pbp_participation": {"status": "missing_local", "sha256": "", "bytes": 0},
+                },
+                smap,
+                "elite",
+            )
+            sha_upstream = compute_atlas_inputs_sha256(
+                2026,
+                {
+                    "pbp": {"status": "ok", "sha256": "abc", "bytes": 10},
+                    "pbp_participation": {"status": "missing_upstream", "sha256": "", "bytes": 0},
+                },
+                smap,
+                "elite",
+            )
+            self.assertEqual(sha_local, sha_upstream)
+
             # 4) Updating a league's scoring rule invalidates fingerprint and rebuilds
             rookie_scoring = root / "preview-fusion" / "data" / "rookie" / "scoring.json"
             rookie_doc = json.loads(rookie_scoring.read_text(encoding="utf-8"))

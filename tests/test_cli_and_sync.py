@@ -710,6 +710,211 @@ class TestCliAndSync(unittest.TestCase):
             payload = json.loads(out.strip())
             self.assertEqual(payload, {"fd": False, "mode": False, "keep": "1"})
 
+    def test_sync_all_leagues_prefetches_shared_nflverse_once_and_uses_offline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            prefetch_cmds: list[list[str]] = []
+            pbp_cmds: list[list[str]] = []
+            atlas_cmds: list[list[str]] = []
+
+            def _runner(cmd, _cwd):
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "pbp" and "--sync-cache-only" in cmd:
+                        prefetch_cmds.append(cmd)
+                        return (
+                            0,
+                            'SYNC_RESULT {"status": "CACHED", "tables": "atlas", "downloaded": [], "cached": ["pbp", "games", "players"]}\n',
+                            "",
+                        )
+                    if sub == "pbp":
+                        pbp_cmds.append(cmd)
+                        return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                    if sub == "atlas":
+                        atlas_cmds.append(cmd)
+                        return 0, '{"status": "NO_CHANGE", "changed": false}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                return 0, "NO_CHANGE\n", ""
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(
+                    _make_args(root, all_leagues=True, force=True, skip_fetch=True, skip_long=True),
+                    runner=_runner,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(prefetch_cmds), 1)
+            self.assertIn("atlas", prefetch_cmds[0])
+            self.assertNotIn("--force", prefetch_cmds[0])
+            self.assertEqual(len(pbp_cmds), 2)
+            self.assertTrue(all("--offline" in c for c in pbp_cmds))
+            self.assertEqual(len(atlas_cmds), 1)
+            self.assertIn("--offline", atlas_cmds[0])
+            res = _last_sync_result(buf.getvalue())
+            self.assertEqual(res["steps"]["nflverse"]["status"], "CACHED")
+            md = render_step_summary_markdown(res)
+            self.assertIn("| `nflverse` |", md)
+
+            # --skip-atlas prefetches core tables only
+            prefetch_cmds.clear()
+            pbp_cmds.clear()
+            atlas_cmds.clear()
+            buf_core = io.StringIO()
+            with contextlib.redirect_stdout(buf_core):
+                rc_core = sync.run_sync(
+                    _make_args(
+                        root,
+                        all_leagues=True,
+                        skip_fetch=True,
+                        skip_long=True,
+                        skip_atlas=True,
+                    ),
+                    runner=_runner,
+                )
+            self.assertEqual(rc_core, 0)
+            self.assertEqual(len(prefetch_cmds), 1)
+            self.assertIn("core", prefetch_cmds[0])
+            self.assertTrue(all("--offline" in c for c in pbp_cmds))
+            self.assertEqual(atlas_cmds, [])
+
+    def test_sync_all_leagues_skips_prefetch_outside_window_and_falls_back_on_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            prefetch_calls = 0
+
+            def _outside_runner(cmd, _cwd):
+                nonlocal prefetch_calls
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "pbp" and "--sync-cache-only" in cmd:
+                        prefetch_calls += 1
+                    if sub == "fetch":
+                        return 0, 'SYNC_RESULT {"status": "SKIP_OUTSIDE_WINDOW"}\n', ""
+                return 0, "", ""
+
+            buf_out = io.StringIO()
+            with contextlib.redirect_stdout(buf_out):
+                rc_out = sync.run_sync(
+                    _make_args(root, all_leagues=True),
+                    runner=_outside_runner,
+                )
+            self.assertEqual(rc_out, 0)
+            self.assertEqual(prefetch_calls, 0)
+            self.assertNotIn("nflverse", _last_sync_result(buf_out.getvalue())["steps"])
+
+            # Prefetch failure falls back gracefully to non-offline downstream pbp/atlas
+            pbp_cmds: list[list[str]] = []
+            atlas_cmds: list[list[str]] = []
+
+            def _fail_prefetch_runner(cmd, _cwd):
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "pbp" and "--sync-cache-only" in cmd:
+                        return 4, 'SYNC_RESULT {"status": "NETWORK_ERROR", "exitCode": 4}\n', ""
+                    if sub == "pbp":
+                        pbp_cmds.append(cmd)
+                        return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                    if sub == "atlas":
+                        atlas_cmds.append(cmd)
+                        return 0, '{"status": "NO_CHANGE", "changed": false}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                return 0, "NO_CHANGE\n", ""
+
+            buf_fb = io.StringIO()
+            with contextlib.redirect_stdout(buf_fb):
+                rc_fb = sync.run_sync(
+                    _make_args(root, all_leagues=True, skip_fetch=True, skip_long=True),
+                    runner=_fail_prefetch_runner,
+                )
+            self.assertEqual(rc_fb, 0)
+            self.assertEqual(len(pbp_cmds), 2)
+            self.assertTrue(all("--offline" not in c for c in pbp_cmds))
+            self.assertEqual(len(atlas_cmds), 1)
+            self.assertNotIn("--offline", atlas_cmds[0])
+            res_fb = _last_sync_result(buf_fb.getvalue())
+            self.assertEqual(res_fb["steps"]["nflverse"]["status"], "NETWORK_ERROR")
+            self.assertTrue(res_fb["steps"]["nflverse"]["nonBlocking"])
+
+    def test_sync_ignore_window_only_skips_fetch_window_and_preserves_downstream_caches(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seen_cmds: list[list[str]] = []
+
+            def _runner(cmd, _cwd):
+                seen_cmds.append(cmd)
+                if "src.cli" in cmd:
+                    sub = cmd[cmd.index("src.cli") + 1]
+                    if sub == "fetch":
+                        return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "D"}\n', ""
+                    return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+                return 0, "NO_CHANGE\n", ""
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sync.run_sync(
+                    _make_args(root, ignore_window=True, force=False),
+                    runner=_runner,
+                )
+            self.assertEqual(rc, 0)
+            fetch_cmd = next(
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "fetch"
+            )
+            pbp_cmd = next(
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "pbp"
+            )
+            long_cmd = next(c for c in seen_cmds if "src.cli" not in c)
+            self.assertIn("--force", fetch_cmd)
+            self.assertNotIn("--force", pbp_cmd)
+            self.assertNotIn("--force", long_cmd)
+
+            seen_cmds.clear()
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = sync.run_sync(
+                    _make_args(root, force=True),
+                    runner=_runner,
+                )
+            self.assertEqual(rc2, 0)
+            fetch_cmd2 = next(
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "fetch"
+            )
+            pbp_cmd2 = next(
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "pbp"
+            )
+            long_cmd2 = next(c for c in seen_cmds if "src.cli" not in c)
+            self.assertIn("--force", fetch_cmd2)
+            self.assertIn("--force", pbp_cmd2)
+            self.assertIn("--force", long_cmd2)
+
+    def test_sync_all_leagues_shares_public_file_and_cleans_up(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            shared_paths: list[str] = []
+
+            def _runner(cmd, _cwd):
+                if "src.cli" in cmd and cmd[cmd.index("src.cli") + 1] == "fetch":
+                    idx = cmd.index("--shared-public-file")
+                    shared_paths.append(cmd[idx + 1])
+                    return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "E"}\n', ""
+                return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = sync.run_sync(
+                    _make_args(
+                        root, all_leagues=True, skip_pbp=True, skip_long=True, skip_atlas=True
+                    ),
+                    runner=_runner,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(shared_paths), 2)
+            self.assertEqual(shared_paths[0], shared_paths[1])
+            self.assertFalse(Path(shared_paths[0]).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -9,7 +10,7 @@ from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Any
 
-from src.common.io import sha256_file
+from src.common.io import atomic_write, sha256_file
 from src.common.protocol import redact, say
 
 GITHUB_API = "https://api.github.com/repos/nflverse/nflverse-data"
@@ -44,6 +45,8 @@ ATLAS_TABLES: tuple[str, ...] = (
 )
 OPTIONAL_TABLES: frozenset[str] = frozenset({"pbp_participation", "ftn_charting", "snap_counts"})
 CACHE_DIR = "_pbp_cache"
+META_CACHE_FILE = ".nflverse-meta.json"
+OPTIONAL_MISSING_COOLDOWN_SECONDS = 12 * 3600
 RATE_LIMIT_CODES = (403, 429)
 DEFAULT_DOWNLOAD_RETRIES = 3
 RETRY_BACKOFF_SECONDS: tuple[float, ...] = (2.0, 5.0)
@@ -185,6 +188,85 @@ def _http_fingerprint(headers: Any) -> str | None:
     return None
 
 
+def _extract_etag(headers: Any) -> str | None:
+    etag = str(headers.get("ETag") or headers.get("etag") or "").strip()
+    return etag or None
+
+
+def _load_meta_cache(cache_dir: Path) -> dict[str, dict[str, Any]]:
+    """安全读取 _pbp_cache/.nflverse-meta.json（缺失或损坏时返回空字典）。"""
+    path = cache_dir / META_CACHE_FILE
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    files = raw.get("files")
+    if not isinstance(files, dict):
+        return {}
+    return {str(k): dict(v) for k, v in files.items() if isinstance(v, dict)}
+
+
+def _save_meta_cache(cache_dir: Path, entries: dict[str, dict[str, Any]]) -> None:
+    """原子写出 _pbp_cache/.nflverse-meta.json（只读目录等 IO 异常静默忽略）。"""
+    path = cache_dir / META_CACHE_FILE
+    payload = {"schemaVersion": 1, "files": entries}
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        atomic_write(
+            path,
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            validate_json=True,
+        )
+    except OSError:
+        pass
+
+
+def _cached_sha256(dest: Path, entry: dict[str, Any] | None) -> str:
+    """命中 (size, mtimeNs) 时复用已缓存 sha256，避免对大 parquet 重复做全量哈希。"""
+    if entry is not None:
+        try:
+            st = dest.stat()
+        except OSError:
+            return sha256_file(dest)
+        cached = entry.get("sha256")
+        if (
+            isinstance(cached, str)
+            and len(cached) == 64
+            and entry.get("size") == st.st_size
+            and entry.get("mtimeNs") == st.st_mtime_ns
+        ):
+            return cached
+    return sha256_file(dest)
+
+
+def _update_file_meta(
+    entry: dict[str, Any],
+    dest: Path,
+    digest: str,
+    *,
+    http_fp: str | None = None,
+    etag: str | None = None,
+    api_fp: str | None = None,
+) -> None:
+    """更新缓存条目元数据并清除历史缺失冷却标记。"""
+    st = dest.stat()
+    entry["size"] = st.st_size
+    entry["mtimeNs"] = st.st_mtime_ns
+    entry["sha256"] = digest
+    entry.pop("missingAt", None)
+    entry.pop("missingStatus", None)
+    if http_fp:
+        entry["httpFingerprint"] = http_fp
+    if etag:
+        entry["etag"] = etag
+    if api_fp:
+        entry["apiFingerprint"] = api_fp
+
+
 def _probe_via_direct_head(
     tag: str,
     name: str,
@@ -314,32 +396,103 @@ def probe_release_etag(
     return _probe_via_direct_head(tag, name, prev_etag=prev_etag, timeout=timeout, session=session)
 
 
-def download_direct(session, tag: str, name: str, dest: Path) -> bool:
-    """不消耗 GitHub REST API 配额，直接从 Releases 下载页面通道获取文件。"""
+def download_direct(
+    session,
+    tag: str,
+    name: str,
+    dest: Path,
+    *,
+    cache_entry: dict[str, Any] | None = None,
+) -> bool:
+    """不消耗 GitHub REST API 配额，直接从 Releases 下载页面通道获取文件（支持 HEAD/ETag 短路）。"""
     url = f"{GITHUB_RELEASE_BASE}/{tag}/{name}"
+    base_headers: dict[str, str] = {"User-Agent": "jffl-fantasy-web/1.0"}
+
+    if dest.exists() and cache_entry is not None and hasattr(session, "head"):
+        prev_fp = cache_entry.get("httpFingerprint")
+        prev_etag = cache_entry.get("etag")
+        prev_size = cache_entry.get("size")
+        if prev_fp or prev_etag:
+            head_headers = dict(base_headers)
+            if isinstance(prev_etag, str) and prev_etag:
+                head_headers["If-None-Match"] = prev_etag
+            try:
+                head_resp = session.head(
+                    url, headers=head_headers, timeout=15, allow_redirects=True
+                )
+            except Exception:
+                head_resp = None
+            if head_resp is not None:
+                h_code = int(head_resp.status_code)
+                if h_code == 404:
+                    raise AssetNotFoundError(f"asset 未找到 (HTTP 404): {name} @ {tag}")
+                local_size = dest.stat().st_size
+                if h_code == 304 and (prev_size is None or local_size == prev_size):
+                    return False
+                if 200 <= h_code < 300:
+                    h_headers = head_resp.headers or {}
+                    cl_raw = h_headers.get("Content-Length")
+                    size_ok = True
+                    if cl_raw is not None and str(cl_raw).isdigit():
+                        size_ok = int(cl_raw) == local_size
+                    head_fp = _http_fingerprint(h_headers)
+                    head_etag = _extract_etag(h_headers)
+                    if head_fp and prev_fp and head_fp == prev_fp and size_ok:
+                        if head_etag:
+                            cache_entry["etag"] = head_etag
+                        return False
+
+    get_headers = dict(base_headers)
+    if dest.exists() and cache_entry is not None:
+        cached_etag = cache_entry.get("etag")
+        if isinstance(cached_etag, str) and cached_etag:
+            get_headers["If-None-Match"] = cached_etag
+
     resp = session.get(
         url,
         timeout=(15, 90),
         stream=True,
-        headers={"User-Agent": "jffl-fantasy-web/1.0"},
+        headers=get_headers,
         allow_redirects=True,
     )
+    if resp.status_code == 304 and dest.exists():
+        return False
     if resp.status_code == 404:
         raise AssetNotFoundError(f"asset 未找到 (HTTP 404): {name} @ {tag}")
     resp.raise_for_status()
-    cl = resp.headers.get("Content-Length")
-    expected_size = int(cl) if cl and cl.isdigit() else None
+    resp_headers = resp.headers or {}
+    cl = resp_headers.get("Content-Length")
+    expected_size = int(cl) if cl and str(cl).isdigit() else None
+    resp_fp = _http_fingerprint(resp_headers)
+    resp_etag = _extract_etag(resp_headers)
     tmp = dest.with_name(dest.name + ".tmp")
     _stream_to_file(resp, tmp, expected_size, label=name)
-    if dest.exists() and sha256_file(tmp) == sha256_file(dest):
+    tmp_sha = sha256_file(tmp)
+    if dest.exists() and tmp_sha == _cached_sha256(dest, cache_entry):
         tmp.unlink(missing_ok=True)
+        if cache_entry is not None:
+            _update_file_meta(cache_entry, dest, tmp_sha, http_fp=resp_fp, etag=resp_etag)
         return False
     os.replace(tmp, dest)
+    if cache_entry is not None:
+        _update_file_meta(cache_entry, dest, tmp_sha, http_fp=resp_fp, etag=resp_etag)
     return True
 
 
-def download_asset(session, tag: str, name: str, dest: Path) -> bool:
-    """优先带令牌走 GitHub Releases API；若遇 403/429 限流自动回退直链下载。"""
+def download_asset(
+    session,
+    tag: str,
+    name: str,
+    dest: Path,
+    *,
+    cache_entry: dict[str, Any] | None = None,
+    prefer_direct: bool = False,
+    rate_limit_state: dict[str, bool] | None = None,
+) -> bool:
+    """优先带令牌走 GitHub Releases API；若遇 403/429 限流自动回退直链下载并记住限流状态。"""
+    if prefer_direct or (rate_limit_state is not None and rate_limit_state.get("apiRateLimited")):
+        return download_direct(session, tag, name, dest, cache_entry=cache_entry)
+
     token = _github_token()
     rel = session.get(
         GITHUB_API + "/releases/tags/" + tag,
@@ -347,8 +500,10 @@ def download_asset(session, tag: str, name: str, dest: Path) -> bool:
         headers=_api_headers("application/vnd.github+json", token),
     )
     if rel.status_code in RATE_LIMIT_CODES:
+        if rate_limit_state is not None:
+            rate_limit_state["apiRateLimited"] = True
         say("[PBP] GitHub API 限流 (HTTP %d)，切换 Releases 直链下载 %s" % (rel.status_code, name))
-        return download_direct(session, tag, name, dest)
+        return download_direct(session, tag, name, dest, cache_entry=cache_entry)
     if rel.status_code == 404:
         raise AssetNotFoundError(f"release tag 未找到 (HTTP 404): {name} @ {tag}")
     rel.raise_for_status()
@@ -357,9 +512,22 @@ def download_asset(session, tag: str, name: str, dest: Path) -> bool:
     if not asset:
         raise AssetNotFoundError("asset 未找到: " + name + " @ " + tag)
 
-    if dest.exists() and asset.get("digest", "").startswith("sha256:"):
-        want = asset["digest"].split(":", 1)[1]
-        if sha256_file(dest) == want:
+    digest_str = str(asset.get("digest") or "").strip()
+    api_fp = digest_str or f"{asset.get('updated_at', '')}|{asset.get('size', '')}"
+    if dest.exists() and digest_str.startswith("sha256:"):
+        want = digest_str.split(":", 1)[1]
+        if _cached_sha256(dest, cache_entry) == want:
+            if cache_entry is not None:
+                _update_file_meta(cache_entry, dest, want, api_fp=api_fp)
+            return False
+    elif (
+        dest.exists()
+        and cache_entry is not None
+        and api_fp
+        and cache_entry.get("apiFingerprint") == api_fp
+    ):
+        expected_sz = asset.get("size")
+        if not expected_sz or int(expected_sz) == dest.stat().st_size:
             return False
 
     resp = session.get(
@@ -369,18 +537,23 @@ def download_asset(session, tag: str, name: str, dest: Path) -> bool:
         headers=_api_headers("application/octet-stream", token),
     )
     if resp.status_code in RATE_LIMIT_CODES:
+        if rate_limit_state is not None:
+            rate_limit_state["apiRateLimited"] = True
         say(
             "[PBP] GitHub asset 限流 (HTTP %d)，切换 Releases 直链下载 %s"
             % (resp.status_code, name)
         )
-        return download_direct(session, tag, name, dest)
+        return download_direct(session, tag, name, dest, cache_entry=cache_entry)
     if resp.status_code == 404:
         raise AssetNotFoundError(f"asset 未找到 (HTTP 404): {name} @ {tag}")
     resp.raise_for_status()
     tmp = dest.with_name(dest.name + ".tmp")
     expected = int(asset["size"]) if asset.get("size") else None
     _stream_to_file(resp, tmp, expected, label=name)
+    tmp_sha = sha256_file(tmp)
     os.replace(tmp, dest)
+    if cache_entry is not None:
+        _update_file_meta(cache_entry, dest, tmp_sha, api_fp=api_fp)
     return True
 
 
@@ -403,13 +576,16 @@ def ensure_parquet(
     session: Any = None,
     retries: int = DEFAULT_DOWNLOAD_RETRIES,
     sleep_fn: Callable[[float], None] = time.sleep,
+    rate_limit_state: dict[str, bool] | None = None,
+    now_fn: Callable[[], float] = time.time,
+    missing_cooldown_sec: float = OPTIONAL_MISSING_COOLDOWN_SECONDS,
 ) -> tuple[dict[str, Path], dict[str, bool], dict[str, Any]]:
     """下载/缓存指定 nflverse parquet 表，返回 (paths, changed, meta)。"""
     selected = _validate_table_keys(tables or CORE_TABLES)
     optional_set = set(optional_tables or ())
     cache = resolve_pbp_cache_dir(root)
     cache.mkdir(parents=True, exist_ok=True)
-    _ = force
+    meta_cache = _load_meta_cache(cache)
 
     paths: dict[str, Path] = {}
     changed: dict[str, bool] = {}
@@ -425,7 +601,7 @@ def ensure_parquet(
                 changed[key] = False
                 meta[key] = {
                     "file": rel_path,
-                    "sha256": sha256_file(dest),
+                    "sha256": _cached_sha256(dest, meta_cache.get(name)),
                     "bytes": dest.stat().st_size,
                     "status": "cached",
                 }
@@ -447,6 +623,8 @@ def ensure_parquet(
         import requests
 
         active_session = requests.Session()
+    rl_state = rate_limit_state if rate_limit_state is not None else {"apiRateLimited": False}
+    meta_dirty = False
     last_err: Exception | None = None
     total = len(selected)
     try:
@@ -454,12 +632,34 @@ def ensure_parquet(
             name = ASSET_NAME[key].format(season=season)
             dest = cache / name
             rel_path = _rel_display_path(root, dest)
+            entry = dict(meta_cache.get(name) or {})
+
+            if not force and key in optional_set and not dest.exists():
+                missing_at = entry.get("missingAt")
+                if isinstance(missing_at, (int, float)) and not isinstance(missing_at, bool):
+                    age_sec = now_fn() - float(missing_at)
+                    if 0 <= age_sec < missing_cooldown_sec:
+                        changed[key] = False
+                        meta[key] = {
+                            "file": rel_path,
+                            "status": str(entry.get("missingStatus") or "missing_upstream"),
+                            "optional": True,
+                            "reason": "cooldown_cached_404",
+                        }
+                        _progress(f"[PBP] [{idx}/{total}] {key} 命中 404 冷却缓存，跳过远端探测")
+                        continue
+
             t0 = time.monotonic()
             _progress(f"[PBP] [{idx}/{total}] 检查/拉取 {key} ({name})...")
             try:
                 was_new = _run_with_retry(
-                    lambda k=key, n=name, d=dest: download_asset(
-                        active_session, RELEASE_TAG[k], n, d
+                    lambda k=key, n=name, d=dest, ce=entry: download_asset(
+                        active_session,
+                        RELEASE_TAG[k],
+                        n,
+                        d,
+                        cache_entry=ce,
+                        rate_limit_state=rl_state,
                     ),
                     label=name,
                     retries=retries,
@@ -478,6 +678,11 @@ def ensure_parquet(
                     status = (
                         "missing_upstream" if isinstance(e, AssetNotFoundError) else "unavailable"
                     )
+                    if isinstance(e, AssetNotFoundError):
+                        entry["missingAt"] = now_fn()
+                        entry["missingStatus"] = status
+                        meta_cache[name] = entry
+                        meta_dirty = True
                     reason = redact(f"{type(e).__name__}: {e}", token)
                     meta[key] = {
                         "file": rel_path,
@@ -493,12 +698,16 @@ def ensure_parquet(
                 else:
                     raise
             size_bytes = dest.stat().st_size
+            digest = _cached_sha256(dest, entry)
+            _update_file_meta(entry, dest, digest)
+            meta_cache[name] = entry
+            meta_dirty = True
             elapsed = time.monotonic() - t0
             changed[key] = was_new
             paths[key] = dest
             meta[key] = {
                 "file": rel_path,
-                "sha256": sha256_file(dest),
+                "sha256": digest,
                 "bytes": size_bytes,
                 "status": status,
             }
@@ -515,6 +724,8 @@ def ensure_parquet(
                 )
             )
     finally:
+        if meta_dirty:
+            _save_meta_cache(cache, meta_cache)
         if owns_session:
             close_fn = getattr(active_session, "close", None)
             if callable(close_fn):
@@ -538,6 +749,9 @@ def ensure_atlas_parquet(
     session: Any = None,
     retries: int = DEFAULT_DOWNLOAD_RETRIES,
     sleep_fn: Callable[[float], None] = time.sleep,
+    rate_limit_state: dict[str, bool] | None = None,
+    now_fn: Callable[[], float] = time.time,
+    missing_cooldown_sec: float = OPTIONAL_MISSING_COOLDOWN_SECONDS,
 ) -> tuple[dict[str, Path], dict[str, bool], dict[str, Any]]:
     """拉取/缓存图鉴所需的全部 nflverse 表，可选扩展表缺失时自动优雅降级。"""
     return ensure_parquet(
@@ -550,4 +764,7 @@ def ensure_atlas_parquet(
         session=session,
         retries=retries,
         sleep_fn=sleep_fn,
+        rate_limit_state=rate_limit_state,
+        now_fn=now_fn,
+        missing_cooldown_sec=missing_cooldown_sec,
     )

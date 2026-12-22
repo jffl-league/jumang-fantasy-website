@@ -190,6 +190,93 @@ def sync_projection(side_dst, side_src, match, baseline_synced_at, is_final):
     }
 
 
+def _baseline_pair(match):
+    sides = match.get("sides") or {}
+    home = sides.get("home")
+    away = sides.get("away")
+    h_id = home.get("teamId") if isinstance(home, dict) else None
+    a_id = away.get("teamId") if isinstance(away, dict) else None
+    return (h_id, a_id)
+
+
+def _espn_pair(src):
+    home = src.get("home")
+    away = src.get("away")
+    h_id = home.get("teamId") if isinstance(home, dict) else None
+    a_id = away.get("teamId") if isinstance(away, dict) else None
+    return (h_id, a_id)
+
+
+def _collect_team_ids(entries, *, is_espn: bool):
+    tids = []
+    for entry in entries:
+        container = entry if is_espn else (entry.get("sides") or {})
+        for side in ("home", "away"):
+            side_obj = container.get(side)
+            tid = side_obj.get("teamId") if isinstance(side_obj, dict) else None
+            if tid is not None:
+                tids.append(tid)
+    return tids
+
+
+def is_same_week_rekeyed(espn_by_id, baseline) -> bool:
+    """判定同周 ESPN schedule 是否因手动重排而更换了对局编号（但保持同一批参赛球队）。"""
+    if not espn_by_id:
+        return False
+    base_matches = baseline.get("matchups") or []
+    old_ids = {m.get("id") for m in base_matches}
+    if set(espn_by_id) == old_ids:
+        return False
+    espn_tids = _collect_team_ids(espn_by_id.values(), is_espn=True)
+    if len(espn_tids) < 2 or len(set(espn_tids)) != len(espn_tids):
+        return False
+    base_tids = _collect_team_ids(base_matches, is_espn=False)
+    if set(espn_tids) != set(base_tids):
+        return False
+    is_playoffs = any(s.get("playoffTierType") not in (None, "NONE") for s in espn_by_id.values())
+    if is_playoffs:
+        return 1 <= len(espn_by_id) <= len(baseline.get("teams") or [])
+    return len(espn_by_id) == len(base_matches)
+
+
+def _update_matchup_incremental(base_match, src, baseline, week, verdicts, now):
+    match = copy.deepcopy(base_match)
+    mid = match.get("id")
+    v = (verdicts or {}).get(mid) or {}
+    vstates = {
+        side: ((v.get("sides") or {}).get(side) or {}).get("state") for side in ("home", "away")
+    }
+    for side in ("home", "away"):
+        side_src = src.get(side)
+        side_dst = match["sides"].get(side)
+        if not isinstance(side_dst, dict) or not isinstance(side_src, dict):
+            continue
+        if side_src.get("teamId") is None:
+            continue
+        state = vstates[side]
+        if state is None or state == "ok":
+            points = extract_side_points(side_src, week)
+            if points is not None:
+                side_dst["points"] = round2(points)
+                if side_src.get("adjustment") is not None:
+                    side_dst["adjustment"] = side_src["adjustment"]
+        sync_projection(
+            side_dst,
+            side_src,
+            match,
+            baseline.get("syncedAt"),
+            src.get("winner") in ("HOME", "AWAY", "TIE"),
+        )
+    winner = src.get("winner") or match.get("winner")
+    match["winner"] = winner
+    match["status"] = "final" if winner in ("HOME", "AWAY", "TIE") else "progress"
+    if src.get("playoffTierType"):
+        match["playoffTierType"] = src["playoffTierType"]
+    if v.get("state") != "hold":
+        sync_win_probability(match, src, now)
+    return match
+
+
 def build_matchups(payload, baseline, week, verdicts=None, cross_week=False):
     espn_by_id = {
         s.get("id"): s for s in (payload.get("schedule") or []) if s.get("matchupPeriodId") == week
@@ -201,44 +288,35 @@ def build_matchups(payload, baseline, week, verdicts=None, cross_week=False):
             out.append(rebuild_matchup(espn_by_id[mid], week, now))
         return out
 
-    for base_match in baseline.get("matchups") or []:
-        match = copy.deepcopy(base_match)
-        mid = match.get("id")
+    base_matches = baseline.get("matchups") or []
+    base_by_id = {m.get("id"): m for m in base_matches}
+    if is_same_week_rekeyed(espn_by_id, baseline):
+        for mid in sorted(espn_by_id, key=lambda x: (x is None, x)):
+            src = espn_by_id[mid]
+            base_match = base_by_id.get(mid)
+            if base_match is not None and _baseline_pair(base_match) == _espn_pair(src):
+                out.append(
+                    _update_matchup_incremental(base_match, src, baseline, week, verdicts, now)
+                )
+            elif ((verdicts or {}).get(mid) or {}).get(
+                "state"
+            ) == "hold" and base_match is not None:
+                out.append(copy.deepcopy(base_match))
+            else:
+                out.append(rebuild_matchup(src, week, now))
+        return out
+
+    for base_match in base_matches:
+        mid = base_match.get("id")
         src = espn_by_id.get(mid)
         if not src:
-            out.append(match)
+            out.append(copy.deepcopy(base_match))
             continue
-        v = (verdicts or {}).get(mid) or {}
-        vstates = {
-            side: ((v.get("sides") or {}).get(side) or {}).get("state") for side in ("home", "away")
-        }
-        for side in ("home", "away"):
-            side_src = src.get(side)
-            side_dst = match["sides"].get(side)
-            if not isinstance(side_dst, dict) or not isinstance(side_src, dict):
-                continue
-            if side_src.get("teamId") is None:
-                continue
-            state = vstates[side]
-            if state is None or state == "ok":
-                points = extract_side_points(side_src, week)
-                if points is not None:
-                    side_dst["points"] = round2(points)
-                    if side_src.get("adjustment") is not None:
-                        side_dst["adjustment"] = side_src["adjustment"]
-            sync_projection(
-                side_dst,
-                side_src,
-                match,
-                baseline.get("syncedAt"),
-                src.get("winner") in ("HOME", "AWAY", "TIE"),
-            )
-        winner = src.get("winner") or match.get("winner")
-        match["winner"] = winner
-        match["status"] = "final" if winner in ("HOME", "AWAY", "TIE") else "progress"
-        if src.get("playoffTierType"):
-            match["playoffTierType"] = src["playoffTierType"]
-        if v.get("state") != "hold":
-            sync_win_probability(match, src, now)
-        out.append(match)
+        if _baseline_pair(base_match) != _espn_pair(src):
+            if ((verdicts or {}).get(mid) or {}).get("state") == "hold":
+                out.append(copy.deepcopy(base_match))
+            else:
+                out.append(rebuild_matchup(src, week, now))
+            continue
+        out.append(_update_matchup_incremental(base_match, src, baseline, week, verdicts, now))
     return out

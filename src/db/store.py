@@ -74,10 +74,12 @@ def _row_to_document(row: sqlite3.Row) -> StoredDocument:
 class JfflStore:
     """面向 JFFL 站点的 SQLite (WAL) 存储封装。"""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, readonly: bool = False) -> None:
         self.db_path = db_path
-        self._conn = connect(db_path)
-        ensure_schema(self._conn)
+        self.readonly = readonly
+        self._conn = connect(db_path, readonly=readonly)
+        if not readonly:
+            ensure_schema(self._conn)
 
     def close(self) -> None:
         self._conn.close()
@@ -121,24 +123,73 @@ class JfflStore:
         week: int = 0,
         archive_snapshot: bool = False,
     ) -> str:
+        digest, _changed = self.upsert_document_if_changed(
+            league_slug,
+            kind,
+            payload,
+            season=season,
+            week=week,
+            archive_snapshot=archive_snapshot,
+        )
+        return digest
+
+    def upsert_document_if_changed(
+        self,
+        league_slug: str,
+        kind: str,
+        payload: Any,
+        *,
+        season: int = 0,
+        week: int = 0,
+        archive_snapshot: bool = False,
+    ) -> tuple[str, bool]:
         raw, digest = _canonical_json(payload)
+        int_season = int(season)
+        int_week = int(week)
+        row = self._conn.execute(
+            "SELECT season, week, sha256 FROM league_documents WHERE league_slug = ? AND kind = ?",
+            (league_slug, kind),
+        ).fetchone()
+        doc_unchanged = row is not None and (
+            int(row["season"]),
+            int(row["week"]),
+            str(row["sha256"]),
+        ) == (int_season, int_week, digest)
+
+        need_snapshot = archive_snapshot and int_season > 0 and int_week > 0
+        if need_snapshot:
+            snap_row = self._conn.execute(
+                """
+                SELECT sha256 FROM league_snapshots
+                WHERE league_slug = ? AND season = ? AND week = ? AND kind = ?
+                """,
+                (league_slug, int_season, int_week, kind),
+            ).fetchone()
+            snap_unchanged = snap_row is not None and str(snap_row["sha256"]) == digest
+        else:
+            snap_unchanged = True
+
+        if doc_unchanged and snap_unchanged:
+            return digest, False
+
         now = utc_now_iso()
         with self._conn:
-            self._conn.execute(
-                """
-                INSERT INTO league_documents
-                    (league_slug, kind, season, week, sha256, payload_json, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(league_slug, kind) DO UPDATE SET
-                    season = excluded.season,
-                    week = excluded.week,
-                    sha256 = excluded.sha256,
-                    payload_json = excluded.payload_json,
-                    updated_at = excluded.updated_at
-                """,
-                (league_slug, kind, int(season), int(week), digest, raw, now),
-            )
-            if archive_snapshot and season > 0 and week > 0:
+            if not doc_unchanged:
+                self._conn.execute(
+                    """
+                    INSERT INTO league_documents
+                        (league_slug, kind, season, week, sha256, payload_json, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(league_slug, kind) DO UPDATE SET
+                        season = excluded.season,
+                        week = excluded.week,
+                        sha256 = excluded.sha256,
+                        payload_json = excluded.payload_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (league_slug, kind, int_season, int_week, digest, raw, now),
+                )
+            if need_snapshot and not snap_unchanged:
                 self._conn.execute(
                     """
                     INSERT INTO league_snapshots
@@ -149,9 +200,9 @@ class JfflStore:
                         payload_json = excluded.payload_json,
                         updated_at = excluded.updated_at
                     """,
-                    (league_slug, int(season), int(week), kind, digest, raw, now),
+                    (league_slug, int_season, int_week, kind, digest, raw, now),
                 )
-        return digest
+        return digest, True
 
     def upsert_atlas_meta(self, season: int, kind: str, payload: Any) -> str:
         raw, digest = _canonical_json(payload)
@@ -243,6 +294,12 @@ class JfflStore:
         if not run_id:
             return False
         raw, _ = _canonical_json(run)
+        existing_row = self._conn.execute(
+            "SELECT summary_json FROM sync_runs WHERE league_slug = ? AND run_id = ?",
+            (league_slug, run_id),
+        ).fetchone()
+        if existing_row is not None and str(existing_row["summary_json"]) == raw:
+            return True
         exit_val = run.get("exitCode")
         exit_code = (
             int(exit_val)
@@ -356,6 +413,20 @@ class JfflStore:
             return None
         return int(row["s"])
 
+    def count_atlas_meta(self, season: int) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS cnt FROM atlas_meta WHERE season = ?",
+            (int(season),),
+        ).fetchone()
+        return int(row["cnt"]) if row is not None else 0
+
+    def count_atlas_players(self, season: int) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS cnt FROM atlas_players WHERE season = ?",
+            (int(season),),
+        ).fetchone()
+        return int(row["cnt"]) if row is not None else 0
+
     def get_atlas_index(self, season: int | None = None) -> StoredDocument | None:
         target = self.latest_atlas_season() if season is None else int(season)
         if target is None:
@@ -379,6 +450,66 @@ class JfflStore:
             payload_json=str(row["payload_json"]),
             updated_at=str(row["updated_at"]),
         )
+
+    def get_atlas_position_etag_digest(
+        self, position: str, *, season: int | None = None
+    ) -> tuple[int, str] | None:
+        """基于 atlas_bundle_sha 快速计算位置分片 ETag 摘要（不读取 atlas_players）。"""
+        target = self.latest_atlas_season() if season is None else int(season)
+        if target is None:
+            return None
+        bundle_sha = self.get_meta(f"atlas_bundle_sha:{target}")
+        if not bundle_sha:
+            return None
+        pos_upper = position.strip().upper()
+        exists = self._conn.execute(
+            "SELECT 1 FROM atlas_meta WHERE season = ? AND kind = ?",
+            (target, f"pos:{pos_upper}"),
+        ).fetchone()
+        if exists is None:
+            return None
+        digest = hashlib.sha256(f"{bundle_sha}:{pos_upper}".encode()).hexdigest()
+        return target, digest
+
+    def get_atlas_position_bundle_raw(
+        self, position: str, *, season: int | None = None
+    ) -> tuple[str, str] | None:
+        """零反序列化直接拼接位置分片 JSON 字符串，返回 (raw_json, etag_digest)。"""
+        target = self.latest_atlas_season() if season is None else int(season)
+        if target is None:
+            return None
+        pos_upper = position.strip().upper()
+        meta_row = self._conn.execute(
+            "SELECT payload_json FROM atlas_meta WHERE season = ? AND kind = ?",
+            (target, f"pos:{pos_upper}"),
+        ).fetchone()
+        if meta_row is None:
+            return None
+        player_rows = self._conn.execute(
+            """
+            SELECT payload_json
+            FROM atlas_players
+            WHERE season = ? AND position = ?
+            ORDER BY elite_total IS NULL, elite_total DESC, name ASC
+            """,
+            (target, pos_upper),
+        ).fetchall()
+        env_raw = str(meta_row["payload_json"]).strip()
+        players_raw = ",".join(str(r["payload_json"]) for r in player_rows)
+        if env_raw == "{}":
+            raw_bundle = f'{{"players":[{players_raw}]}}'
+        elif env_raw.startswith("{") and env_raw.endswith("}"):
+            raw_bundle = f'{env_raw[:-1]},"players":[{players_raw}]}}'
+        else:
+            bundle = json.loads(env_raw)
+            bundle["players"] = [json.loads(str(r["payload_json"])) for r in player_rows]
+            raw_bundle = json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
+        bundle_sha = self.get_meta(f"atlas_bundle_sha:{target}")
+        if bundle_sha:
+            digest = hashlib.sha256(f"{bundle_sha}:{pos_upper}".encode()).hexdigest()
+        else:
+            digest = hashlib.sha256(raw_bundle.encode("utf-8")).hexdigest()
+        return raw_bundle, digest
 
     def get_atlas_position_bundle(
         self, position: str, *, season: int | None = None

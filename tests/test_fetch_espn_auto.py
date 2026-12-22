@@ -254,5 +254,284 @@ class TestArchivePayload(unittest.TestCase):
             self.assertIn(archived_path, remaining)
 
 
+class TestCompactEspnClientAndSharedPublic(unittest.TestCase):
+    def test_parse_nfl_injuries_maps_statuses_and_extracts_ids(self) -> None:
+        from src.espn.client import parse_nfl_injuries
+
+        raw = {
+            "injuries": [
+                {
+                    "injuries": [
+                        {"status": "Out", "athlete": {"id": "101"}},
+                        {
+                            "status": "Injured Reserve",
+                            "athlete": {
+                                "links": [
+                                    {"href": "https://www.espn.com/nfl/player/_/id/202/sample"}
+                                ]
+                            },
+                        },
+                        {"status": "Questionable", "athlete": {"id": 303}},
+                        {"status": "Doubtful", "athlete": {"id": 404}},
+                        {"status": "Suspended", "athlete": {"id": 505}},
+                        {"status": "Active", "athlete": {"id": 606}},
+                    ]
+                }
+            ]
+        }
+        parsed = parse_nfl_injuries(raw)
+        self.assertEqual(
+            parsed,
+            {
+                101: "OUT",
+                202: "INJURY_RESERVE",
+                303: "QUESTIONABLE",
+                404: "DOUBTFUL",
+                505: "SUSPENSION",
+                606: "ACTIVE",
+            },
+        )
+
+    def test_hydrate_boxscore_payload_and_completeness_check(self) -> None:
+        from src.espn.client import hydrate_boxscore_payload
+
+        data = {
+            "seasonId": 2026,
+            "scoringPeriodId": 15,
+            "teams": [{"id": 1}, {"id": 2}],
+            "players": [
+                {"id": 10, "player": {"id": 10, "injuryStatus": "QUESTIONABLE"}},
+            ],
+            "schedule": [
+                {
+                    "matchupPeriodId": 15,
+                    "home": {
+                        "teamId": 1,
+                        "rosterForCurrentScoringPeriod": {
+                            "entries": [
+                                {
+                                    "playerId": 10,
+                                    "lineupSlotId": 0,
+                                    "playerPoolEntry": {"player": {"id": 10, "fullName": "QB A"}},
+                                },
+                                {
+                                    "playerId": 20,
+                                    "lineupSlotId": 2,
+                                    "playerPoolEntry": {"player": {"id": 20, "fullName": "RB B"}},
+                                },
+                            ]
+                        },
+                    },
+                    "away": {
+                        "teamId": 2,
+                        "rosterForCurrentScoringPeriod": {
+                            "entries": [
+                                {
+                                    "playerId": 30,
+                                    "lineupSlotId": 4,
+                                    "playerPoolEntry": {"player": {"id": 30, "fullName": "WR C"}},
+                                }
+                            ]
+                        },
+                    },
+                }
+            ],
+        }
+        hydrated, complete = hydrate_boxscore_payload(
+            data, 15, shared_injuries={10: "OUT", 20: "INJURY_RESERVE"}
+        )
+        self.assertTrue(complete)
+        self.assertNotIn("players", hydrated)
+        t1_entries = hydrated["teams"][0]["roster"]["entries"]
+        # kona_player_info overrides shared_injuries on conflicts
+        self.assertEqual(t1_entries[0]["playerPoolEntry"]["player"]["injuryStatus"], "QUESTIONABLE")
+        self.assertEqual(t1_entries[0]["injuryStatus"], "QUESTIONABLE")
+        # shared_injuries fills IR players omitted by kona_player_info
+        self.assertEqual(
+            t1_entries[1]["playerPoolEntry"]["player"]["injuryStatus"], "INJURY_RESERVE"
+        )
+        # healthy player defaults to ACTIVE
+        t2_entries = hydrated["teams"][1]["roster"]["entries"]
+        self.assertEqual(t2_entries[0]["playerPoolEntry"]["player"]["injuryStatus"], "ACTIVE")
+
+        # Missing team roster -> complete=False
+        incomplete_data = {"teams": [{"id": 1}, {"id": 2}], "schedule": []}
+        _res, complete_false = hydrate_boxscore_payload(incomplete_data, 15)
+        self.assertFalse(complete_false)
+
+    def test_fetch_league_payload_compact_and_fallbacks(self) -> None:
+        import urllib.error
+
+        from src.espn import client
+
+        calls: list[tuple[list[tuple[str, str]], dict[str, str]]] = []
+        compact_complete = json.dumps(
+            {
+                "teams": [{"id": 1}],
+                "schedule": [
+                    {
+                        "matchupPeriodId": 15,
+                        "home": {
+                            "teamId": 1,
+                            "rosterForCurrentScoringPeriod": {
+                                "entries": [
+                                    {
+                                        "playerId": 10,
+                                        "playerPoolEntry": {"player": {"id": 10}},
+                                    }
+                                ]
+                            },
+                        },
+                    }
+                ],
+            }
+        ).encode("utf-8")
+
+        def _fake_ok(_url, params, headers, _swid, _s2):
+            calls.append((list(params), dict(headers)))
+            return compact_complete
+
+        with mock.patch.object(client, "_http_get_bytes", side_effect=_fake_ok):
+            raw = client.fetch_league_payload(
+                2026, 15, 123, "{S}", "s2", shared_injuries={10: "INJURY_RESERVE"}
+            )
+        self.assertEqual(len(calls), 1)
+        self.assertIn(("view", "mBoxscore"), calls[0][0])
+        self.assertIn("x-fantasy-filter", calls[0][1])
+        parsed = json.loads(raw.decode("utf-8"))
+        self.assertEqual(
+            parsed["teams"][0]["roster"]["entries"][0]["playerPoolEntry"]["player"]["injuryStatus"],
+            "INJURY_RESERVE",
+        )
+
+        # HTTP 400 falls back to legacy mRoster; HTTP 429 must NOT fall back
+        calls.clear()
+
+        def _fake_400(_url, params, headers, _swid, _s2):
+            calls.append((list(params), dict(headers)))
+            if ("view", "mBoxscore") in params:
+                raise urllib.error.HTTPError(_url, 400, "Bad Request", {}, None)  # type: ignore[arg-type]
+            return b'{"teams":[{"id":1,"roster":{"entries":[{}]}}]}'
+
+        with mock.patch.object(client, "_http_get_bytes", side_effect=_fake_400):
+            client.fetch_league_payload(2026, 15, 123, "{S}", "s2")
+        self.assertEqual(len(calls), 2)
+        self.assertIn(("view", "mRoster"), calls[1][0])
+
+        calls.clear()
+
+        def _fake_429(_url, params, headers, _swid, _s2):
+            calls.append((list(params), dict(headers)))
+            raise urllib.error.HTTPError(_url, 429, "Too Many Requests", {}, None)  # type: ignore[arg-type]
+
+        with (
+            mock.patch.object(client, "_http_get_bytes", side_effect=_fake_429),
+            self.assertRaises(urllib.error.HTTPError),
+        ):
+            client.fetch_league_payload(2026, 15, 123, "{S}", "s2")
+        self.assertEqual(len(calls), 1)
+
+        # Incomplete compact payload falls back to legacy mRoster
+        calls.clear()
+
+        def _fake_incomplete(_url, params, headers, _swid, _s2):
+            calls.append((list(params), dict(headers)))
+            if ("view", "mBoxscore") in params:
+                return b'{"teams":[{"id":1},{"id":2}],"schedule":[]}'
+            return b'{"teams":[{"id":1},{"id":2}]}'
+
+        with mock.patch.object(client, "_http_get_bytes", side_effect=_fake_incomplete):
+            client.fetch_league_payload(2026, 15, 123, "{S}", "s2")
+        self.assertEqual(len(calls), 2)
+        self.assertIn(("view", "mRoster"), calls[1][0])
+
+    def test_fetch_cli_reuses_shared_public_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "config"
+            (cfg_dir / "leagues").mkdir(parents=True)
+            (cfg_dir / "league.json").write_text(
+                json.dumps({"defaultLeague": "elite", "leagues": ["elite"]}),
+                encoding="utf-8",
+            )
+            (cfg_dir / "leagues" / "elite.json").write_text(
+                json.dumps(
+                    {
+                        "slug": "elite",
+                        "defaultLeagueId": 1669256142,
+                        "expectedTeams": 1,
+                        "expectedScoringItemsMin": 1,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            data_dir = root / "preview-fusion" / "data"
+            data_dir.mkdir(parents=True)
+            (data_dir / "league.json").write_text(
+                json.dumps({"leagueId": 1669256142, "season": 2026, "week": 15}),
+                encoding="utf-8",
+            )
+            shared_file = root / "shared-public.json"
+            payload_bytes = json.dumps(
+                {
+                    "settings": {"scoringSettings": {"scoringItems": [{"statId": 0}]}},
+                    "teams": [{"id": 1}],
+                    "schedule": [],
+                }
+            ).encode("utf-8")
+
+            with (
+                mock.patch.dict(
+                    os.environ, {"ESPN_SWID": "{TEST}", "ESPN_S2": "s2test"}, clear=False
+                ),
+                mock.patch.object(
+                    espn_cli, "fetch_scoreboard", return_value=(16, [])
+                ) as mock_board,
+                mock.patch.object(
+                    espn_cli, "fetch_nfl_injuries", return_value={10: "INJURY_RESERVE"}
+                ) as mock_inj,
+                mock.patch.object(
+                    espn_cli, "fetch_league_payload", return_value=payload_bytes
+                ) as mock_league,
+                mock.patch("sys.stdout", io.StringIO()),
+            ):
+                rc1 = espn_cli.main(
+                    [
+                        "--root",
+                        str(root),
+                        "--force",
+                        "--shared-public-file",
+                        str(shared_file),
+                        "--json-only",
+                    ]
+                )
+                rc2 = espn_cli.main(
+                    [
+                        "--root",
+                        str(root),
+                        "--force",
+                        "--shared-public-file",
+                        str(shared_file),
+                        "--json-only",
+                    ]
+                )
+            self.assertEqual(rc1, 0)
+            self.assertEqual(rc2, 0)
+            self.assertEqual(mock_board.call_count, 1)
+            self.assertEqual(mock_inj.call_count, 1)
+            self.assertEqual(
+                mock_league.call_args_list[0].kwargs["shared_injuries"],
+                {10: "INJURY_RESERVE"},
+            )
+            self.assertEqual(
+                mock_league.call_args_list[1].kwargs["shared_injuries"],
+                {10: "INJURY_RESERVE"},
+            )
+            # Ensure cookies are never written into shared-public cache
+            shared_text = shared_file.read_text(encoding="utf-8")
+            self.assertNotIn("TEST", shared_text)
+            self.assertNotIn("s2test", shared_text)
+
+
 if __name__ == "__main__":
     unittest.main()

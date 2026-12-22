@@ -187,29 +187,43 @@ def validate(new, baseline, week, cross_week=False):
         return "matchups 为空"
     old_ids = [m.get("id") for m in baseline.get("matchups") or []]
     new_ids = [m.get("id") for m in new["matchups"]]
+    if len(set(new_ids)) != len(new_ids):
+        return "matchups id 有重复：%r" % new_ids
+
+    seen = []
+    for m in new["matchups"]:
+        sides = m.get("sides") or {}
+        for side in ("home", "away"):
+            side_obj = sides.get(side)
+            tid = side_obj.get("teamId") if isinstance(side_obj, dict) else None
+            if tid is not None:
+                seen.append(tid)
+    if len(set(seen)) != len(seen):
+        return "matchups 存在重复出场的球队：%r" % seen
+
+    is_playoffs = any(m.get("playoffTierType") not in (None, "NONE") for m in new["matchups"])
     if cross_week:
-        if len(set(new_ids)) != len(new_ids):
-            return "matchups id 有重复：%r" % new_ids
-        is_playoffs = any(m.get("playoffTierType") not in (None, "NONE") for m in new["matchups"])
         if is_playoffs:
             if not (1 <= len(new_ids) <= len(new["teams"])):
                 return "季后赛 matchups 场次异常：%d" % len(new_ids)
         elif len(new_ids) != len(old_ids):
             return "matchups 场次不一致：%d vs %d" % (len(new_ids), len(old_ids))
-        seen = []
-        for m in new["matchups"]:
+        if len(seen) < 2:
+            return "跨周后有效参赛球队过少：%r" % seen
+    elif old_ids != new_ids:
+        old_seen = []
+        for m in baseline.get("matchups") or []:
             sides = m.get("sides") or {}
             for side in ("home", "away"):
                 side_obj = sides.get(side)
                 tid = side_obj.get("teamId") if isinstance(side_obj, dict) else None
                 if tid is not None:
-                    seen.append(tid)
-        if len(seen) < 2:
-            return "跨周后有效参赛球队过少：%r" % seen
-        if len(set(seen)) != len(seen):
-            return "跨周后仍有球队重复出场：%r" % seen
-    elif old_ids != new_ids:
-        return "matchups id 与基线不一致：%r vs %r" % (new_ids, old_ids)
+                    old_seen.append(tid)
+        valid_count = (
+            1 <= len(new_ids) <= len(new["teams"]) if is_playoffs else len(new_ids) == len(old_ids)
+        )
+        if not (len(seen) >= 2 and set(seen) == set(old_seen) and valid_count):
+            return "matchups id 与基线不一致：%r vs %r" % (new_ids, old_ids)
     if new.get("season") != baseline.get("season"):
         return "season 不一致：%r vs %r" % (new.get("season"), baseline.get("season"))
     if new.get("week") != week:
