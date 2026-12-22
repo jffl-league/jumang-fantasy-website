@@ -201,10 +201,13 @@ def run_release(
     mirror_ready = mirror_root is not None and (mirror_root / "preview-fusion" / "data").is_dir()
     db_existed_before = target_db.is_file()
     ingest_source: Path | None
-    if mirror_ready and mirror_root is not None:
+    if force_ingest or not preserve_data:
+        ingest_source = work_dir
+        should_ingest = True
+    elif mirror_ready and mirror_root is not None:
         ingest_source = mirror_root
         should_ingest = True
-    elif force_ingest or not db_existed_before:
+    elif not db_existed_before:
         ingest_source = work_dir
         should_ingest = True
     else:
@@ -394,11 +397,15 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pm2-app", default=None, help="PM2 进程名（默认 jffl-prod）")
     parser.add_argument("--health-url", default=None, help="健康检查地址")
     parser.add_argument("--mirror-from", default=None, help="可选：从该工作树镜像数据到目标库")
-    parser.add_argument("--ingest", action="store_true", help="即使数据库已存在也强制重新入库")
+    parser.add_argument(
+        "--ingest",
+        action="store_true",
+        help="即使数据库已存在也强制从当前工作树重新入库（dev 上会跳过从 .live-release 镜像）",
+    )
     parser.add_argument(
         "--no-preserve-data",
         action="store_true",
-        help="不在 git reset 前后保护运行时 preview-fusion/data/",
+        help="不在 git reset 前后保护运行时数据，并从当前工作树重新入库（dev 上会跳过镜像）",
     )
     parser.add_argument("--skip-pull", action="store_true", help="跳过 git fetch/reset")
     parser.add_argument("--skip-pm2", action="store_true", help="跳过 PM2 重载与健康检查")

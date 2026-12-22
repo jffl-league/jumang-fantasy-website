@@ -28,20 +28,45 @@ _RAW_TO_ATLAS_POS: dict[str, str] = {
     "K": "K",
     "DL": "DL",
     "DE": "DL",
+    "LDE": "DL",
+    "RDE": "DL",
+    "ED": "DL",
+    "RUSHER": "DL",
     "DT": "DL",
     "NT": "DL",
+    "IDL": "DL",
+    "NG": "DL",
     "EDGE": "DL",
     "LB": "LB",
     "ILB": "LB",
+    "LILB": "LB",
+    "RILB": "LB",
     "MLB": "LB",
     "OLB": "LB",
+    "LOLB": "LB",
+    "ROLB": "LB",
+    "WILL": "LB",
+    "MIKE": "LB",
+    "SAM": "LB",
     "DB": "DB",
     "CB": "DB",
+    "NCB": "DB",
+    "SCB": "DB",
+    "LCB": "DB",
+    "RCB": "DB",
     "S": "DB",
     "SS": "DB",
     "FS": "DB",
     "SAF": "DB",
 }
+
+_NGS_EDGE_POSITIONS: frozenset[str] = frozenset({"EDGE"})
+_DEPTH_EDGE_POSITIONS: frozenset[str] = frozenset({"EDGE", "LEO", "RUSH"})
+_NGS_IDL_POSITIONS: frozenset[str] = frozenset({"INTERIOR_LINE", "INT_DL", "IDL", "DT", "NT"})
+_NGS_CB_POSITIONS: frozenset[str] = frozenset({"SLOT_CB", "CB"})
+_DEPTH_CB_POSITIONS: frozenset[str] = frozenset({"CB", "NCB", "SCB", "LCB", "RCB"})
+_NGS_S_POSITIONS: frozenset[str] = frozenset({"SAFETY", "FS", "SS", "S"})
+_DEPTH_S_POSITIONS: frozenset[str] = frozenset({"FS", "SS", "S", "SAF"})
 
 QUALIFICATION_RULES: dict[str, dict[str, int]] = {
     "QB": {"minGames": 5, "minAttempts": 100},
@@ -573,15 +598,62 @@ POSITION_AXIS_SPECS: dict[str, tuple[AxisSpec, ...]] = {
 }
 
 
-def normalize_atlas_position(pos: str | None, pos_group: str | None = None) -> str | None:
-    """将 nflverse 细粒度位置映射至图鉴 8 大标准位置（QB/RB/WR/TE/DL/LB/DB/K）。"""
-    for candidate in (pos, pos_group):
+def normalize_atlas_position(
+    pos: str | None,
+    pos_group: str | None = None,
+    *,
+    ngs_position: str | None = None,
+    depth_chart_position: str | None = None,
+) -> str | None:
+    """将 nflverse 细粒度位置映射至图鉴 8 大标准位置，优先依据 NGS/深度表纠正 3-4 EDGE。"""
+    ngs = (ngs_position or "").strip().upper()
+    depth = (depth_chart_position or "").strip().upper()
+
+    if ngs in _NGS_EDGE_POSITIONS or depth in _DEPTH_EDGE_POSITIONS:
+        return "DL"
+    if ngs in _NGS_IDL_POSITIONS:
+        return "DL"
+    if ngs in _NGS_CB_POSITIONS or depth in _DEPTH_CB_POSITIONS:
+        return "DB"
+    if ngs in _NGS_S_POSITIONS or depth in _DEPTH_S_POSITIONS:
+        return "DB"
+
+    for candidate in (pos, depth_chart_position, ngs_position, pos_group):
         if candidate is None:
             continue
         key = str(candidate).strip().upper()
         if key in _RAW_TO_ATLAS_POS:
             return _RAW_TO_ATLAS_POS[key]
     return None
+
+
+def resolve_atlas_raw_position(
+    raw_pos: str | None,
+    atlas_pos: str,
+    *,
+    ngs_position: str | None = None,
+    depth_chart_position: str | None = None,
+) -> str:
+    """保留与标准位置一致的原始位置标签；被 NGS/深度表纠偏时更新为对应细分标签。"""
+    cleaned = (raw_pos or "").strip().upper()
+    if cleaned in _RAW_TO_ATLAS_POS and _RAW_TO_ATLAS_POS[cleaned] == atlas_pos:
+        return cleaned
+
+    ngs = (ngs_position or "").strip().upper()
+    depth = (depth_chart_position or "").strip().upper()
+    if atlas_pos == "DL":
+        if ngs in _NGS_EDGE_POSITIONS or depth in _DEPTH_EDGE_POSITIONS:
+            return "EDGE"
+        if ngs in _NGS_IDL_POSITIONS:
+            return "DT"
+        return "DL"
+    if atlas_pos == "DB":
+        if ngs in _NGS_CB_POSITIONS or depth in _DEPTH_CB_POSITIONS:
+            return "CB"
+        if ngs in _NGS_S_POSITIONS or depth in _DEPTH_S_POSITIONS:
+            return "S"
+        return "DB"
+    return atlas_pos
 
 
 def _num_val(val: Any) -> float:
