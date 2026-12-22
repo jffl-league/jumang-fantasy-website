@@ -48,6 +48,8 @@ test('Ops formatters handle timestamps, countdowns, sizes, and durations cleanly
 
 test('Ops phase/status descriptors and log filtering work as expected', () => {
   assert.equal(OpsFmt.describePhase('waiting_window', true, true).tone, 'warn');
+  assert.equal(OpsFmt.describePhase('probing', false, true).tone, 'ok');
+  assert.equal(OpsFmt.describePhase('syncing', false, true).tone, 'warn');
   assert.equal(OpsFmt.describePhase('disabled', false, false).tone, 'muted');
   assert.equal(OpsFmt.describePhase('cooldown_auth_hold', false, true).tone, 'error');
   assert.equal(OpsFmt.describeRunStatus('SYNCED', 0).tone, 'ok');
@@ -83,6 +85,9 @@ test('Ops page is hidden, noindex, credential-clean, and built into dist/ops/', 
 
   const opsAppJs = fs.readFileSync(path.join(OPS_DIR, 'app.js'), 'utf8');
   assert.match(opsAppJs, /fetch\(['"]\/api\/health['"]/);
+  assert.match(opsAppJs, /AbortController/);
+  assert.match(opsAppJs, /function reportFailure\(/);
+  assert.match(opsAppJs, /showGate\(message,\s*'error'\)/);
 
   // Public pages must NOT expose links to /ops/
   for (const rel of ['index.html', 'atlas/index.html', 'shared/site-nav.js']) {

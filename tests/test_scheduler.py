@@ -8,6 +8,7 @@ import json
 import os
 import random
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
 from datetime import date, datetime, timedelta
@@ -638,6 +639,91 @@ class TestAutoSyncScheduler(unittest.TestCase):
             log_text = sched.log_file.read_text(encoding="utf-8")
             self.assertIn("2026-12-22T06:32:58Z", log_text)
             self.assertIn("2026-12-22T06:45:58Z] [WARN] sync pipeline failed:", log_text)
+
+    def test_runtime_state_and_ops_not_blocked_during_probe_or_sync(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            db_path = root / "data" / "prod.db"
+            site_dir = root / "dist"
+            site_dir.mkdir(parents=True, exist_ok=True)
+            (site_dir / "index.html").write_text("<html>ok</html>", encoding="utf-8")
+            gday = date(2026, 12, 21)
+            kickoff = datetime(2026, 12, 22, 1, 15, 0)
+            now = compute_probe_start_utc(gday, kickoff, season=2026)
+
+            probe_entered = threading.Event()
+            probe_release = threading.Event()
+            sync_entered = threading.Event()
+            sync_release = threading.Event()
+            outcome: list[str] = []
+
+            def _blocking_probe(_t: str, _n: str, _p: str | None) -> dict[str, Any]:
+                probe_entered.set()
+                probe_release.wait(timeout=5.0)
+                return {"status": "changed", "etag": '"v-live"'}
+
+            def _blocking_sync() -> dict[str, Any]:
+                sync_entered.set()
+                sync_release.wait(timeout=5.0)
+                return {"status": "SYNCED", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=db_path,
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=_blocking_probe,
+                sync_runner=_blocking_sync,
+                rng=random.Random(11),
+            )
+            cfg = ServerConfig(
+                root=root,
+                db_path=db_path,
+                site_dir=site_dir,
+                env_name="prod",
+                default_league="elite",
+                auto_sync=False,
+                ops_token="ops-test-token",
+            )
+            app = create_app(cfg)
+            app.state.scheduler = sched
+
+            worker = threading.Thread(
+                target=lambda: outcome.append(sched.run_once(now_utc=now)),
+                daemon=True,
+            )
+            worker.start()
+            try:
+                self.assertTrue(probe_entered.wait(timeout=3.0))
+                self.assertEqual(sched.get_runtime_state().phase, "probing")
+                probe_release.set()
+
+                self.assertTrue(sync_entered.wait(timeout=3.0))
+                self.assertEqual(sched.get_runtime_state().phase, "syncing")
+
+                st_h, _, body_h = _asgi_get(app, "/api/health")
+                self.assertEqual(st_h, 200)
+                self.assertEqual(
+                    json.loads(body_h.decode("utf-8"))["scheduler"]["phase"], "syncing"
+                )
+
+                st_o, _, body_o = _asgi_get(
+                    app,
+                    "/api/ops/overview",
+                    headers={"Authorization": "Bearer ops-test-token"},
+                )
+                self.assertEqual(st_o, 200)
+                self.assertEqual(
+                    json.loads(body_o.decode("utf-8"))["scheduler"]["phase"], "syncing"
+                )
+            finally:
+                probe_release.set()
+                sync_release.set()
+                worker.join(timeout=5.0)
+
+            self.assertEqual(outcome, ["synced"])
+            self.assertEqual(sched.get_runtime_state().phase, "synced")
 
 
 if __name__ == "__main__":
