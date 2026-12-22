@@ -22,6 +22,7 @@ SECRET_ENV_KEYS = (
     "GITHUB_TOKEN",
     "GH_TOKEN",
     "NOTIFY_WEBHOOK_URL",
+    "JFFL_OPS_TOKEN",
 )
 SENSITIVE_KEY_TOKENS = (
     "token",

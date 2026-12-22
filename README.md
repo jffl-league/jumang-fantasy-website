@@ -15,7 +15,7 @@ JFFL-Fantasy-Web/
 │   └── sync-and-deploy.yml      一站式手动入口（复用 sync-data → deploy-site，兼容原 SCF 调用）
 ├── preview-fusion/              静态站源码（经 Vite 构建至 dist/ 发布）
 │   ├── index.html               主页面入口（双皮肤：荣耀版 / 经典版）
-│   ├── entries/                 Vite MPA ESM 入口（main.js / atlas.js）
+│   ├── entries/                 Vite MPA ESM 入口（main.js / atlas.js / ops.js）
 │   ├── shared/                  多页共享工具与导航壳层（utils.js / site-nav.js）
 │   ├── favicon.ico / manifest.json / sw.js / pwa.js  多端网站图标与 PWA 安装/缓存入口
 │   ├── *.js / *.css             模块化前端逻辑（app / standings / match-detail / pbp-chart / pbp-legacy / pbp-svg 等）与样式
@@ -32,6 +32,7 @@ JFFL-Fantasy-Web/
 │   │   └── salarycap/           工资帽盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
 │   ├── atlas/                   球员数据图鉴多页前端（index.html / atlas.css / scoring.js / radar.js / k-cards.js / panels-offense.js / panels-defense-k.js / app.js）
 │   │   └── data/                球员图鉴 2026 常规赛 8 位置分片与索引（atlas-index.json + players-*.json）
+│   ├── ops/                     隐藏只读运维监控面板（index.html / ops.css / format.js / app.js，需 JFFL_OPS_TOKEN）
 │   ├── build-long.cjs           周报长图增量构建入口（支持 --league=<slug>）
 │   ├── longreport.cjs           长图 DOM 渲染模板
 │   └── 周报长图.png             精英盟成品长图
@@ -50,7 +51,7 @@ JFFL-Fantasy-Web/
 │   ├── pbp/                     nflverse parquet 缓存、基线重建、抽取/文案/模拟评估器与 PBP 导出
 │   ├── atlas/                   球员数据图鉴管道（inspect 体检 / ratings 7 档评级 / positions / aggregators / builder）
 │   ├── db/                      SQLite 3 (WAL) 存储层、6 表 schema 与工作区幂等导入器（ingest / status）
-│   ├── server/                  FastAPI 后端服务、ETag/304 缓存与 /data/*、/atlas/data/* 透明托管
+│   ├── server/                  FastAPI 后端服务、ETag/304 缓存、只读运维接口（ops.py）与 /data/*、/atlas/data/* 透明托管
 │   └── deploy/                  EdgeOne 部署、zip 打包、凭据防泄露校验与 .live-release 回滚发布器（live.py）
 ├── tests/                       离线单元测试与回归套件（Python unittest + Node test）
 ├── data/                        运行时 SQLite 数据库（prod.db / dev.db，不入库）
@@ -83,6 +84,7 @@ JFFL-Fantasy-Web/
 - **数据质量与图表同步**：同周同步自动刷新 ESPN 实时胜率（含数值未变不刷时间戳的 `NO_CHANGE` 幂等保护与 `hold` 冻结保护）并在 diff 报告呈现；校准 `slotDuel` / 周报精度舍入、以赛前 `totalProjectedPoints` 为基准的 `projectionChange`、`sync_friend_report` 红黑榜过滤（DNP / 低预计 / 跨赛季块）与 IDP / 轮空归零，修复首发自由球员（`FA` / `proTeamId == 0`）与完赛 DNP 误报并从 `missingBlocks` 排除 `FA`；`pbp_export.py` 导出赛段横轴时间窗，`pbp-chart.js` 自动渲染并在缺窗时重算补齐；全面兼容 W15–W17 季后赛（自动填充 `playoffs.officialMatchups` 与 `playoffs.consolationMatchups`，通过 `lockedPlayoffSeeds` 锁定常规赛最终种子以防季后赛 BYE 调整污染排位，配套 `#8` 首轮轮空阶梯式相邻排位/保级赛程树 `consolation-ladder.js`——严格按无序精确队对匹配 ESPN 赛果、未匹配场次暂不更新并自动推演后续轮次，以及轮空单侧对局与可变场次校验）；nflverse 拉取支持 `GITHUB_TOKEN` + Releases 直链 + 本地缓存三层兜底。
 - **日志与可观测性**：`logs/sync-history.jsonl` 滚动日志（保留最近 50 条）、全字段递归凭据脱敏、阶段耗时与调度漂移统计（`scheduleDriftMin`）、GitHub Actions Step Summary 诊断面板，以及只读健康快照 `preview-fusion/data/sync-status.json`（保留最近 20 条，页面页脚自动读取展示最近 5 条云端同步健康状态）。
 - **离线回归与提交前门禁**：`npm run check:all` 一键覆盖 Ruff、Pyright、ESLint、Prettier、`tsc --noEmit`（`NodeNext`）、Python/前端离线单测、`python -m src.cli check --self-test --all-leagues` 与 `build-long.cjs --dry-run`。
+- **隐藏只读运维监控面板（`/ops/`）**：新增独立多页路径 `/ops/`（`noindex,nofollow`，不在前台主导航或页脚暴露入口）与 `/api/ops/overview`、`/api/ops/logs` 两个只读接口（`src/server/ops.py`）；通过 `JFFL_OPS_TOKEN` 环境变量鉴权（仅接受请求头 `Authorization: Bearer` 或 `X-JFFL-Ops-Token`，未配置时 fail-closed 返回 `503`，响应强制 `Cache-Control: no-store` 且 SW 旁路），实时聚合自动调度器状态与探针倒计时、多盟与图鉴新鲜度 / PBP 缓存、内嵌 `/api/health` 实时探针与可复制原始 JSON 快照、合并同步历史（DB + JSONL）与脱敏后的 `auto-sync.log` 检索查看器。
 
 ---
 
@@ -261,6 +263,7 @@ npm run check:all
 - 发布、同步与 nflverse 拉取均通过 `stderr` 实时输出阶段进度、耗时与下载速率（不污染 `stdout` 协议 JSON），`git fetch` 与 Parquet 拉取内置瞬时网络重试，并支持 `JFFL_PBP_CACHE_DIR` 环境变量共享缓存目录。
 - 发版与 PM2 重启**不会覆盖已存在的 SQLite 数据库**（仅在库文件缺失或显式传 `--ingest` 时入库）；`deploy-dev.sh` 默认从 `.live-release` 镜像最新数据到 `dev.db`，当显式传 `--no-preserve-data` 或 `--ingest` 时会改为从 `dev` 工作树直接入库（便于在合入 `prod` 前验收新图鉴或数据改动）。
 - 后台自动调度器会写入滚动日志 `/srv/jffl/logs/auto-sync.log`（单文件 5 MB、最多保留 3 份），可用 `tail -f /srv/jffl/logs/auto-sync.log` 实时查看，`status.sh` 也会自动展示最近 15 行。
+- 启用网页版只读监控面板 `/ops/`：在 `/etc/jffl/env.d/main.env`（或本地 `.env`）中配置 `JFFL_OPS_TOKEN=<自定义随机口令>` 并重启服务后，直接访问 `https://<域名>/ops/` 或 `http://<地址>/ops/` 输入口令即可查看（留空时 `/api/ops/*` 默认关闭返回 HTTP 503）。
 - 人工一键暂停 / 恢复后台自动同步：
   ```bash
   sudo touch /etc/jffl/sync.paused   # 暂停自动同步（立即生效）

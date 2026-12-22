@@ -49,7 +49,7 @@ OPTIONAL_FILES = [
 ]
 
 DIRS = ["assets", "data"]
-OPTIONAL_DIRS = ["shared", "atlas", "entries", "bundles"]
+OPTIONAL_DIRS = ["shared", "atlas", "ops", "entries", "bundles"]
 
 DIST_REQUIRED_FILES = [
     "index.html",

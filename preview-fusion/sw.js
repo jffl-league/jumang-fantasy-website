@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'jffl-pwa-';
-const CACHE_NAME = 'jffl-pwa-v2';
+const CACHE_NAME = 'jffl-pwa-v3';
 const CORE_SHELL = [
   './',
   './index.html',
@@ -119,6 +119,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  const decodedPath = decodePathname(url);
+  if (
+    decodedPath.startsWith('/api/') ||
+    decodedPath === '/ops' ||
+    decodedPath.startsWith('/ops/') ||
+    decodedPath.includes('/ops/')
+  ) {
+    return;
+  }
   if (url.pathname.toLowerCase().endsWith('.pdf')) return;
 
   if (isImmutableBundle(url)) {

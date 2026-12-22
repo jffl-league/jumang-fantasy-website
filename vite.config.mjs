@@ -9,11 +9,13 @@ const DIST_DIR = path.resolve(__dirname, 'dist');
 
 function discoverHtmlInputs() {
   const inputs = { main: path.join(SITE_DIR, 'index.html') };
-  const atlasDir = path.join(SITE_DIR, 'atlas');
-  if (fs.existsSync(atlasDir)) {
-    for (const name of fs.readdirSync(atlasDir)) {
-      if (name.endsWith('.html')) {
-        inputs[`atlas-${name.replace(/\.html$/, '')}`] = path.join(atlasDir, name);
+  for (const subDirName of ['atlas', 'ops']) {
+    const subDir = path.join(SITE_DIR, subDirName);
+    if (fs.existsSync(subDir)) {
+      for (const name of fs.readdirSync(subDir)) {
+        if (name.endsWith('.html')) {
+          inputs[`${subDirName}-${name.replace(/\.html$/, '')}`] = path.join(subDir, name);
+        }
       }
     }
   }
@@ -73,11 +75,12 @@ function jfflCopyStaticAssets() {
           'utf8'
         );
       }
-      const atlasDistDir = path.join(DIST_DIR, 'atlas');
-      if (fs.existsSync(atlasDistDir)) {
-        for (const name of fs.readdirSync(atlasDistDir)) {
+      for (const subDirName of ['atlas', 'ops']) {
+        const subDistDir = path.join(DIST_DIR, subDirName);
+        if (!fs.existsSync(subDistDir)) continue;
+        for (const name of fs.readdirSync(subDistDir)) {
           if (!name.endsWith('.html')) continue;
-          const filePath = path.join(atlasDistDir, name);
+          const filePath = path.join(subDistDir, name);
           const text = fs.readFileSync(filePath, 'utf8');
           fs.writeFileSync(
             filePath,
