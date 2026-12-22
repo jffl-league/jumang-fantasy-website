@@ -485,6 +485,11 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
             rookie_cfg["relegation"],
             {"enabled": True, "teams": 4, "relegated": 3, "ladder": "jffl-16-9"},
         )
+        self.assertEqual(
+            rookie_cfg["lockedPlayoffSeeds"]["2026"],
+            [16, 11, 7, 13, 12, 4, 3, 6, 1, 10, 15, 5, 2, 8, 9, 14],
+        )
+        self.assertEqual(len(set(rookie_cfg["lockedPlayoffSeeds"]["2026"])), 16)
         self.assertTrue(rookie_cfg["syncEnabled"])
 
         salarycap_cfg = load_league_config(REPO_ROOT, league="salarycap")
@@ -598,12 +603,16 @@ class TestParameterizedModelsAndHelpers(unittest.TestCase):
             self.assertTrue((root / "preview-fusion" / "assets" / "teams" / "7.png").is_file())
 
     def test_unlocked_postseason_seeds_and_native_consolation_tiers(self) -> None:
-        from src.league.builder import build_playoffs, build_teams
+        from src.league.builder import build_playoffs, build_teams, resolve_locked_seed_map
 
         rookie_cfg = load_league_config(REPO_ROOT, league="rookie")
         salarycap_cfg = load_league_config(REPO_ROOT, league="salarycap")
         self.assertTrue(rookie_cfg["lockPostseasonSeeds"])
         self.assertFalse(salarycap_cfg["lockPostseasonSeeds"])
+        rookie_locked_map = resolve_locked_seed_map(2026, rookie_cfg)
+        self.assertEqual(rookie_locked_map[16], 1)
+        self.assertEqual(rookie_locked_map[6], 8)
+        self.assertEqual(rookie_locked_map[14], 16)
 
         baseline = {
             "playoffs": {"regularSeasonWeeks": 15, "teamCount": 7},
