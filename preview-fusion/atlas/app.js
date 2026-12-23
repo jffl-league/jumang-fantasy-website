@@ -482,6 +482,7 @@
         }
 
         renderLeagueBar();
+        root.JFFLRuleViewer?.mount(activeLeagueInfo, state.index.season);
         renderPositionTabs();
         renderSubPosPills();
         populateTeamFilter();

@@ -1,0 +1,31 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import viewer from '../../preview-fusion/scoring/viewer.js';
+const info = { slug: 'elite', source: 'default_jffl', rules: { 'Pass TD': 6 } };
+const doc = { leagueSlug: 'elite', season: 2026, rules: { 'Pass TD': 4 } };
+test('read-only league snapshot distinguishes drift', () => {
+  const selected = viewer.select(info, 2026, doc);
+  assert.equal(selected.rules['Pass TD'], 4);
+  assert.match(selected.source, /不一致/);
+  assert.equal(info.rules['Pass TD'], 6);
+  assert.doesNotMatch(viewer.select(info, 2026, { ...doc, rules: info.rules }).source, /不一致/);
+});
+test('missing, foreign, stale or malformed snapshots retain Atlas source', () => {
+  for (const data of [
+    null,
+    { ...doc, leagueSlug: 'other' },
+    { ...doc, season: 2025 },
+    { ...doc, rules: { x: null } },
+    { ...doc, rules: {} },
+  ]) {
+    const result = viewer.select(info, 2026, data);
+    assert.equal(result.rules, info.rules);
+    assert.match(result.source, /默认/);
+  }
+});
+test('bilingual search preserves unknown, zero and negative weights', () => {
+  const rules = { 'Pass INT': -3.5, 'Reception (PPR)': 1, new: 0 };
+  assert.equal(viewer.groups(rules, '被抄截').get('传球')[0].value, -3.5);
+  assert.equal(viewer.groups(rules, 'ppr').get('接球')[0].value, 1);
+  assert.equal(viewer.groups(rules).get('其他')[0].value, 0);
+});
