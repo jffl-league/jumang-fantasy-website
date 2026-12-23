@@ -51,3 +51,12 @@ test('each 2026 archive stays tied to its league and preserves scoring differenc
     assert.deepEqual(viewer.resolve({ slug }, 2026, entry, live, archive[slug]).rules, live.rules);
   }
 });
+
+test('2026 snapshots have independent rule maps and only the two expected overrides', () => {
+  const { elite, rookie, salarycap } = globalThis.JFFLRuleArchive;
+  assert.notStrictEqual(elite.rules, rookie.rules);
+  assert.notStrictEqual(elite.rules, salarycap.rules);
+  assert.notStrictEqual(rookie.rules, salarycap.rules);
+  assert.deepEqual(rookie.rules, { ...elite.rules, 'D/ST 350-399 Yds Allowed': -2 });
+  assert.deepEqual(salarycap.rules, { ...elite.rules, 'Punt Return Yds': 0.02 });
+});
