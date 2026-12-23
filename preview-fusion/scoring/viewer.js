@@ -103,7 +103,7 @@
         rules: doc.rules,
         source:
           '联盟配置 · scoring.json' +
-          (different ? ' ｜与图鉴计分配置不一致，本页不改变图鉴得分。' : ''),
+          (different && info.rules ? ' ｜与图鉴计分配置不一致，本页不改变图鉴得分。' : ''),
       };
     }
     return {
@@ -114,15 +114,47 @@
           : '图鉴索引快照，未加载独立联盟配置',
     };
   }
-  async function read(path, signal) {
-    const url = new URL('../' + path, document.baseURI);
+  function resolve(info, season, entry, doc, archive) {
+    const matches = (d) =>
+      d &&
+      d.leagueSlug === info.slug &&
+      d.season === season &&
+      entry?.slug === info.slug &&
+      entry.season === season &&
+      entry.leagueId != null &&
+      String(d.leagueId) === String(entry.leagueId) &&
+      valid(d.rules);
+    if (matches(doc)) return select(info, season, doc);
+    if (matches(archive)) {
+      const result = select(info, season, archive);
+      result.source = result.source.replace('联盟配置 · scoring.json', '仓库归档 · 非实时');
+      return result;
+    }
+    if (!info.rules) return { rules: {}, source: '未获取到本联盟规则' };
+    return select(info, season, null);
+  }
+  async function read(path, signal, base) {
+    const url = new URL(base + path, document.baseURI);
     if (url.origin !== location.origin || !url.pathname.endsWith('.json'))
       throw Error('Invalid path');
     const response = await fetch(url, { signal, cache: 'no-cache' });
     if (!response.ok) throw Error('Unavailable');
     return response.json();
   }
-  function mount(current, season) {
+  function mount(current, season, base = '../') {
+    if (!document.querySelector('#sr-view'))
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        `        <dialog id="sr-view" aria-labelledby="sr-title">
+          <div class="sr-heading"><strong id="sr-title">计分规则</strong><button type="button" id="sr-close">关闭</button></div>
+          <p id="sr-source" role="status"></p>
+          <div class="sr-controls">
+            <input type="search" aria-label="搜索计分规则" placeholder="搜索中文或英文项目" />
+            <button type="button" id="sr-toggle">全部展开</button>
+          </div>
+          <div id="sr-list"></div>
+        </dialog>`
+      );
     const dialog = document.querySelector('#sr-view');
     if (!dialog) return;
     const open = document.querySelector('#sr-open');
@@ -175,24 +207,33 @@
       search.focus();
       const controller = new AbortController();
       request = controller;
-      const show = (doc) => {
-        const selected = select(info, season, doc);
+      const show = (entry, doc) => {
+        const selected = resolve(info, season, entry, doc, root.JFFLRuleArchive?.[info.slug]);
         rules = selected.rules;
         source.textContent = Object.keys(rules).length + ' 项 · ' + selected.source;
         render();
       };
-      show(null);
+      rules = {};
+      list.replaceChildren();
+      source.textContent = '正在读取本盟规则…';
+      let entry = info.leagueId ? info : null;
+      let doc;
+      const timer = setTimeout(() => controller.abort(), 5000);
       try {
-        const manifest = await read('data/leagues.json', controller.signal);
-        const entry = manifest.leagues.find((l) => l.slug === info.slug && l.season === season);
-        if (!entry?.scoring) return;
-        const doc = await read(entry.scoring, controller.signal);
-        if (!controller.signal.aborted && controller === request) show(doc);
+        if (!entry) {
+          const manifest = await read('data/leagues.json', controller.signal, base);
+          entry = manifest.leagues.find((l) => l.slug === info.slug && l.season === season);
+        }
+        const path = entry?.scoring || (entry?.dataDir && entry.dataDir + '/scoring.json');
+        if (path) doc = await read(path, controller.signal, base);
       } catch {
-        // Keep the explicitly labelled Atlas snapshot when offline.
+        // Use the matching read-only snapshot on transport failure.
+      } finally {
+        clearTimeout(timer);
+        if (dialog.open && controller === request) show(entry, doc);
       }
     };
   }
-  root.JFFLRuleViewer = { mount, groups, select };
+  root.JFFLRuleViewer = { mount, groups, select, resolve };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.JFFLRuleViewer;
 })(globalThis);

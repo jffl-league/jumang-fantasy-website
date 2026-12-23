@@ -5,5 +5,6 @@ import '../atlas/radar.js';
 import '../atlas/k-cards.js';
 import '../atlas/panels-offense.js';
 import '../atlas/panels-defense-k.js';
+import '../scoring/archive.js';
 import '../scoring/viewer.js';
 import '../atlas/app.js';

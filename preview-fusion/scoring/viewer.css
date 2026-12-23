@@ -1,11 +1,11 @@
 .sr-controls,
-#sr-view header {
+#sr-view .sr-heading {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
-#sr-view header {
+#sr-view .sr-heading {
   justify-content: space-between;
   font-size: 18px;
 }
@@ -15,7 +15,7 @@
   font: inherit;
   font-size: 14px;
   color: #edf5ff;
-  background: var(--atlas-ring-odd);
+  background: var(--atlas-ring-odd, #152338);
   border: 1px solid #536987;
   border-radius: 9px;
   padding: 9px 13px;
@@ -36,8 +36,8 @@
   max-height: 94dvh;
   margin: auto;
   color: #edf5ff;
-  background: var(--atlas-card-bg);
-  border: 1px solid var(--atlas-card-border);
+  background: var(--atlas-card-bg, #131b2c);
+  border: 1px solid var(--atlas-card-border, #2b3850);
   border-radius: 18px;
   padding: clamp(13px, 3vw, 24px);
   color-scheme: dark;
@@ -66,7 +66,7 @@
   padding: 12px 9px;
   color: #91d6ff;
   font-weight: 700;
-  background: var(--atlas-ring-odd);
+  background: var(--atlas-ring-odd, #152338);
 }
 #sr-list details {
   margin-bottom: 5px;
@@ -76,7 +76,7 @@
   grid-template-columns: minmax(0, 1fr) auto minmax(56px, auto);
   gap: 10px;
   align-items: center;
-  border-bottom: 1px solid var(--atlas-card-border);
+  border-bottom: 1px solid var(--atlas-card-border, #2b3850);
   padding: 10px 8px;
   font-size: 14px;
   overflow-wrap: anywhere;
@@ -95,4 +95,18 @@
 }
 #sr-list .negative {
   color: #ff9298;
+}
+
+#league-switch #sr-open {
+  border-radius: 999px;
+  padding: 7px 14px;
+  color: #95dafa;
+  font-size: 13px;
+}
+
+@media (max-width: 700px) {
+  #sr-view {
+    inset: 0 auto auto 0;
+    margin: 2vw auto auto 2vw;
+  }
 }

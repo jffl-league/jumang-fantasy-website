@@ -29,3 +29,25 @@ test('bilingual search preserves unknown, zero and negative weights', () => {
   assert.equal(viewer.groups(rules, 'ppr').get('接球')[0].value, 1);
   assert.equal(viewer.groups(rules).get('其他')[0].value, 0);
 });
+import '../../preview-fusion/scoring/archive.js';
+test('each 2026 archive stays tied to its league and preserves scoring differences', () => {
+  const archive = globalThis.JFFLRuleArchive;
+  for (const [slug, leagueId, punt, def] of [
+    ['elite', 1669256142, 0.05, -1],
+    ['rookie', 474092901, 0.05, -2],
+    ['salarycap', 1677762573, 0.02, -1],
+  ]) {
+    const entry = { slug, leagueId, season: 2026 };
+    const result = viewer.resolve({ slug }, 2026, entry, null, archive[slug]);
+    assert.equal(Object.keys(result.rules).length, 69);
+    assert.equal(result.rules['Punt Return Yds'], punt);
+    assert.equal(result.rules['D/ST 350-399 Yds Allowed'], def);
+    assert.match(result.source, /归档/);
+    assert.deepEqual(
+      viewer.resolve({ slug }, 2026, { ...entry, leagueId: 0 }, null, archive[slug]).rules,
+      {}
+    );
+    const live = { ...archive[slug], rules: { 'Pass TD': 7 } };
+    assert.deepEqual(viewer.resolve({ slug }, 2026, entry, live, archive[slug]).rules, live.rules);
+  }
+});
