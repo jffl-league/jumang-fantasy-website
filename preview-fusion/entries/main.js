@@ -14,5 +14,8 @@ import '../dual-sync.js';
 import '../fusion.js';
 import '../standings.js';
 import '../match-detail.js';
+import '../scoring/archive.js';
+import '../scoring/store.js';
+import '../scoring/viewer.js';
 import '../app.js';
 import '../pwa.js';

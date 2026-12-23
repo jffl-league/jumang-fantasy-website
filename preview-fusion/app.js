@@ -238,7 +238,13 @@
         })
         .join('') +
       '</div>' +
+      '<button id="sr-open" type="button" aria-haspopup="dialog" disabled>联盟计分规则</button>' +
       `<span class="ls-note">当前：${esc(activeEntry.name || activeEntry.slug)}</span>`;
+    root.JFFLRuleViewer?.mount(
+      () => ({ ...activeEntry, rules: undefined }),
+      activeEntry.season,
+      './'
+    );
     host.querySelectorAll('[data-league-switch]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const targetSlug = /** @type {HTMLElement} */ (btn).dataset.leagueSwitch;

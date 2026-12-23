@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="../skin-friend.css?v=20261215c" />
     <link rel="stylesheet" href="../skin-classic.css?v=20261215b" />
     <link rel="stylesheet" href="./atlas.css" />
+    <link rel="stylesheet" href="../scoring/viewer.css" />
   </head>
   <body class="skin-friend">
     <script>
@@ -98,7 +99,10 @@
           <h1>全联盟球员数据图鉴</h1>
           <p>按所选联盟规则实时重算实际得分、周度上下限（P25 / P90）与同位置 7 档 E–S+ 评级。</p>
         </div>
-        <div id="atlas-league-bar" class="ls-tabs" role="tablist" aria-label="切换计分联盟"></div>
+        <div class="sr-controls">
+          <div id="atlas-league-bar" class="ls-tabs" role="tablist" aria-label="切换计分联盟"></div>
+          <button type="button" id="sr-open" aria-haspopup="dialog" disabled>计分规则</button>
+        </div>
       </section>
 
       <div class="notice" id="atlas-status-banner" role="status">
