@@ -1,14 +1,15 @@
+import store from '../../preview-fusion/scoring/store.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import viewer from '../../preview-fusion/scoring/viewer.js';
 const info = { slug: 'elite', source: 'default_jffl', rules: { 'Pass TD': 6 } };
 const doc = { leagueSlug: 'elite', season: 2026, rules: { 'Pass TD': 4 } };
 test('read-only league snapshot distinguishes drift', () => {
-  const selected = viewer.select(info, 2026, doc);
+  const selected = store.select(info, 2026, doc);
   assert.equal(selected.rules['Pass TD'], 4);
   assert.match(selected.source, /不一致/);
   assert.equal(info.rules['Pass TD'], 6);
-  assert.doesNotMatch(viewer.select(info, 2026, { ...doc, rules: info.rules }).source, /不一致/);
+  assert.doesNotMatch(store.select(info, 2026, { ...doc, rules: info.rules }).source, /不一致/);
 });
 test('missing, foreign, stale or malformed snapshots retain Atlas source', () => {
   for (const data of [
@@ -18,7 +19,7 @@ test('missing, foreign, stale or malformed snapshots retain Atlas source', () =>
     { ...doc, rules: { x: null } },
     { ...doc, rules: {} },
   ]) {
-    const result = viewer.select(info, 2026, data);
+    const result = store.select(info, 2026, data);
     assert.equal(result.rules, info.rules);
     assert.match(result.source, /默认/);
   }
@@ -38,17 +39,17 @@ test('each 2026 archive stays tied to its league and preserves scoring differenc
     ['salarycap', 1677762573, 0.02, -1],
   ]) {
     const entry = { slug, leagueId, season: 2026 };
-    const result = viewer.resolve({ slug }, 2026, entry, null, archive[slug]);
+    const result = store.resolve({ slug }, 2026, entry, null, archive[slug]);
     assert.equal(Object.keys(result.rules).length, 69);
     assert.equal(result.rules['Punt Return Yds'], punt);
     assert.equal(result.rules['D/ST 350-399 Yds Allowed'], def);
     assert.match(result.source, /归档/);
     assert.deepEqual(
-      viewer.resolve({ slug }, 2026, { ...entry, leagueId: 0 }, null, archive[slug]).rules,
+      store.resolve({ slug }, 2026, { ...entry, leagueId: 0 }, null, archive[slug]).rules,
       {}
     );
     const live = { ...archive[slug], rules: { 'Pass TD': 7 } };
-    assert.deepEqual(viewer.resolve({ slug }, 2026, entry, live, archive[slug]).rules, live.rules);
+    assert.deepEqual(store.resolve({ slug }, 2026, entry, live, archive[slug]).rules, live.rules);
   }
 });
 

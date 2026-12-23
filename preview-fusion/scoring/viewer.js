@@ -84,64 +84,7 @@
     }
     return out;
   }
-  function valid(rules) {
-    return (
-      rules &&
-      typeof rules === 'object' &&
-      !Array.isArray(rules) &&
-      Object.keys(rules).length > 0 &&
-      Object.values(rules).every(Number.isFinite)
-    );
-  }
-  function select(info, season, doc) {
-    if (doc && doc.leagueSlug === info.slug && doc.season === season && valid(doc.rules)) {
-      const different =
-        !valid(info.rules) ||
-        Object.keys(info.rules).length !== Object.keys(doc.rules).length ||
-        Object.entries(doc.rules).some(([k, v]) => info.rules[k] !== v);
-      return {
-        rules: doc.rules,
-        source:
-          '联盟配置 · scoring.json' +
-          (different && info.rules ? ' ｜与图鉴计分配置不一致，本页不改变图鉴得分。' : ''),
-      };
-    }
-    return {
-      rules: valid(info.rules) ? info.rules : {},
-      source:
-        info.source === 'default_jffl'
-          ? '图鉴默认规则，未核实为联盟完整配置'
-          : '图鉴索引快照，未加载独立联盟配置',
-    };
-  }
-  function resolve(info, season, entry, doc, archive) {
-    const matches = (d) =>
-      d &&
-      d.leagueSlug === info.slug &&
-      d.season === season &&
-      entry?.slug === info.slug &&
-      entry.season === season &&
-      entry.leagueId != null &&
-      String(d.leagueId) === String(entry.leagueId) &&
-      valid(d.rules);
-    if (matches(doc)) return select(info, season, doc);
-    if (matches(archive)) {
-      const result = select(info, season, archive);
-      result.source = result.source.replace('联盟配置 · scoring.json', '仓库归档 · 非实时');
-      return result;
-    }
-    if (!info.rules) return { rules: {}, source: '未获取到本联盟规则' };
-    return select(info, season, null);
-  }
-  async function read(path, signal, base) {
-    const url = new URL(base + path, document.baseURI);
-    if (url.origin !== location.origin || !url.pathname.endsWith('.json'))
-      throw Error('Invalid path');
-    const response = await fetch(url, { signal, cache: 'no-cache' });
-    if (!response.ok) throw Error('Unavailable');
-    return response.json();
-  }
-  function mount(current, season, base = '../') {
+  function mount(current, season, base = '../', load = root.JFFLScoringStore.get) {
     if (!document.querySelector('#sr-view'))
       document.body.insertAdjacentHTML(
         'beforeend',
@@ -198,42 +141,42 @@
     dialog.querySelector('#sr-close').onclick = () => dialog.close();
     dialog.onclose = () => request?.abort();
     open.disabled = false;
-    open.onclick = async () => {
-      const info = current();
-      dialog.querySelector('#sr-title').textContent =
-        (info.shortName || info.name || info.slug) + ' · ' + season + ' 计分规则';
+    open.onclick = () => {
       search.value = '';
       dialog.showModal();
       search.focus();
+      void refresh();
+    };
+    if (!dialog.dataset.refreshBound) {
+      root.addEventListener('focus', () => {
+        if (dialog.open) void dialog.refreshRules();
+      });
+      dialog.dataset.refreshBound = 'true';
+    }
+    dialog.refreshRules = refresh;
+    async function refresh() {
+      const info = current();
+      dialog.querySelector('#sr-title').textContent =
+        (info.shortName || info.name || info.slug) + ' · ' + season + ' 计分规则';
       const controller = new AbortController();
       request = controller;
-      const show = (entry, doc) => {
-        const selected = resolve(info, season, entry, doc, root.JFFLRuleArchive?.[info.slug]);
-        rules = selected.rules;
-        source.textContent = Object.keys(rules).length + ' 项 · ' + selected.source;
-        render();
-      };
       rules = {};
       list.replaceChildren();
       source.textContent = '正在读取本盟规则…';
-      let entry = info.leagueId ? info : null;
-      let doc;
-      const timer = setTimeout(() => controller.abort(), 5000);
-      try {
-        if (!entry) {
-          const manifest = await read('data/leagues.json', controller.signal, base);
-          entry = manifest.leagues.find((l) => l.slug === info.slug && l.season === season);
-        }
-        const path = entry?.scoring || (entry?.dataDir && entry.dataDir + '/scoring.json');
-        if (path) doc = await read(path, controller.signal, base);
-      } catch {
-        // Use the matching read-only snapshot on transport failure.
-      } finally {
-        clearTimeout(timer);
-        if (dialog.open && controller === request) show(entry, doc);
-      }
-    };
+      const selected = await load(info, season, base);
+      if (
+        !selected ||
+        controller.signal.aborted ||
+        controller !== request ||
+        !dialog.open ||
+        current().slug !== info.slug
+      )
+        return;
+      rules = selected.rules;
+      source.textContent = Object.keys(rules).length + ' 项 · ' + selected.source;
+      render();
+    }
   }
-  root.JFFLRuleViewer = { mount, groups, select, resolve };
+  root.JFFLRuleViewer = { mount, groups };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.JFFLRuleViewer;
 })(globalThis);

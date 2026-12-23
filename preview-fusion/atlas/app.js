@@ -193,13 +193,65 @@
       root.history.replaceState(null, '', url.toString());
     }
 
-    function activeLeagueInfo() {
+    function indexInfo() {
       const map = state.index?.scoringByLeague || {};
       return (
         map[state.activeLeague] || map[state.index?.defaultLeague] || Object.values(map)[0] || {}
       );
     }
 
+    let effective = null;
+    let tablePool = null;
+    let generation = 0;
+    let refresh;
+    function activeLeagueInfo() {
+      return effective || indexInfo();
+    }
+    function loadRules() {
+      const slug = state.activeLeague;
+      if (refresh?.slug === slug) return refresh.promise;
+      const id = ++generation;
+      const promise = applyRules(id, indexInfo()).finally(() => {
+        if (id === generation) refresh = null;
+      });
+      refresh = { slug, promise };
+      return promise;
+    }
+    async function applyRules(id, info) {
+      const profile = await root.JFFLScoringStore.get(info, state.index.season);
+      if (id !== generation) return null;
+      const rules = profile.rules;
+      const same = (other) =>
+        other &&
+        Object.keys(other).length === Object.keys(rules).length &&
+        Object.entries(rules).every(([k, v]) => other[k] === v);
+      if (effective && same(effective.rules)) return profile;
+      const changed = !same(info.rules);
+      try {
+        if (!Object.keys(rules).length) throw Error('No rules');
+        // Precomputed totals are safe only if the scoring weights match the index.
+        if (changed)
+          await Promise.all([...new Set(state.index.roster.map((r) => r.pos))].map(ensureShard));
+        if (id !== generation) return null;
+        effective = { ...info, rules };
+        state.dynByPosLeague = {};
+        tablePool = changed
+          ? Object.assign({}, ...Object.keys(state.shards).map(ensureDynamicForShard))
+          : null;
+        if (tablePool && state.index.roster.some((r) => !tablePool[r.id]?.score))
+          throw Error('Incomplete player shards');
+        if (state.selectedId) void selectPlayer(state.selectedId);
+        else renderTable();
+      } catch {
+        if (id !== generation) return null;
+        effective = null;
+        tablePool = null;
+        $('#atlas-roster-body').innerHTML =
+          '<tr><td colspan="8">计分数据暂不可用，请重新打开计分规则重试。</td></tr>';
+        $('#atlas-spotlight').textContent = '暂时无法按当前规则计算得分。';
+      }
+      return profile;
+    }
     async function ensureShard(pos) {
       const key = String(pos || '').toUpperCase();
       if (!POS_ORDER.includes(key)) return null;
@@ -239,9 +291,12 @@
           const next = btn.getAttribute('data-atlas-league');
           if (next && next !== state.activeLeague) {
             state.activeLeague = next;
+            effective = null;
+            tablePool = null;
+            $('#atlas-spotlight').textContent = '正在更新联盟计分…';
             renderLeagueBar();
             renderTable();
-            if (state.selectedId) void selectPlayer(state.selectedId);
+            void loadRules();
             syncUrl();
           }
         });
@@ -315,13 +370,18 @@
       const moreBtn = $('#atlas-show-more');
       if (!tbody || !state.index) return;
 
+      if (!effective) {
+        tbody.innerHTML = '<tr><td colspan="8">正在读取计分规则…</td></tr>';
+        return;
+      }
       const filtered = filterRoster(state.index.roster, {
         pos: state.posFilter,
         subPos: state.subPosFilter,
         team: state.teamFilter,
         query: state.query,
       });
-      const dynPool = state.posFilter !== 'ALL' ? ensureDynamicForShard(state.posFilter) : {};
+      const dynPool =
+        tablePool || (state.posFilter !== 'ALL' ? ensureDynamicForShard(state.posFilter) : {});
       const sorted = sortRoster(filtered, state.activeLeague, state.sortBy, dynPool);
       const visible = state.showAllRows ? sorted : sorted.slice(0, PAGE_LIMIT);
 
@@ -369,6 +429,8 @@
     }
 
     async function selectPlayer(playerId) {
+      if (!effective) return;
+      const profile = effective;
       const summary = state.index?.roster?.find((r) => r.id === playerId);
       if (!summary) return;
       state.selectedId = playerId;
@@ -381,6 +443,7 @@
 
       try {
         const shard = await ensureShard(summary.pos);
+        if (profile !== effective || state.selectedId !== playerId) return;
         const player = shard.players.find((p) => p.id === playerId);
         if (!player) {
           host.innerHTML = '<p class="empty-state">未在分片中找到该球员记录。</p>';
@@ -457,6 +520,7 @@
         }
         images();
       } catch (_err) {
+        if (profile !== effective || state.selectedId !== playerId) return;
         host.innerHTML = '<p class="empty-state">加载球员分片失败，请刷新重试。</p>';
       }
     }
@@ -482,7 +546,10 @@
         }
 
         renderLeagueBar();
-        root.JFFLRuleViewer?.mount(activeLeagueInfo, state.index.season);
+        root.JFFLRuleViewer?.mount(indexInfo, state.index.season, '../', loadRules);
+        root.addEventListener('focus', () => {
+          if (!$('#sr-view')?.open) void loadRules();
+        });
         renderPositionTabs();
         renderSubPosPills();
         populateTeamFilter();
@@ -511,7 +578,8 @@
         const firstId =
           (initPlayer && state.index.roster.some((r) => r.id === initPlayer) && initPlayer) ||
           filterRoster(state.index.roster, { pos: state.posFilter })[0]?.id;
-        if (firstId) await selectPlayer(firstId);
+        state.selectedId = firstId || '';
+        await loadRules();
       } catch (_err) {
         const banner = $('#atlas-status-banner');
         if (banner) banner.textContent = '无法读取图鉴索引，请先运行 atlas build 或刷新重试。';
