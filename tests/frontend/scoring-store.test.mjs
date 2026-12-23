@@ -23,7 +23,7 @@ test('both pages use the same document over stale Atlas weights, and refresh aft
   );
   for (const value of [0.5, 0, 1]) {
     ppr = value;
-    const home = await s.get(leagues[0], 2026, './');
+    const home = await s.get(leagues[0], 2026, './', { force: true });
     const atlas = await s.get(index, 2026);
     assert.deepEqual(home.rules, atlas.rules);
     assert.equal(atlas.rules['Reception (PPR)'], value);
@@ -45,6 +45,76 @@ test('concurrent reads share one request and foreign responses cannot replace la
   );
   await Promise.all([s.get(leagues[0], 2026), s.get(leagues[0], 2026)]);
   assert.equal(calls, 1);
-  assert.deepEqual((await s.get(leagues[0], 2026)).rules, { 'Pass TD': 7 });
+  assert.deepEqual((await s.get(leagues[0], 2026, './', { force: true })).rules, { 'Pass TD': 7 });
   assert.deepEqual((await s.get(leagues[1], 2026)).rules, archive.rookie.rules);
+});
+test('one registry for parallel Atlas loads, no registry for home, active leagues only', async () => {
+  const paths = [];
+  const s = store.createStore(async (path) => {
+    paths.push(path);
+    if (path === 'data/leagues.json') return { leagues };
+    return archive[path.split('/')[2]];
+  });
+  await s.get(leagues[0], 2026, './');
+  assert.deepEqual(paths, ['api/data/elite/scoring']);
+  await Promise.all([s.get(index, 2026), s.get({ ...index, slug: 'rookie' }, 2026)]);
+  assert.deepEqual(paths, [
+    'api/data/elite/scoring',
+    'data/leagues.json',
+    'api/data/rookie/scoring',
+  ]);
+});
+test('fresh hit, stale preview, ETag 304, changed 200', async () => {
+  let time = 0;
+  const trace = [];
+  const s = store.createStore(
+    async (path, signal, base, meta) => {
+      trace.push(meta.etag);
+      if (time === 60000) {
+        meta.unchanged = true;
+        return null;
+      }
+      meta.etag = time ? '"b"' : '"a"';
+      return { ...archive.elite, rules: { 'Pass TD': time ? 4 : 6 } };
+    },
+    () => time
+  );
+  const get = () =>
+    s.get(leagues[0], 2026, './', { preview: (p) => trace.push(p.rules['Pass TD']) });
+  await get();
+  time = 59999;
+  await get();
+  assert.deepEqual(trace, ['']);
+  time = 60000;
+  assert.match((await get()).source, /304/);
+  time = 119999;
+  await get();
+  assert.deepEqual(trace, ['', 6, '"a"']);
+  time = 120000;
+  assert.equal((await get()).rules['Pass TD'], 4);
+  assert.deepEqual(trace, ['', 6, '"a"', 6, '"a"']);
+});
+test('expired entries stop being trusted after 24 hours and never leak to other ids', async () => {
+  let time = 0;
+  const s = store.createStore(
+    async () => {
+      if (time) throw Error('offline');
+      return { ...archive.elite, rules: { 'Pass TD': 7 } };
+    },
+    () => time
+  );
+  const get = () => s.get(leagues[0], 2026);
+  await get();
+  time = 61000;
+  assert.match((await get()).source, /更新失败/);
+  assert.deepEqual((await s.get({ ...leagues[0], leagueId: 999 }, 2026)).rules, {});
+  time = 86400000;
+  assert.match((await get()).source, /归档/);
+});
+test('compatibility file labelled separately when database API is absent', async () => {
+  const s = store.createStore(async (path) => {
+    if (path.startsWith('api/')) throw Object.assign(Error(), { status: 404 });
+    return archive.elite;
+  });
+  assert.match((await s.get(leagues[0], 2026)).source, /兼容接口/);
 });

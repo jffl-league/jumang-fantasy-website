@@ -149,12 +149,12 @@
     };
     if (!dialog.dataset.refreshBound) {
       root.addEventListener('focus', () => {
-        if (dialog.open) void dialog.refreshRules();
+        if (dialog.open) void dialog.refreshRules(true);
       });
       dialog.dataset.refreshBound = 'true';
     }
     dialog.refreshRules = refresh;
-    async function refresh() {
+    async function refresh(force = false) {
       const info = current();
       dialog.querySelector('#sr-title').textContent =
         (info.shortName || info.name || info.slug) + ' · ' + season + ' 计分规则';
@@ -163,18 +163,23 @@
       rules = {};
       list.replaceChildren();
       source.textContent = '正在读取本盟规则…';
-      const selected = await load(info, season, base);
-      if (
-        !selected ||
-        controller.signal.aborted ||
-        controller !== request ||
-        !dialog.open ||
-        current().slug !== info.slug
-      )
-        return;
-      rules = selected.rules;
-      source.textContent = Object.keys(rules).length + ' 项 · ' + selected.source;
-      render();
+      function show(selected) {
+        if (
+          !selected ||
+          controller.signal.aborted ||
+          controller !== request ||
+          !dialog.open ||
+          current().slug !== info.slug
+        )
+          return;
+        const same =
+          Object.keys(rules).length === Object.keys(selected.rules).length &&
+          Object.entries(rules).every(([k, v]) => selected.rules[k] === v);
+        rules = selected.rules;
+        source.textContent = Object.keys(rules).length + ' 项 · ' + selected.source;
+        if (!same || !list.children.length) render();
+      }
+      show(await load(info, season, base, { preview: show, force }));
     }
   }
   root.JFFLRuleViewer = { mount, groups };

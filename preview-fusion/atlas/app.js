@@ -207,18 +207,39 @@
     function activeLeagueInfo() {
       return effective || indexInfo();
     }
-    function loadRules() {
+    function loadRules(_info, _season, _base, { preview, force = false } = {}) {
       const slug = state.activeLeague;
-      if (refresh?.slug === slug) return refresh.promise;
+      if (refresh?.slug === slug) {
+        if (preview) {
+          refresh.preview = preview;
+          if (refresh.cached) preview(refresh.cached);
+        }
+        return refresh.promise;
+      }
       const id = ++generation;
-      const promise = applyRules(id, indexInfo()).finally(() => {
-        if (id === generation) refresh = null;
-      });
-      refresh = { slug, promise };
-      return promise;
+      const info = indexInfo();
+      const task = { slug, preview, cached: null, promise: null };
+      refresh = task;
+      let applying = Promise.resolve();
+      task.promise = root.JFFLScoringStore.get(info, state.index.season, '../', {
+        force,
+        preview(profile) {
+          if (id !== generation) return;
+          task.cached = profile;
+          task.preview?.(profile);
+          if (!effective) applying = applyRules(id, info, profile);
+        },
+      })
+        .then(async (profile) => {
+          await applying;
+          return applyRules(id, info, profile);
+        })
+        .finally(() => {
+          if (id === generation) refresh = null;
+        });
+      return task.promise;
     }
-    async function applyRules(id, info) {
-      const profile = await root.JFFLScoringStore.get(info, state.index.season);
+    async function applyRules(id, info, profile) {
       if (id !== generation) return null;
       const rules = profile.rules;
       const same = (other) =>
@@ -548,7 +569,7 @@
         renderLeagueBar();
         root.JFFLRuleViewer?.mount(indexInfo, state.index.season, '../', loadRules);
         root.addEventListener('focus', () => {
-          if (!$('#sr-view')?.open) void loadRules();
+          if (!$('#sr-view')?.open) void loadRules(null, null, null, { force: true });
         });
         renderPositionTabs();
         renderSubPosPills();
