@@ -195,9 +195,11 @@
 
     function indexInfo() {
       const map = state.index?.scoringByLeague || {};
-      return (
-        map[state.activeLeague] || map[state.index?.defaultLeague] || Object.values(map)[0] || {}
-      );
+      if (state.activeLeague && map[state.activeLeague]) return map[state.activeLeague];
+      // 未选联盟才采用默认盟；已选联盟但规则缺失时禁止静默回退到其他联盟
+      if (!state.activeLeague)
+        return map[state.index?.defaultLeague] || Object.values(map)[0] || {};
+      return {};
     }
 
     let effective = null;
@@ -241,7 +243,15 @@
     }
     async function applyRules(id, info, profile) {
       if (id !== generation) return null;
-      const rules = profile.rules;
+      const rules = profile.rules || {};
+      if (!Object.keys(rules).length) {
+        effective = null;
+        tablePool = null;
+        const spotlight = $('#atlas-spotlight');
+        if (spotlight) spotlight.textContent = '当前联盟计分规则暂不可用';
+        renderTable();
+        return profile;
+      }
       const same = (other) =>
         other &&
         Object.keys(other).length === Object.keys(rules).length &&
@@ -291,7 +301,7 @@
       if (state.dynByPosLeague[cacheKey]) return state.dynByPosLeague[cacheKey];
       const shard = state.shards[key];
       const rules = activeLeagueInfo().rules || {};
-      if (!shard || !Array.isArray(shard.players)) return {};
+      if (!shard || !Array.isArray(shard.players) || !Object.keys(rules).length) return {};
       const dyn = scoring.recomputeDynamicRatings(shard.players, rules, { minGames: 8 });
       state.dynByPosLeague[cacheKey] = dyn;
       return dyn;

@@ -81,49 +81,6 @@ QUALIFICATION_RULES: dict[str, dict[str, int]] = {
 
 FLOOR_CEILING_MIN_GAMES = 8
 
-# 标准 JFFL PPR + IDP + K 规则兜底（仅当某盟尚未生成 scoring.json 与 espn_raw 时使用）
-DEFAULT_JFFL_SCORING_RULES: dict[str, float] = {
-    "Pass Yds": 0.08,
-    "Pass TD": 6.0,
-    "Pass 400+ Bonus": 5.0,
-    "Pass 2PT": 4.0,
-    "Pass INT": -3.5,
-    "QB Sacked": -0.75,
-    "Rush Yds (RB)": 0.2,
-    "Rush Yds (Other)": 0.16,
-    "Rush TD": 4.0,
-    "Rush 2PT": 4.0,
-    "Rec Yds": 0.18,
-    "Rec TD": 6.0,
-    "Rec 2PT": 4.0,
-    "Reception (PPR)": 1.0,
-    "Rec 200+ Bonus": 5.0,
-    "Fumble Rec TD": 6.0,
-    "Fumble": -2.0,
-    "Fumble Lost": -2.0,
-    "PAT Made": 1.0,
-    "PAT Missed": -2.0,
-    "FG Missed": -2.0,
-    "FG Made (0-39 yds)": 3.0,
-    "FG Made (40-49 yds)": 4.0,
-    "FG Made (50-59 yds)": 5.0,
-    "FG Made (60+ yds)": 10.0,
-    "Solo Tackles": 1.5,
-    "Assisted Tackles": 0.55,
-    "Total Tackles": 0.5,
-    "Sacks": 5.0,
-    "Passes Defended": 3.5,
-    "Def INT": 10.0,
-    "Forced Fumble": 6.0,
-    "Fumble Rec": 8.0,
-    "Safety": 8.0,
-    "Blocked Kick": 4.0,
-    "INT Return TD": 6.0,
-    "Fumble Return TD": 6.0,
-    "Def 2PT Return": 2.0,
-    "Def 1PT Safety": 1.0,
-}
-
 POSITION_AXIS_SPECS: dict[str, tuple[AxisSpec, ...]] = {
     "QB": (
         AxisSpec("pass_att_pg", "传球用量", "basic", "num", 5, description="场均传球尝试次数"),
