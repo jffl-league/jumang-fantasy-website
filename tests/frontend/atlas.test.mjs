@@ -294,7 +294,7 @@ test('Offense panels render interactive QB/RB/WR/TE views on real 2026 shards', 
     assert.match(recHtml, /15 区域接球目标热图/);
     assert.match(recHtml, /超预期 YAC/);
     assert.match(recHtml, /FTN 漏接率/);
-    assert.match(recHtml, /pbp_participation/);
+    assert.doesNotMatch(recHtml, /pbp_participation/);
   }
 });
 
@@ -309,7 +309,7 @@ test('Defense IDP and Kicker panels render interactive visuals and single-kick s
     assert.match(idpHtml, /工资帽细类/);
     assert.match(idpHtml, /防跑 vs 防传事件分布/);
     assert.match(idpHtml, /三档关键事件合计/);
-    assert.match(idpHtml, /pbp_participation/);
+    assert.doesNotMatch(idpHtml, /pbp_participation/);
   }
 
   const kShard = JSON.parse(fs.readFileSync(path.join(ATLAS_DATA, 'players-k.json'), 'utf8'));
@@ -349,23 +349,9 @@ test('Atlas status banner formats season and degraded notes dynamically', () => 
   assert.match(readyHtml, /已载入 2 名合格球员（W1–W15）/);
   assert.doesNotMatch(readyHtml, /注：/);
 
-  const missingUpstreamHtml = AtlasApp.formatStatusBannerMarkup({
+  const legacyParticipationHtml = AtlasApp.formatStatusBannerMarkup({
     season: 2026,
-    weeksReg: [1, 14],
-    roster: [{ id: 'a' }],
-    degradedFeatures: ['participation_coverage_and_routes'],
-    capabilities: {
-      participation_coverage_and_routes: {
-        status: 'degraded',
-        note: 'pbp_participation 暂缺（missing_upstream），自动降级为 pbp + ftn_charting + snap_counts 联合统计',
-      },
-    },
-  });
-  assert.match(missingUpstreamHtml, /2026 Participation 上游未发布，已降级至 pbp\+ftn\+snap/);
-
-  const missingLocalHtml = AtlasApp.formatStatusBannerMarkup({
-    season: 2026,
-    weeksReg: [1, 14],
+    weeksReg: [1, 15],
     roster: [{ id: 'a' }],
     degradedFeatures: ['participation_coverage_and_routes'],
     capabilities: {
@@ -375,7 +361,8 @@ test('Atlas status banner formats season and degraded notes dynamically', () => 
       },
     },
   });
-  assert.match(missingLocalHtml, /2026 Participation 本地缓存缺失，已降级至 pbp\+ftn\+snap/);
+  assert.doesNotMatch(legacyParticipationHtml, /注：/);
+  assert.doesNotMatch(legacyParticipationHtml, /Participation/);
 
   const customDegHtml = AtlasApp.formatStatusBannerMarkup({
     season: 2026,

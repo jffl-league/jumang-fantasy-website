@@ -185,9 +185,9 @@ class TestAtlasInspect(unittest.TestCase):
 
         class _FakeSession:
             def get(self, url: str, **_kw):
-                if "releases/tags/pbp_participation" in url:
+                if "releases/tags/ftn_charting" in url:
                     return _FakeResp(
-                        200, {"assets": [{"id": 1, "name": "pbp_participation_2025.parquet"}]}
+                        200, {"assets": [{"id": 1, "name": "ftn_charting_2025.parquet"}]}
                     )
                 if "releases/tags/" in url:
                     tag = url.rsplit("/", 1)[-1]
@@ -196,7 +196,6 @@ class TestAtlasInspect(unittest.TestCase):
                         "schedules": "games.parquet",
                         "players": "players.parquet",
                         "stats_player": "stats_player_week_2026.parquet",
-                        "ftn_charting": "ftn_charting_2026.parquet",
                         "snap_counts": "snap_counts_2026.parquet",
                     }
                     return _FakeResp(
@@ -217,13 +216,13 @@ class TestAtlasInspect(unittest.TestCase):
                 paths, _changed, meta = nflverse.ensure_atlas_parquet(root, 2026)
 
             self.assertIn("player_stats", paths)
-            self.assertIn("ftn_charting", paths)
             self.assertIn("snap_counts", paths)
-            self.assertNotIn("pbp_participation", paths)
-            self.assertEqual(meta["pbp_participation"]["status"], "missing_upstream")
-            self.assertTrue(meta["pbp_participation"]["optional"])
+            self.assertNotIn("ftn_charting", paths)
+            self.assertNotIn("pbp_participation", nflverse.ATLAS_TABLES)
+            self.assertEqual(meta["ftn_charting"]["status"], "missing_upstream")
+            self.assertTrue(meta["ftn_charting"]["optional"])
 
-    def test_inspect_season_and_cli_with_degraded_participation(self) -> None:
+    def test_inspect_season_and_cli_with_six_tables_and_offline_missing_status(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _seed_synthetic_atlas_cache(root, season=2026, include_optional=True)
@@ -240,15 +239,41 @@ class TestAtlasInspect(unittest.TestCase):
                 {"K": 1, "QB": 1, "RB": 1},
             )
             self.assertEqual(report["tables"]["players"]["espnIdCoverage"], 0.75)
-            self.assertEqual(report["tables"]["pbp_participation"]["status"], "missing_local")
-            self.assertEqual(
-                report["capabilities"]["participation_coverage_and_routes"]["status"],
-                "degraded",
-            )
-            self.assertIn("participation_coverage_and_routes", report["degradedFeatures"])
+            self.assertNotIn("pbp_participation", report["tables"])
+            self.assertNotIn("participation_coverage_and_routes", report["capabilities"])
+            self.assertEqual(report["degradedFeatures"], [])
             text = format_inspect_report(report)
             self.assertIn("READY", text)
-            self.assertIn("pbp_participation", text)
+            self.assertNotIn("pbp_participation", text)
+
+            # Removing optional table without meta cache reports missing_local
+            ftn_file = root / nflverse.CACHE_DIR / "ftn_charting_2026.parquet"
+            ftn_file.unlink()
+            rep_local = inspect_season(root, 2026, offline=True)
+            self.assertEqual(rep_local["tables"]["ftn_charting"]["status"], "missing_local")
+            self.assertIn("ftn_charting_tags", rep_local["degradedFeatures"])
+
+            # With cached missingStatus=missing_upstream, offline inspect preserves it
+            meta_file = root / nflverse.CACHE_DIR / nflverse.META_CACHE_FILE
+            meta_file.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "files": {
+                            "ftn_charting_2026.parquet": {
+                                "missingAt": 1797930987.0,
+                                "missingStatus": "missing_upstream",
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            rep_upstream = inspect_season(root, 2026, offline=True)
+            self.assertEqual(rep_upstream["tables"]["ftn_charting"]["status"], "missing_upstream")
+            self.assertIn(
+                "missing_upstream", rep_upstream["capabilities"]["ftn_charting_tags"]["note"]
+            )
 
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
@@ -326,7 +351,7 @@ class TestAtlasInspect(unittest.TestCase):
 
         with self.assertRaises(nflverse.AssetNotFoundError):
             nflverse._run_with_retry(
-                not_found, label="pbp_participation_2026.parquet", retries=3, sleep_fn=sleeps.append
+                not_found, label="ftn_charting_2026.parquet", retries=3, sleep_fn=sleeps.append
             )
         self.assertEqual(nf_attempts, 1)
 

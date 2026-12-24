@@ -502,7 +502,7 @@ class TestCliAndSync(unittest.TestCase):
                         atlas_cmds.append(cmd)
                         return (
                             0,
-                            '{"status": "BUILT", "changed": true, "totalPlayers": 858, "weeksReg": [1, 15], "degradedFeatures": ["participation_coverage_and_routes"]}\n',
+                            '{"status": "BUILT", "changed": true, "totalPlayers": 858, "weeksReg": [1, 15], "degradedFeatures": []}\n',
                             "",
                         )
                     if sub == "deploy":

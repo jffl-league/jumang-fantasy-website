@@ -96,8 +96,7 @@
       `<div><span>PBP 总擒抱事件</span><strong>${p.tacklesPbp || 0}</strong></div>` +
       `<div><span>防跑 TFL / 全部 TFL</span><strong>${p.runTfl || 0} / ${p.tflTotal || 0} (${fPct(p.runTflRate)})</strong></div>` +
       `<div><span>三档关键事件合计</span><strong>${p.thirdDownEvents || 0}</strong></div>` +
-      '</div></section></div>' +
-      '<div class="atlas-degraded-note">ℹ 2026 年 <code>pbp_participation</code> 上游尚未发布，防守阵型（2-4-5 / Nickel）留场率与个人对位丢码暂留空，出勤、擒抱、冲传与球权事件全部就绪。</div>'
+      '</div></section></div>'
     );
   }
 

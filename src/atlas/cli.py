@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = ap.add_subparsers(dest="subcommand")
 
-    p_inspect = sub.add_parser("inspect", help="拉取/校验 nflverse 6+1 表与常规赛数据完整性")
+    p_inspect = sub.add_parser("inspect", help="拉取/校验 nflverse 6 表与常规赛数据完整性")
     p_inspect.add_argument("--season", type=int, help="NFL 赛季年份（默认读取 config/league.json）")
     p_inspect.add_argument("--root", help="项目根目录（默认仓库根目录）")
     p_inspect.add_argument("--offline", action="store_true", help="仅读取本地 _pbp_cache/，不联网")

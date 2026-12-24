@@ -592,7 +592,6 @@ def aggregate_receiver_panels(
             "contestedTargets": ct_n,
             "contestedCatches": _i(cont_rec),
             "contestedRate": _r(_i(cont_rec) / ct_n) if ct_n > 0 else None,
-            "manZoneDegraded": True,
             "zones": [],
         }
 
