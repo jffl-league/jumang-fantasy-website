@@ -946,6 +946,93 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertEqual(mock_ingest2.call_count, 1)
             self.assertEqual(mock_ingest2.call_args.kwargs["db_path"], prod_db)
 
+    def test_weekly_open_waiting_window_and_external_state_hot_reload(self) -> None:
+        from src.server.scheduler import (
+            compute_weekly_open_utc,
+            format_utc_iso,
+            record_external_sync_result,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            thu = date(2026, 12, 24)
+            thu_ko = datetime(2026, 12, 25, 1, 15, 0)
+            open_utc = compute_weekly_open_utc(thu, season=2026)
+            probe_utc = compute_probe_start_utc(thu, thu_ko, season=2026)
+            sync_calls = 0
+
+            def fake_sync() -> dict[str, Any]:
+                nonlocal sync_calls
+                sync_calls += 1
+                return {"status": "SYNCED", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(thu, thu_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+                sync_runner=fake_sync,
+            )
+
+            # Thursday morning BJT -> waits specifically for weekly open window
+            morning_utc = datetime(2026, 12, 24, 5, 13, 0)
+            self.assertEqual(sched.run_once(now_utc=morning_utc), "waiting_window")
+            st_open_wait = sched.get_runtime_state()
+            self.assertEqual(st_open_wait.target_gameday, "2026-12-24")
+            self.assertEqual(st_open_wait.next_check_at_utc, format_utc_iso(open_utc))
+
+            # At weekly open window -> triggers week_opened and clears old next_check_at
+            self.assertEqual(sched.run_once(now_utc=open_utc), "week_opened")
+            self.assertEqual(sync_calls, 1)
+            self.assertEqual(sched.get_runtime_state().phase, "week_opened")
+
+            # Next tick after week_opened waits for post-kickoff probe window (no premature probe)
+            self.assertEqual(
+                sched.run_once(now_utc=open_utc + timedelta(minutes=30)), "waiting_window"
+            )
+            st_probe_wait = sched.get_runtime_state()
+            self.assertEqual(st_probe_wait.next_check_at_utc, format_utc_iso(probe_utc))
+
+            # External sync-now.sh updates state_file while scheduler is alive -> hot reloaded
+            record_external_sync_result(
+                sched.state_file,
+                status="PARTIAL_FAILED",
+                exit_code=5,
+                detail="old error",
+                now_utc=datetime(2026, 12, 22, 9, 21, 14),
+            )
+            os.utime(sched.state_file, (time_val := 2000000000.0, time_val))
+            sched_rl = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(thu, thu_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+                sync_runner=fake_sync,
+            )
+            # Simulate active cooldown cleared by external successful sync
+            with sched_rl._lock:
+                sched_rl._cooldown_reason = "rate_limit"
+                sched_rl._cooldown_until = datetime(2026, 12, 25, 0, 0, 0)
+                sched_rl._phase = "cooldown_rate_limit"
+
+            payload = record_external_sync_result(
+                sched_rl.state_file,
+                status="SYNCED",
+                exit_code=0,
+                now_utc=datetime(2026, 12, 24, 6, 0, 0),
+            )
+            os.utime(sched_rl.state_file, (time_val + 10.0, time_val + 10.0))
+            self.assertIsNone(payload["cooldownReason"])
+            st_reloaded = sched_rl.get_runtime_state()
+            self.assertEqual(st_reloaded.last_run_status, "SYNCED")
+            self.assertEqual(st_reloaded.last_run_at_utc, "2026-12-24T06:00:00Z")
+            self.assertIsNone(st_reloaded.cooldown_reason)
+            self.assertEqual(st_reloaded.phase, "idle")
+
 
 if __name__ == "__main__":
     unittest.main()

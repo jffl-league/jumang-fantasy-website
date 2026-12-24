@@ -9,6 +9,25 @@ from src.common.constants import PROJ_EPSILON
 from src.league.roster import extract_side_points, round2
 
 
+def is_two_sided_matchup(match: dict) -> bool:
+    """判定对局是否包含主客双方有效球队（排除季后赛轮空单侧对局）。"""
+    sides = match.get("sides") or {}
+    home = sides.get("home")
+    away = sides.get("away")
+    return (
+        isinstance(home, dict)
+        and isinstance(away, dict)
+        and home.get("teamId") is not None
+        and away.get("teamId") is not None
+    )
+
+
+def all_matchups_final(matchups: list[dict]) -> bool:
+    """仅当存在双侧有效对局且全部双侧对局已完赛时返回 True。"""
+    active = [m for m in matchups if is_two_sided_matchup(m)]
+    return bool(active) and all(m.get("status") == "final" for m in active)
+
+
 def sync_win_probability(match, src, now):
     """刷新对局的 ESPN 实时胜率；值未变时不刷时间戳以保持 NO_CHANGE 幂等。"""
     wp = {}

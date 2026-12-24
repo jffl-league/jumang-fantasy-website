@@ -532,6 +532,76 @@ class TestCompactEspnClientAndSharedPublic(unittest.TestCase):
             self.assertNotIn("TEST", shared_text)
             self.assertNotIn("s2test", shared_text)
 
+    def test_explicit_checkpoint_f_pins_week_and_find_latest_raw_prefers_target_week(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "preview-fusion" / "data"
+            raw_dir = root / "espn_raw"
+            data_dir.mkdir(parents=True)
+            raw_dir.mkdir(parents=True)
+            (data_dir / "league.json").write_text(
+                json.dumps(
+                    {
+                        "season": 2026,
+                        "week": 15,
+                        "matchupPeriod": 16,
+                        "phase": "closed",
+                        "leagueId": 1669256142,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Tuesday 17:16 BJT is outside F window (20:00 BJT), and closer to E (12:30/13:30)
+            tue_1716 = datetime(2026, 12, 22, 17, 16, tzinfo=BJT)
+
+            class _FakeDateTime(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return tue_1716 if tz is None else tue_1716.astimezone(tz)
+
+            buf = io.StringIO()
+            with (
+                mock.patch.object(espn_cli, "datetime", _FakeDateTime),
+                mock.patch.object(espn_cli, "fetch_scoreboard", return_value=(16, [])),
+                mock.patch("sys.stdout", buf),
+            ):
+                rc = espn_cli.main(
+                    [
+                        "--root",
+                        str(root),
+                        "--checkpoint",
+                        "F",
+                        "--ignore-window",
+                        "--dry-run",
+                        "--json-only",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            res = json.loads(
+                next(
+                    line.removeprefix("SYNC_RESULT ")
+                    for line in buf.getvalue().splitlines()
+                    if line.startswith("SYNC_RESULT ")
+                )
+            )
+            self.assertEqual(res["checkpoint"], "F")
+            self.assertEqual(res["week"], 15)
+            self.assertFalse(res["delayed"])
+
+            # find_latest_raw prefers matching week over newer cross-week raw
+            w15 = raw_dir / "espn_2026w15_aaa_20261222T080000Z.json"
+            w16 = raw_dir / "espn_2026w16_bbb_20261222T091657Z.json"
+            w15.write_text("{}", encoding="utf-8")
+            w16.write_text("{}", encoding="utf-8")
+            os.utime(w15, (1000.0, 1000.0))
+            os.utime(w16, (2000.0, 2000.0))
+            self.assertEqual(espn_archive.find_latest_raw(raw_dir, week=15, season=2026), w15)
+            self.assertEqual(espn_archive.find_latest_raw(raw_dir, week=16, season=2026), w16)
+            # Fallback to latest espn_*.json when requested week is absent
+            self.assertEqual(espn_archive.find_latest_raw(raw_dir, week=14, season=2026), w16)
+            self.assertIsNone(espn_archive.find_latest_raw(root / "missing", week=15, season=2026))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,7 @@ from src.espn.checkpoints import (
     find_checkpoint,
     latest_past_checkpoint,
     next_checkpoint,
+    resolve_checkpoint_schedule,
     resolve_week,
 )
 from src.espn.client import fetch_league_payload, fetch_nfl_injuries, fetch_scoreboard
@@ -93,6 +94,12 @@ def main(argv=None) -> int:
     ap.add_argument("--season", type=int)
     ap.add_argument("--week", type=int)
     ap.add_argument("--league-id", type=int)
+    ap.add_argument(
+        "--checkpoint",
+        choices=("A", "B", "C", "D", "E", "F"),
+        default=None,
+        help="显式指定检查点 A–F（跳过窗口判断并锁定对应周次规则）",
+    )
     ap.add_argument("--force", action="store_true", help="跳过检查点窗口判断")
     ap.add_argument(
         "--ignore-window",
@@ -158,36 +165,40 @@ def main(argv=None) -> int:
     now_bjt = datetime.now(BJT)
     now_utc = now_bjt.astimezone(UTC)
 
-    checkpoint = find_checkpoint(now_bjt, config=cfg)
     delayed_fallback = False
-    if checkpoint is None and args.allow_delayed:
-        checkpoint = latest_past_checkpoint(now_bjt, config=cfg)
-        delayed_fallback = checkpoint is not None
-    if checkpoint is None and not (args.force or args.ignore_window):
-        nxt = next_checkpoint(now_bjt, config=cfg)
-        if not args.json_only:
-            say(
-                "[SYNC] 当前 %s 不在任何检查点窗口内，跳过且不请求 ESPN。"
-                % now_bjt.strftime("%Y-%m-%d %H:%M %a")
-            )
-            if nxt:
+    if args.checkpoint:
+        cp_labels = {tag: label for tag, label, _ in resolve_checkpoint_schedule(cfg)[0]}
+        checkpoint = (args.checkpoint, cp_labels.get(args.checkpoint, "显式指定"), now_bjt)
+    else:
+        checkpoint = find_checkpoint(now_bjt, config=cfg)
+        if checkpoint is None and args.allow_delayed:
+            checkpoint = latest_past_checkpoint(now_bjt, config=cfg)
+            delayed_fallback = checkpoint is not None
+        if checkpoint is None and not (args.force or args.ignore_window):
+            nxt = next_checkpoint(now_bjt, config=cfg)
+            if not args.json_only:
                 say(
-                    "[SYNC] 下一次检查点：%s %s（%s）"
-                    % (nxt[0], nxt[1], nxt[2].strftime("%Y-%m-%d %H:%M"))
+                    "[SYNC] 当前 %s 不在任何检查点窗口内，跳过且不请求 ESPN。"
+                    % now_bjt.strftime("%Y-%m-%d %H:%M %a")
                 )
-        emit_sync(
-            {
-                "status": "SKIP_OUTSIDE_WINDOW",
-                "exitCode": 0,
-                "league": ctx.slug,
-                "season": season,
-                "week": week,
-                "nowBjt": now_bjt.isoformat(timespec="seconds"),
-                "nextCheckpoint": (nxt[0] if nxt else None),
-                "nextAt": (nxt[2].isoformat(timespec="minutes") if nxt else None),
-            }
-        )
-        return 0
+                if nxt:
+                    say(
+                        "[SYNC] 下一次检查点：%s %s（%s）"
+                        % (nxt[0], nxt[1], nxt[2].strftime("%Y-%m-%d %H:%M"))
+                    )
+            emit_sync(
+                {
+                    "status": "SKIP_OUTSIDE_WINDOW",
+                    "exitCode": 0,
+                    "league": ctx.slug,
+                    "season": season,
+                    "week": week,
+                    "nowBjt": now_bjt.isoformat(timespec="seconds"),
+                    "nextCheckpoint": (nxt[0] if nxt else None),
+                    "nextAt": (nxt[2].isoformat(timespec="minutes") if nxt else None),
+                }
+            )
+            return 0
 
     cp_tag = checkpoint[0] if checkpoint else "MANUAL"
     cp_label = checkpoint[1] if checkpoint else "手动触发"

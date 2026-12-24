@@ -13,7 +13,9 @@ from src.league.format_rules import (
     resolve_locked_seed_map,
 )
 from src.league.matchups import (
+    all_matchups_final,
     build_matchups,
+    is_two_sided_matchup,
     rebuild_matchup,
     sync_projection,
     sync_win_probability,
@@ -22,12 +24,14 @@ from src.league.roster import build_roster, round2
 
 __all__ = [
     "_parse_postseason_entry",
+    "all_matchups_final",
     "apply_league_format",
     "build_league",
     "build_matchups",
     "build_playoffs",
     "build_teams",
     "extract_public_rules",
+    "is_two_sided_matchup",
     "rebuild_matchup",
     "resolve_locked_seed_map",
     "sync_projection",
@@ -128,7 +132,7 @@ def build_league(
     settings = payload.get("settings") or {}
     status = payload.get("status") or {}
 
-    all_final = bool(matchups) and all(m.get("status") == "final" for m in matchups)
+    all_final = all_matchups_final(matchups)
     league_id = payload.get("id") or baseline.get("leagueId")
     league_name = settings.get("name") or baseline.get("leagueName")
 

@@ -915,6 +915,38 @@ class TestCliAndSync(unittest.TestCase):
             self.assertEqual(shared_paths[0], shared_paths[1])
             self.assertFalse(Path(shared_paths[0]).exists())
 
+    def test_sync_forwards_explicit_checkpoint_to_fetch_and_build(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seen_cmds: list[list[str]] = []
+
+            def _runner(cmd, _cwd):
+                seen_cmds.append(list(cmd))
+                if "src.cli" in cmd and cmd[cmd.index("src.cli") + 1] == "fetch":
+                    return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "F"}\n', ""
+                return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = sync.run_sync(
+                    _make_args(
+                        root,
+                        checkpoint="F",
+                        ignore_window=True,
+                        skip_pbp=True,
+                        skip_long=True,
+                    ),
+                    runner=_runner,
+                )
+            self.assertEqual(rc, 0)
+            fetch_cmd = next(
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "fetch"
+            )
+            build_cmd = next(
+                c for c in seen_cmds if "src.cli" in c and c[c.index("src.cli") + 1] == "build"
+            )
+            self.assertEqual(fetch_cmd[fetch_cmd.index("--checkpoint") + 1], "F")
+            self.assertEqual(build_cmd[build_cmd.index("--checkpoint") + 1], "F")
+
 
 if __name__ == "__main__":
     unittest.main()

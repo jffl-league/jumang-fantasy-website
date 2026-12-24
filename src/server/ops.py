@@ -386,6 +386,7 @@ def _build_scheduler_snapshot(
         info["paused"] = paused
         info["lastPbpEtag"] = persisted.get("lastPbpEtag")
         info["lastWeekOpenDate"] = persisted.get("lastWeekOpenDate")
+        info["lastWeekRolloverDate"] = persisted.get("lastWeekRolloverDate")
         return info
 
     if persisted:
@@ -404,6 +405,7 @@ def _build_scheduler_snapshot(
             "lastSyncedGameday": persisted.get("lastSyncedGameday"),
             "lastPbpEtag": persisted.get("lastPbpEtag"),
             "lastWeekOpenDate": persisted.get("lastWeekOpenDate"),
+            "lastWeekRolloverDate": persisted.get("lastWeekRolloverDate"),
             "lastRunAtUtc": persisted.get("lastRunAtUtc"),
             "lastRunStatus": persisted.get("lastRunStatus"),
             "lastRunDetail": persisted.get("lastRunDetail"),
@@ -424,6 +426,7 @@ def _build_scheduler_snapshot(
         "lastSyncedGameday": None,
         "lastPbpEtag": None,
         "lastWeekOpenDate": None,
+        "lastWeekRolloverDate": None,
         "lastRunAtUtc": None,
         "lastRunStatus": None,
         "lastRunDetail": None,

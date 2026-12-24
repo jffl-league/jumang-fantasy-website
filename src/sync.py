@@ -355,6 +355,8 @@ def run_single_sync(
             fetch_cmd.extend(["--week", str(args.week)])
         if args.league_id is not None:
             fetch_cmd.extend(["--league-id", str(args.league_id)])
+        if checkpoint:
+            fetch_cmd.extend(["--checkpoint", checkpoint])
         if args.force or getattr(args, "ignore_window", False):
             fetch_cmd.append("--force")
         if getattr(args, "allow_delayed", False):

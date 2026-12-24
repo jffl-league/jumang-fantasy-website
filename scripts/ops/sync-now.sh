@@ -68,6 +68,29 @@ print("true")
     echo "    [SKIP] dev.db 已存在且本轮无变更，跳过入库"
   fi
 
+  "$py" -c '
+import json, sys
+from pathlib import Path
+from src.server.scheduler import record_external_sync_result
+
+sync_log = Path(sys.argv[1])
+state_file = Path(sys.argv[2])
+parsed = {}
+for line in reversed(sync_log.read_text(encoding="utf-8", errors="replace").splitlines()):
+    if line.startswith("SYNC_RESULT "):
+        try:
+            data = json.loads(line[len("SYNC_RESULT "):].strip())
+            if isinstance(data, dict):
+                parsed = data
+                break
+        except Exception:
+            break
+status = str(parsed.get("status") or "SYNCED")
+exit_code = int(parsed.get("exitCode") or 0)
+record_external_sync_result(state_file, status=status, exit_code=exit_code)
+print(f"    [STATE] 已刷新调度器状态: status={status} ({state_file})")
+' "$sync_out" "$root/data/sync-scheduler-state.json"
+
   echo "==> [4/4] 同步后状态摘要"
   ls -lh "$live_root/_pbp_cache/" 2>/dev/null || true
   echo "--- prod.db status ---"

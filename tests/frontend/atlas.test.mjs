@@ -394,3 +394,69 @@ test('Atlas status banner formats season and degraded notes dynamically', () => 
     /注：ftn_charting 暂缺（unavailable），仅隐藏 FTN 细分标签并降级展示/
   );
 });
+
+test('Atlas roster scoring never borrows another league and keeps missing last', () => {
+  const roster = [
+    {
+      id: 'a',
+      name: 'Alpha',
+      scoresByLeague: {
+        elite: { total: 123.45 },
+        rookie: { total: 50 },
+        salarycap: { total: 0 },
+      },
+    },
+    {
+      id: 'b',
+      name: 'Bravo',
+      scoresByLeague: { elite: { total: 123.45 }, salarycap: { total: -3 } },
+    },
+    {
+      id: 'c',
+      name: 'Charlie',
+      scoresByLeague: { elite: { total: 123.45 }, rookie: { total: -2 } },
+    },
+  ];
+  assert.deepEqual(
+    AtlasApp.sortRoster(roster, 'rookie', 'total', {}).map((x) => x.id),
+    ['a', 'c', 'b']
+  );
+  assert.deepEqual(
+    AtlasApp.sortRoster(roster, 'salarycap', 'total', {}).map((x) => x.id),
+    ['a', 'b', 'c']
+  );
+});
+
+test('Atlas weekly bars hide scoring when rules are unavailable', () => {
+  const html = AtlasApp.renderWeeklyBarsMarkup(
+    [{ week: 1, opp: 'BAL', counts: { pass_yards: 300, pass_td: 3 } }],
+    {},
+    'QB'
+  );
+  assert.doesNotMatch(html, /0\.0/);
+  assert.match(html, /暂不可用/);
+});
+
+test('Atlas sorting keeps missing last in both directions and never uses snapshot in dynamic-only mode', () => {
+  const roster = [
+    { id: 'zero', name: 'Zero', scoresByLeague: { rookie: { total: 0 } } },
+    { id: 'neg', name: 'Neg', scoresByLeague: { rookie: { total: -4 } } },
+    { id: 'miss', name: 'Miss', scoresByLeague: { rookie: { total: null } } },
+    { id: 'bad', name: 'Bad', scoresByLeague: { rookie: { total: Number.NaN } } },
+    { id: 'empty', name: 'Empty', scoresByLeague: {} },
+  ];
+  const desc = AtlasApp.sortRoster(roster, 'rookie', 'total', {}).map((x) => x.id);
+  assert.deepEqual(desc, ['zero', 'neg', 'bad', 'empty', 'miss']);
+  const asc = AtlasApp.sortRoster(roster, 'rookie', 'total', {}, { direction: 'asc' }).map(
+    (x) => x.id
+  );
+  assert.deepEqual(asc, ['neg', 'zero', 'bad', 'empty', 'miss']);
+  const dynamicOnly = AtlasApp.sortRoster(
+    roster,
+    'rookie',
+    'total',
+    { zero: { score: { total: 5 } }, neg: { score: { total: -1 } } },
+    { allowSnapshot: false }
+  ).map((x) => x.id);
+  assert.deepEqual(dynamicOnly, ['zero', 'neg', 'bad', 'empty', 'miss']);
+});
