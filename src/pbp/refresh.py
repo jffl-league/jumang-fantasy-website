@@ -14,6 +14,7 @@ from typing import Any
 from src.common.config import REPO_ROOT, resolve_league_context
 from src.common.io import atomic_write, read_json, sha256_file
 from src.common.protocol import emit_sync
+from src.espn.archive import find_latest_raw
 from src.pbp.baseline import content_hash, inherit_events, rebuild_baseline
 from src.pbp.nflverse import check_deps, ensure_atlas_parquet, ensure_parquet
 
@@ -207,21 +208,25 @@ def main(argv=None) -> int:
     if not league_path.exists():
         return emit("INPUT_ERROR", 5, detail="league.json 不存在", root=str(root))
 
+    league = read_json(league_path)
+    season = args.season or league.get("season") or int(ctx.config.get("defaultSeason", 2026))
+    week = args.week or league.get("week")
+
     if args.raw:
         raw_path = Path(args.raw)
         if not raw_path.is_absolute():
             raw_path = root / raw_path
     else:
-        raws = sorted(ctx.raw_dir.glob("espn_*.json"), key=lambda p: p.stat().st_mtime)
-        raw_path = raws[-1] if raws else None
+        raw_path = find_latest_raw(
+            ctx.raw_dir,
+            week=week if isinstance(week, int) and not isinstance(week, bool) else None,
+            season=season if isinstance(season, int) and not isinstance(season, bool) else None,
+        )
     if not raw_path or not raw_path.exists():
         return emit("INPUT_ERROR", 5, detail="未找到 ESPN raw（用 --raw 指定）")
 
-    league = read_json(league_path)
     raw = read_json(raw_path)
     raw_path_abs = raw_path.resolve()
-    season = args.season or league.get("season") or int(ctx.config.get("defaultSeason", 2026))
-    week = args.week or league.get("week")
     if not isinstance(week, int):
         return emit("INPUT_ERROR", 5, detail="无法确定 week")
 

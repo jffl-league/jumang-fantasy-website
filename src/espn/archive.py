@@ -13,6 +13,28 @@ _CFG = load_league_config()
 KEEP_ARCHIVES = int(_CFG.get("keepArchives", 24))
 
 
+def find_latest_raw(
+    raw_dir: Path,
+    *,
+    week: int | None = None,
+    season: int | None = None,
+) -> Path | None:
+    """按目标赛季/周次优先选取最新归档的 espn_raw 文件，未命中时回退至最新 espn_*.json。"""
+    if not raw_dir.is_dir():
+        return None
+    patterns: list[str] = []
+    if isinstance(week, int) and not isinstance(week, bool) and week > 0:
+        if isinstance(season, int) and not isinstance(season, bool) and season > 0:
+            patterns.append(f"espn_{season}w{week:02d}_*.json")
+        patterns.append(f"espn_*w{week:02d}_*.json")
+    patterns.append("espn_*.json")
+    for pattern in patterns:
+        matches = sorted(raw_dir.glob(pattern), key=lambda p: p.stat().st_mtime)
+        if matches:
+            return matches[-1]
+    return None
+
+
 def archive_payload(
     root: Path,
     season: int,

@@ -13,6 +13,7 @@ from src.common.io import atomic_write, configure_utf8_stdout
 from src.common.protocol import emit_sync, say
 from src.league.avatars import localize_team_avatars
 from src.league.builder import (
+    all_matchups_final,
     apply_league_format,
     build_playoffs,
     extract_public_rules,
@@ -162,7 +163,7 @@ def build_initial_league(
         rebuild_matchup(espn_sched[mid], resolved_week, now)
         for mid in sorted(espn_sched, key=lambda x: (x is None, x))
     ]
-    all_final = bool(matchups) and all(m.get("status") == "final" for m in matchups)
+    all_final = all_matchups_final(matchups)
 
     league: dict[str, Any] = {
         "schemaVersion": 1,

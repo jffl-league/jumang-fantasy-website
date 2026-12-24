@@ -7,7 +7,13 @@ from pathlib import Path
 
 from src.espn.checkpoints import resolve_week
 from src.league import release_cli as rc
-from src.league.builder import build_league, rebuild_matchup, sync_projection, validate
+from src.league.builder import (
+    all_matchups_final,
+    build_league,
+    rebuild_matchup,
+    sync_projection,
+    validate,
+)
 from src.league.diff import diff_report, substantive_changed
 from src.league.friend_report import sync_friend_report
 from src.league.reconcile import assess_matchups, assess_side, load_byes
@@ -113,6 +119,82 @@ class TestReleaseAndBuild(unittest.TestCase):
 
         built_again = build_league(payload, copy.deepcopy(built), week, "B", verdict_by_id)
         self.assertFalse(substantive_changed(built, built_again))
+
+    def test_bye_matchup_does_not_block_closed_phase(self) -> None:
+        bye_match = {
+            "id": 113,
+            "status": "progress",
+            "winner": "UNDECIDED",
+            "sides": {"home": {"teamId": 6}, "away": None},
+        }
+        final_match = {
+            "id": 114,
+            "status": "final",
+            "winner": "HOME",
+            "sides": {"home": {"teamId": 1}, "away": {"teamId": 2}},
+        }
+        live_match = {
+            "id": 115,
+            "status": "progress",
+            "winner": "UNDECIDED",
+            "sides": {"home": {"teamId": 3}, "away": {"teamId": 4}},
+        }
+        self.assertTrue(all_matchups_final([bye_match, final_match]))
+        self.assertFalse(all_matchups_final([bye_match, live_match]))
+        self.assertFalse(all_matchups_final([bye_match]))
+
+        week = self.baseline["week"]
+        base = copy.deepcopy(self.baseline)
+        base["teams"] = [t for t in base["teams"] if t["id"] in (1, 2, 6)] or base["teams"][:3]
+        t_ids = [t["id"] for t in base["teams"]]
+        base["matchups"] = [
+            {
+                "id": 113,
+                "status": "progress",
+                "winner": "UNDECIDED",
+                "playoffTierType": "WINNERS_BRACKET",
+                "sides": {
+                    "home": {"teamId": t_ids[0], "points": 0.0, "projected": 0.0},
+                    "away": None,
+                },
+            },
+            {
+                "id": 114,
+                "status": "progress",
+                "winner": "UNDECIDED",
+                "playoffTierType": "WINNERS_BRACKET",
+                "sides": {
+                    "home": {"teamId": t_ids[1], "points": 0.0, "projected": 0.0},
+                    "away": {"teamId": t_ids[2], "points": 0.0, "projected": 0.0},
+                },
+            },
+        ]
+        payload = {
+            "seasonId": base["season"],
+            "status": {"currentMatchupPeriod": week + 1},
+            "teams": [],
+            "schedule": [
+                {
+                    "id": 113,
+                    "matchupPeriodId": week,
+                    "winner": "UNDECIDED",
+                    "playoffTierType": "WINNERS_BRACKET",
+                    "home": {"teamId": t_ids[0], "totalPoints": 0.0},
+                },
+                {
+                    "id": 114,
+                    "matchupPeriodId": week,
+                    "winner": "HOME",
+                    "playoffTierType": "WINNERS_BRACKET",
+                    "home": {"teamId": t_ids[1], "totalPoints": 120.0},
+                    "away": {"teamId": t_ids[2], "totalPoints": 100.0},
+                },
+            ],
+        }
+        built = build_league(payload, base, week, "F")
+        self.assertEqual(built["phase"], "closed")
+        bye_built = next(m for m in built["matchups"] if m["id"] == 113)
+        self.assertEqual(bye_built["status"], "progress")
 
     def test_sync_friend_report_pregame_build_and_no_change(self) -> None:
         week = self.baseline["week"]

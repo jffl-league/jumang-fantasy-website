@@ -10,6 +10,7 @@ from src.common.config import REPO_ROOT, resolve_league_context
 from src.common.io import atomic_write, configure_utf8_stdout
 from src.common.io import make_backup as _make_backup
 from src.common.protocol import emit_sync, say
+from src.espn.archive import find_latest_raw
 from src.espn.checkpoints import resolve_week
 from src.league.avatars import localize_team_avatars
 from src.league.builder import apply_league_format, build_league, validate
@@ -73,9 +74,7 @@ def main(argv=None) -> int:
         if not payload_path.is_absolute():
             payload_path = Path.cwd() / payload_path
     else:
-        archives = sorted(ctx.raw_dir.glob("espn_*.json"), key=lambda p: p.stat().st_mtime)
-        if archives:
-            payload_path = archives[-1]
+        payload_path = find_latest_raw(ctx.raw_dir, week=week, season=baseline.get("season"))
     if not payload_path or not payload_path.exists():
         say("[BUILD] 找不到 payload，请用 --payload 指定或先运行 python -m src.cli fetch")
         return 1
