@@ -34,26 +34,28 @@ def _seed_eight_position_fixture(root: Path, season: int = 2026) -> None:
         encoding="utf-8",
     )
     (root / "config" / "league.json").write_text(
-        json.dumps({"schemaVersion": 1, "defaultLeague": "elite", "season": season}),
+        json.dumps({"schemaVersion": 1, "defaultLeague": "fixturea", "season": season}),
         encoding="utf-8",
     )
-    (root / "config" / "leagues" / "elite.json").write_text(
-        json.dumps({"slug": "elite", "name": "Elite", "shortName": "精英", "syncEnabled": True}),
+    (root / "config" / "leagues" / "fixturea.json").write_text(
+        json.dumps({"slug": "fixturea", "name": "Elite", "shortName": "精英", "syncEnabled": True}),
         encoding="utf-8",
     )
-    (root / "config" / "leagues" / "rookie.json").write_text(
-        json.dumps({"slug": "rookie", "name": "Rookie", "shortName": "新人", "syncEnabled": True}),
+    (root / "config" / "leagues" / "fixtureb.json").write_text(
+        json.dumps(
+            {"slug": "fixtureb", "name": "Rookie", "shortName": "新人", "syncEnabled": True}
+        ),
         encoding="utf-8",
     )
 
     elite_dir = root / "preview-fusion" / "data"
-    rookie_dir = elite_dir / "rookie"
+    rookie_dir = elite_dir / "fixtureb"
     elite_dir.mkdir(parents=True, exist_ok=True)
     rookie_dir.mkdir(parents=True, exist_ok=True)
     (elite_dir / "scoring.json").write_text(
         json.dumps(
             {
-                "slug": "elite",
+                "slug": "fixturea",
                 "rules": {
                     "Pass Yds": 0.04,
                     "Pass TD": 6.0,
@@ -80,7 +82,7 @@ def _seed_eight_position_fixture(root: Path, season: int = 2026) -> None:
     (rookie_dir / "scoring.json").write_text(
         json.dumps(
             {
-                "slug": "rookie",
+                "slug": "fixtureb",
                 "rules": {
                     "Pass Yds": 0.04,
                     "Pass TD": 4.0,
@@ -634,18 +636,18 @@ class TestAtlasPipeline(unittest.TestCase):
             out_dir = Path(summary["outDir"])
             index_doc = json.loads((out_dir / "atlas-index.json").read_text(encoding="utf-8"))
             self.assertEqual(len(index_doc["roster"]), 8)
-            self.assertIn("elite", index_doc["scoringByLeague"])
-            self.assertIn("rookie", index_doc["scoringByLeague"])
+            self.assertIn("fixturea", index_doc["scoringByLeague"])
+            self.assertIn("fixtureb", index_doc["scoringByLeague"])
             self.assertIn("participation_coverage_and_routes", index_doc["degradedFeatures"])
 
             # Verify weekly atomic counts match scoring calculator for both leagues
-            elite_rules = index_doc["scoringByLeague"]["elite"]["rules"]
-            rookie_rules = index_doc["scoringByLeague"]["rookie"]["rules"]
+            elite_rules = index_doc["scoringByLeague"]["fixturea"]["rules"]
+            rookie_rules = index_doc["scoringByLeague"]["fixtureb"]["rules"]
 
             qb_shard = json.loads((out_dir / "players-qb.json").read_text(encoding="utf-8"))
             qb = qb_shard["players"][0]
-            self.assertEqual(qb["scoresByLeague"]["elite"]["total"], 110.0)
-            self.assertEqual(qb["scoresByLeague"]["rookie"]["total"], 90.0)
+            self.assertEqual(qb["scoresByLeague"]["fixturea"]["total"], 110.0)
+            self.assertEqual(qb["scoresByLeague"]["fixtureb"]["total"], 90.0)
             for w in qb["weekly"]:
                 self.assertEqual(score_player_counts(w["counts"], elite_rules, position="QB"), 22.0)
                 self.assertEqual(
@@ -654,8 +656,8 @@ class TestAtlasPipeline(unittest.TestCase):
             fc_qb = compute_floor_ceiling(
                 [score_player_counts(w["counts"], elite_rules, position="QB") for w in qb["weekly"]]
             )
-            self.assertEqual(qb["scoresByLeague"]["elite"]["p25"], fc_qb["p25"])
-            self.assertEqual(qb["scoresByLeague"]["elite"]["p90"], fc_qb["p90"])
+            self.assertEqual(qb["scoresByLeague"]["fixturea"]["p25"], fc_qb["p25"])
+            self.assertEqual(qb["scoresByLeague"]["fixturea"]["p90"], fc_qb["p90"])
             self.assertEqual(
                 qb["ratings"]["fantasy_p25"]["tier"], "N/A"
             )  # 5 games < 8-game threshold
@@ -665,8 +667,8 @@ class TestAtlasPipeline(unittest.TestCase):
             # Elite PPR=1.0 vs Rookie PPR=0.5 over 5 weeks (5 rec/wk difference -> 2.5 pts/wk = 12.5 total)
             self.assertEqual(
                 round(
-                    wr["scoresByLeague"]["elite"]["total"]
-                    - wr["scoresByLeague"]["rookie"]["total"],
+                    wr["scoresByLeague"]["fixturea"]["total"]
+                    - wr["scoresByLeague"]["fixtureb"]["total"],
                     2,
                 ),
                 12.5,
@@ -703,7 +705,9 @@ class TestAtlasPipeline(unittest.TestCase):
             cfg_only = Path(tmp) / "cfg_only"
             (cfg_only / "config").mkdir(parents=True)
             (cfg_only / "config" / "league.json").write_text(
-                json.dumps({"schemaVersion": 1, "defaultLeague": "elite", "defaultSeason": 2027}),
+                json.dumps(
+                    {"schemaVersion": 1, "defaultLeague": "fixturea", "defaultSeason": 2027}
+                ),
                 encoding="utf-8",
             )
             self.assertEqual(_resolve_default_season(cfg_only), 2027)
@@ -766,7 +770,7 @@ class TestAtlasPipeline(unittest.TestCase):
                     "pbp_participation": {"status": "missing_local", "sha256": "", "bytes": 0},
                 },
                 smap,
-                "elite",
+                "fixturea",
             )
             sha_upstream = compute_atlas_inputs_sha256(
                 2026,
@@ -775,12 +779,12 @@ class TestAtlasPipeline(unittest.TestCase):
                     "pbp_participation": {"status": "missing_upstream", "sha256": "", "bytes": 0},
                 },
                 smap,
-                "elite",
+                "fixturea",
             )
             self.assertEqual(sha_local, sha_upstream)
 
             # 4) Updating a league's scoring rule invalidates fingerprint and rebuilds
-            rookie_scoring = root / "preview-fusion" / "data" / "rookie" / "scoring.json"
+            rookie_scoring = root / "preview-fusion" / "data" / "fixtureb" / "scoring.json"
             rookie_doc = json.loads(rookie_scoring.read_text(encoding="utf-8"))
             rookie_doc["rules"]["Reception (PPR)"] = 1.0
             rookie_scoring.write_text(json.dumps(rookie_doc), encoding="utf-8")
