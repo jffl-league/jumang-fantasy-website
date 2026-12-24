@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import glob
 import hashlib
 import json
+import math
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -24,7 +24,6 @@ from src.atlas.aggregators import (
 from src.atlas.inspect import inspect_season
 from src.atlas.positions import (
     ATLAS_POSITIONS,
-    DEFAULT_JFFL_SCORING_RULES,
     POSITION_AXIS_SPECS,
     POSITION_LABELS_ZH,
     extract_weekly_atomic_counts,
@@ -41,52 +40,134 @@ from src.common.config import (
 from src.common.io import atomic_write
 from src.pbp.nflverse import ASSET_NAME, ATLAS_TABLES, ensure_atlas_parquet, resolve_pbp_cache_dir
 from src.scoring.calculator import compute_floor_ceiling, score_player_counts
-from src.scoring.rules import NflSettingsParser
+
+_APPROVED_SCORING_KEYS_FILE = Path(__file__).with_name("scoring_keys_2026.json")
+_APPROVED_KEYS_CACHE: dict[int, frozenset[str]] = {}
 
 
-def load_league_scoring_map(root: Path) -> dict[str, dict[str, Any]]:
-    """按 config/league.json 加载各启用联盟的公开 JFFL 计分规则（含 espn_raw 与默认兜底）。"""
+def _approved_scoring_keys(season: int) -> frozenset[str] | None:
+    """返回已审核的同赛季计分键集合；未审核赛季返回 None（不施加固定项数）。"""
+    if season != 2026:
+        return None
+    if season not in _APPROVED_KEYS_CACHE:
+        doc = json.loads(_APPROVED_SCORING_KEYS_FILE.read_text(encoding="utf-8"))
+        _APPROVED_KEYS_CACHE[season] = frozenset(str(k) for k in doc["keys"])
+    return _APPROVED_KEYS_CACHE[season]
+
+
+def _strict_json_object(text: str) -> dict[str, Any]:
+    """解析 JSON 对象并拒绝顶层或嵌套重复键。"""
+
+    def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError(f"duplicate JSON key: {key}")
+            out[key] = value
+        return out
+
+    doc = json.loads(text, object_pairs_hook=_no_duplicates)
+    if not isinstance(doc, dict):
+        raise ValueError("root must be a JSON object")
+    return doc
+
+
+def _validate_scoring_doc(
+    doc: dict[str, Any],
+    *,
+    slug: str,
+    season: int,
+    league_id: int | None,
+    approved_keys: frozenset[str] | None,
+) -> dict[str, float]:
+    """仅接受身份一致、结构完整且（已审核赛季）键集合完整的同盟同季规则，否则拒绝。"""
+    for field, expected in (("leagueSlug", slug), ("slug", slug)):
+        actual = doc.get(field)
+        if field in doc and actual != expected:
+            raise ValueError(f"{field} mismatch: {actual!r} != {expected!r}")
+    if "season" in doc:
+        actual_season = doc["season"]
+        if (
+            isinstance(actual_season, bool)
+            or not isinstance(actual_season, int)
+            or actual_season != season
+        ):
+            raise ValueError(f"season mismatch: {actual_season!r} != {season!r}")
+    if "leagueId" in doc and league_id is not None and str(doc["leagueId"]) != str(league_id):
+        raise ValueError(f"leagueId mismatch: {doc['leagueId']!r} != {league_id!r}")
+    full_identity = all(k in doc for k in ("leagueSlug", "leagueId", "season"))
+    if league_id is not None and not full_identity:
+        raise ValueError("missing identity fields (leagueSlug/leagueId/season)")
+
+    raw_rules = doc.get("rules")
+    if not isinstance(raw_rules, dict) or not raw_rules:
+        raise ValueError("rules must be a non-empty object; missing=rules")
+    rules: dict[str, float] = {}
+    for key, value in raw_rules.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError(f"invalid rule key: {key!r}")
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError(f"invalid rule value: {key}={value!r}")
+        rules[key] = float(value)
+
+    if approved_keys is not None and full_identity:
+        missing = sorted(approved_keys - set(rules))
+        extra = sorted(set(rules) - approved_keys)
+        if missing or extra:
+            raise ValueError(
+                f"incomplete or altered rule set; missing={','.join(missing)}; "
+                f"unexpected={','.join(extra)}"
+            )
+    return rules
+
+
+def _default_scoring_season(root: Path) -> int:
+    """未显式传入赛季时读取配置声明的默认赛季。"""
+    index = json.loads((root / "config" / "league.json").read_text(encoding="utf-8"))
+    common_path = root / "config" / "rules" / "common.json"
+    common = json.loads(common_path.read_text(encoding="utf-8")) if common_path.is_file() else {}
+    return int(index.get("season") or common.get("defaultSeason") or 2026)
+
+
+def load_league_scoring_map(root: Path, season: int | None = None) -> dict[str, dict[str, Any]]:
+    """按 config/league.json 加载各启用联盟已验证的公开计分规则；无可信数据时终止构建。"""
     slugs = list_configured_leagues(root, enabled_only=True)
     if not slugs:
         slugs = [get_default_league_slug(root)]
+    target_season = int(season) if season is not None else _default_scoring_season(root)
+    approved_keys = _approved_scoring_keys(target_season)
 
     scoring_map: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
     for slug in slugs:
         ctx = resolve_league_context(root, slug)
-        rules: dict[str, float] | None = None
-        source = "default_jffl"
-
         scoring_path = ctx.data_dir / "scoring.json"
-        if scoring_path.is_file():
-            try:
-                doc = json.loads(scoring_path.read_text(encoding="utf-8"))
-                raw_rules = doc.get("rules")
-                if isinstance(raw_rules, dict) and raw_rules:
-                    rules = {str(k): float(v) for k, v in raw_rules.items()}
-                    source = "scoring.json"
-            except Exception:
-                rules = None
-
-        if rules is None and ctx.raw_dir.is_dir():
-            raw_files = sorted(glob.glob(str(ctx.raw_dir / "espn_*.json")))
-            if raw_files:
-                try:
-                    payload = json.loads(Path(raw_files[-1]).read_text(encoding="utf-8"))
-                    parsed = NflSettingsParser.parse_scoring_settings(payload)
-                    parsed_rules = parsed.get("rules")
-                    if isinstance(parsed_rules, dict) and parsed_rules:
-                        rules = {str(k): float(v) for k, v in parsed_rules.items()}
-                        source = Path(raw_files[-1]).name
-                except Exception:
-                    rules = None
-
+        league_id = ctx.config.get("defaultLeagueId")
+        try:
+            doc = _strict_json_object(scoring_path.read_text(encoding="utf-8"))
+            rules = _validate_scoring_doc(
+                doc,
+                slug=slug,
+                season=target_season,
+                league_id=int(league_id) if league_id is not None else None,
+                approved_keys=approved_keys,
+            )
+        except Exception as exc:
+            errors.append(f"{slug}/{target_season}: {scoring_path.name} rejected ({exc})")
+            continue
         scoring_map[slug] = {
             "slug": slug,
             "name": str(ctx.config.get("name") or slug),
             "shortName": str(ctx.config.get("shortName") or slug),
-            "source": source,
-            "rules": rules or dict(DEFAULT_JFFL_SCORING_RULES),
+            "source": "scoring.json",
+            "rules": rules,
         }
+    if errors:
+        raise RuntimeError("Atlas scoring rules unavailable: " + "; ".join(errors))
     return scoring_map
 
 
@@ -640,7 +721,7 @@ def build_atlas(
     import duckdb
 
     target_dir = (out_dir or (root / "preview-fusion" / "atlas" / "data")).resolve()
-    scoring_map = load_league_scoring_map(root)
+    scoring_map = load_league_scoring_map(root, season)
     default_slug = get_default_league_slug(root)
     if default_slug not in scoring_map:
         default_slug = next(iter(scoring_map.keys()))
