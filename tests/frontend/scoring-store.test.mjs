@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../preview-fusion/scoring/archive.js';
 import store from '../../preview-fusion/scoring/store.js';
@@ -14,6 +14,7 @@ const index = {
   source: 'default_jffl',
   rules: Object.fromEntries(Object.entries(archive.elite.rules).slice(0, 39)),
 };
+beforeEach(() => globalThis.sessionStorage?.clear?.());
 test('both pages use the same document over stale Atlas weights, and refresh after edits', async () => {
   let ppr = 0.5;
   const s = store.createStore(async (path) =>
