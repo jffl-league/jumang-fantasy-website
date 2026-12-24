@@ -44,10 +44,18 @@
     return hay;
   }
 
-  function scoreForLeague(item, slug, dynScore) {
-    if (dynScore) return dynScore;
-    const map = item?.scoresByLeague || {};
-    return map[slug] || map.elite || Object.values(map)[0] || {};
+  function validScore(score, key) {
+    if (!score || typeof score !== 'object') return false;
+    if (score.games === 0) return false;
+    const value = key ? score[key] : score.total;
+    return typeof value === 'number' && Number.isFinite(value);
+  }
+
+  function scoreForLeague(item, slug, dynScore, allowSnapshot = true) {
+    if (validScore(dynScore)) return dynScore;
+    if (!allowSnapshot || !slug) return {};
+    const own = item?.scoresByLeague?.[slug];
+    return validScore(own) ? own : {};
   }
 
   function filterRoster(roster, opts = {}) {
@@ -68,14 +76,20 @@
     });
   }
 
-  function sortRoster(list, slug, sortBy = 'total', dynCache = {}) {
+  function sortRoster(list, slug, sortBy = 'total', dynCache = {}, opts = {}) {
     const key = sortBy === 'ppg' || sortBy === 'p25' || sortBy === 'p90' ? sortBy : 'total';
+    const allowSnapshot = opts.allowSnapshot !== false;
+    const direction = opts.direction === 'asc' ? 'asc' : 'desc';
     return list.slice().sort((a, b) => {
-      const sa = scoreForLeague(a, slug, dynCache[a.id]?.score);
-      const sb = scoreForLeague(b, slug, dynCache[b.id]?.score);
-      const va = typeof sa[key] === 'number' ? sa[key] : -1e9;
-      const vb = typeof sb[key] === 'number' ? sb[key] : -1e9;
-      if (vb !== va) return vb - va;
+      const sa = scoreForLeague(a, slug, dynCache[a.id]?.score, allowSnapshot);
+      const sb = scoreForLeague(b, slug, dynCache[b.id]?.score, allowSnapshot);
+      const va = validScore(sa, key) ? sa[key] : null;
+      const vb = validScore(sb, key) ? sb[key] : null;
+      if (va === null && vb === null)
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      if (va !== vb) return direction === 'asc' ? va - vb : vb - va;
       return String(a.name || '').localeCompare(String(b.name || ''));
     });
   }
@@ -83,6 +97,8 @@
   function renderWeeklyBarsMarkup(weekly, rules, rawPos) {
     const list = Array.isArray(weekly) ? weekly : [];
     if (!list.length) return '<p class="empty-state">暂无分周比赛数据。</p>';
+    if (!rules || typeof rules !== 'object' || !Object.keys(rules).length)
+      return '<p class="empty-state">当前联盟计分规则暂不可用，暂不展示分周得分。</p>';
     const pts = list.map((w) => ({
       week: w.week,
       opp: w.opp || '',
@@ -167,7 +183,10 @@
       index: null,
       shards: {},
       dynByPosLeague: {},
+      dynEpoch: 0,
       activeLeague: 'elite',
+      rulesState: 'loading',
+      rulesMode: 'none',
       posFilter: 'ALL',
       subPosFilter: 'ALL',
       teamFilter: 'ALL',
@@ -195,11 +214,12 @@
 
     function indexInfo() {
       const map = state.index?.scoringByLeague || {};
-      if (state.activeLeague && map[state.activeLeague]) return map[state.activeLeague];
-      // 未选联盟才采用默认盟；已选联盟但规则缺失时禁止静默回退到其他联盟
-      if (!state.activeLeague)
-        return map[state.index?.defaultLeague] || Object.values(map)[0] || {};
-      return {};
+      if (state.activeLeague) {
+        if (map[state.activeLeague]) return map[state.activeLeague];
+        // 已选联盟但规则缺失时禁止静默回退到其他联盟；仅保留 slug 供 Store 按身份核实归档/接口
+        return { slug: state.activeLeague };
+      }
+      return map[state.index?.defaultLeague] || Object.values(map)[0] || {};
     }
 
     let effective = null;
@@ -208,6 +228,13 @@
     let refresh;
     function activeLeagueInfo() {
       return effective || indexInfo();
+    }
+    function currentRules() {
+      return state.rulesState === 'ready' && effective ? effective.rules || {} : {};
+    }
+    function setSpotlight(text) {
+      const spotlight = $('#atlas-spotlight');
+      if (spotlight) spotlight.textContent = text;
     }
     function loadRules(_info, _season, _base, { preview, force = false } = {}) {
       const slug = state.activeLeague;
@@ -229,7 +256,8 @@
           if (id !== generation) return;
           task.cached = profile;
           task.preview?.(profile);
-          if (!effective) applying = applyRules(id, info, profile);
+          if (!effective && state.rulesState !== 'computing')
+            applying = applyRules(id, info, profile);
         },
       })
         .then(async (profile) => {
@@ -243,12 +271,14 @@
     }
     async function applyRules(id, info, profile) {
       if (id !== generation) return null;
-      const rules = profile.rules || {};
+      const rules = profile?.rules || {};
       if (!Object.keys(rules).length) {
         effective = null;
         tablePool = null;
-        const spotlight = $('#atlas-spotlight');
-        if (spotlight) spotlight.textContent = '当前联盟计分规则暂不可用';
+        state.rulesMode = 'none';
+        state.rulesState = 'unavailable';
+        state.dynByPosLeague = {};
+        setSpotlight('当前联盟计分规则暂不可用');
         renderTable();
         return profile;
       }
@@ -257,29 +287,55 @@
         Object.keys(other).length === Object.keys(rules).length &&
         Object.entries(rules).every(([k, v]) => other[k] === v);
       if (effective && same(effective.rules)) return profile;
-      const changed = !same(info.rules);
+      const missingSnapshot = state.index.roster.some(
+        (r) => !validScore(r.scoresByLeague?.[state.activeLeague])
+      );
+      const changed = !same(info.rules) || missingSnapshot;
+      if (!changed) {
+        effective = { ...info, rules };
+        tablePool = null;
+        state.dynEpoch += 1;
+        state.dynByPosLeague = {};
+        state.rulesMode = 'snapshot';
+        state.rulesState = 'ready';
+        setSpotlight('');
+        if (state.selectedId) void selectPlayer(state.selectedId);
+        else renderTable();
+        return profile;
+      }
+      // 实时规则与构建快照不同：动态重算完成前隐藏旧汇总，避免把旧规则结果当成当前分数
+      effective = null;
+      tablePool = null;
+      state.dynEpoch += 1;
+      state.dynByPosLeague = {};
+      state.rulesMode = 'none';
+      state.rulesState = 'computing';
+      setSpotlight('计算中：正在按当前联盟规则重算得分…');
+      renderTable();
       try {
-        if (!Object.keys(rules).length) throw Error('No rules');
-        // Precomputed totals are safe only if the scoring weights match the index.
-        if (changed)
-          await Promise.all([...new Set(state.index.roster.map((r) => r.pos))].map(ensureShard));
+        await Promise.all([...new Set(state.index.roster.map((r) => r.pos))].map(ensureShard));
         if (id !== generation) return null;
         effective = { ...info, rules };
         state.dynByPosLeague = {};
-        tablePool = changed
-          ? Object.assign({}, ...Object.keys(state.shards).map(ensureDynamicForShard))
-          : null;
-        if (tablePool && state.index.roster.some((r) => !tablePool[r.id]?.score))
-          throw Error('Incomplete player shards');
+        state.rulesMode = 'dynamic';
+        state.rulesState = 'ready';
+        const pool = Object.assign(
+          {},
+          ...Object.keys(state.shards).map((pos) => ensureDynamicForShard(pos))
+        );
+        tablePool = pool;
+        setSpotlight('');
         if (state.selectedId) void selectPlayer(state.selectedId);
         else renderTable();
       } catch {
         if (id !== generation) return null;
         effective = null;
         tablePool = null;
-        $('#atlas-roster-body').innerHTML =
-          '<tr><td colspan="8">计分数据暂不可用，请重新打开计分规则重试。</td></tr>';
-        $('#atlas-spotlight').textContent = '暂时无法按当前规则计算得分。';
+        state.dynByPosLeague = {};
+        state.rulesMode = 'none';
+        state.rulesState = 'error';
+        setSpotlight('当前联盟得分暂不可用');
+        renderTable();
       }
       return profile;
     }
@@ -297,11 +353,12 @@
 
     function ensureDynamicForShard(pos) {
       const key = String(pos || '').toUpperCase();
-      const cacheKey = `${key}:${state.activeLeague}`;
+      const rules = currentRules();
+      if (!Object.keys(rules).length) return {};
+      const cacheKey = `${key}:${state.activeLeague}:${state.dynEpoch}`;
       if (state.dynByPosLeague[cacheKey]) return state.dynByPosLeague[cacheKey];
       const shard = state.shards[key];
-      const rules = activeLeagueInfo().rules || {};
-      if (!shard || !Array.isArray(shard.players) || !Object.keys(rules).length) return {};
+      if (!shard || !Array.isArray(shard.players)) return {};
       const dyn = scoring.recomputeDynamicRatings(shard.players, rules, { minGames: 8 });
       state.dynByPosLeague[cacheKey] = dyn;
       return dyn;
@@ -324,7 +381,11 @@
             state.activeLeague = next;
             effective = null;
             tablePool = null;
-            $('#atlas-spotlight').textContent = '正在更新联盟计分…';
+            state.dynEpoch += 1;
+            state.dynByPosLeague = {};
+            state.rulesMode = 'none';
+            state.rulesState = 'loading';
+            setSpotlight('正在更新联盟计分…');
             renderLeagueBar();
             renderTable();
             void loadRules();
@@ -401,7 +462,7 @@
       const moreBtn = $('#atlas-show-more');
       if (!tbody || !state.index) return;
 
-      if (!effective) {
+      if (state.rulesState === 'loading') {
         tbody.innerHTML = '<tr><td colspan="8">正在读取计分规则…</td></tr>';
         return;
       }
@@ -411,9 +472,16 @@
         team: state.teamFilter,
         query: state.query,
       });
-      const dynPool =
-        tablePool || (state.posFilter !== 'ALL' ? ensureDynamicForShard(state.posFilter) : {});
-      const sorted = sortRoster(filtered, state.activeLeague, state.sortBy, dynPool);
+      const ready = state.rulesState === 'ready';
+      const allowSnapshot = ready && state.rulesMode === 'snapshot';
+      const dynPool = ready
+        ? state.rulesMode === 'dynamic'
+          ? tablePool || {}
+          : tablePool || (state.posFilter !== 'ALL' ? ensureDynamicForShard(state.posFilter) : {})
+        : {};
+      const sorted = sortRoster(filtered, state.activeLeague, state.sortBy, dynPool, {
+        allowSnapshot,
+      });
       const visible = state.showAllRows ? sorted : sorted.slice(0, PAGE_LIMIT);
 
       if (countEl) countEl.textContent = `匹配 ${sorted.length} 名合格球员`;
@@ -425,7 +493,7 @@
       tbody.innerHTML = visible.length
         ? visible
             .map((r, i) => {
-              const s = scoreForLeague(r, state.activeLeague, dynPool[r.id]?.score);
+              const s = scoreForLeague(r, state.activeLeague, dynPool[r.id]?.score, allowSnapshot);
               const selected = r.id === state.selectedId;
               const imgHtml = r.headshot
                 ? `<img src="${esc(r.headshot)}" alt="" loading="lazy">`
@@ -460,8 +528,6 @@
     }
 
     async function selectPlayer(playerId) {
-      if (!effective) return;
-      const profile = effective;
       const summary = state.index?.roster?.find((r) => r.id === playerId);
       if (!summary) return;
       state.selectedId = playerId;
@@ -472,22 +538,37 @@
       if (!host) return;
       host.innerHTML = '<div class="notice">正在载入球员雷达与分周明细…</div>';
 
+      const token = generation;
+      const league = state.activeLeague;
       try {
         const shard = await ensureShard(summary.pos);
-        if (profile !== effective || state.selectedId !== playerId) return;
+        if (token !== generation || league !== state.activeLeague || state.selectedId !== playerId)
+          return;
         const player = shard.players.find((p) => p.id === playerId);
         if (!player) {
           host.innerHTML = '<p class="empty-state">未在分片中找到该球员记录。</p>';
           return;
         }
-        const dynMap = ensureDynamicForShard(summary.pos);
+        const ready = state.rulesState === 'ready';
+        const rules = ready ? effective?.rules || {} : {};
+        const hasRules = Object.keys(rules).length > 0;
+        const allowSnapshot = ready && state.rulesMode === 'snapshot';
+        const dynMap = ready ? ensureDynamicForShard(summary.pos) : {};
         const dyn = dynMap[playerId] || {};
         const leagueInfo = activeLeagueInfo();
-        const sc = dyn.score || scoreForLeague(player, state.activeLeague);
+        const leagueName = leagueInfo.shortName || leagueInfo.name || state.activeLeague;
+        const sc = hasRules
+          ? scoreForLeague(
+              player,
+              state.activeLeague,
+              validScore(dyn.score) ? dyn.score : null,
+              allowSnapshot
+            )
+          : {};
         const axes = shard.axes || state.index?.positions?.[summary.pos]?.axes || [];
         const overrides = {};
-        if (dyn.fantasy_p25) overrides.fantasy_p25 = dyn.fantasy_p25;
-        if (dyn.fantasy_p90) overrides.fantasy_p90 = dyn.fantasy_p90;
+        if (hasRules && dyn.fantasy_p25) overrides.fantasy_p25 = dyn.fantasy_p25;
+        if (hasRules && dyn.fantasy_p90) overrides.fantasy_p90 = dyn.fantasy_p90;
 
         const imgHtml = player.headshot
           ? `<img src="${esc(player.headshot)}" alt="${esc(player.name)}">`
@@ -502,25 +583,35 @@
           .filter(Boolean)
           .join(' · ');
 
-        const ratingMarkup =
-          summary.pos === 'K'
+        const ratingMarkup = hasRules
+          ? summary.pos === 'K'
             ? kCardsMod.renderKickerCardsMarkup(player, axes, overrides)
-            : radarMod.renderDualRadarMarkup(player, axes, overrides);
+            : radarMod.renderDualRadarMarkup(player, axes, overrides)
+          : '';
 
         const offHtml =
-          offenseMod && ['QB', 'RB', 'WR', 'TE'].includes(summary.pos)
+          hasRules && offenseMod && ['QB', 'RB', 'WR', 'TE'].includes(summary.pos)
             ? offenseMod.renderOffensePanelMarkup(player)
             : '';
         const defKHtml =
-          !offHtml && defenseKMod && ['DL', 'LB', 'DB', 'K'].includes(summary.pos)
-            ? defenseKMod.renderDefenseKPanelMarkup(player, { rules: leagueInfo.rules || {} })
+          hasRules && !offHtml && defenseKMod && ['DL', 'LB', 'DB', 'K'].includes(summary.pos)
+            ? defenseKMod.renderDefenseKPanelMarkup(player, { rules })
             : '';
         const panelBody = offHtml || defKHtml || renderPanelPreviewMarkup(player);
+
+        const notice =
+          state.rulesState === 'computing'
+            ? '计算中：正在按当前联盟规则重算得分…'
+            : state.rulesState === 'error' || (ready && !validScore(sc))
+              ? '当前联盟得分暂不可用'
+              : state.rulesState === 'unavailable'
+                ? '当前联盟计分规则暂不可用，仅展示球员基本资料。'
+                : '';
 
         host.innerHTML =
           `<div class="atlas-profile-head">` +
           `<div class="atlas-profile-id"><span class="avatar atlas-avatar-lg">${imgHtml}</span>` +
-          `<div><div class="eyebrow">${esc(leagueInfo.shortName || leagueInfo.name)} 计分实时计算</div>` +
+          `<div><div class="eyebrow">${esc(leagueName)} ${hasRules ? '计分实时计算' : '计分规则暂不可用'}</div>` +
           `<h2>${esc(player.name)}</h2><p>${esc(metaTags)}</p></div></div>` +
           `<div class="atlas-kpi-grid">` +
           `<div><span>总得分</span><strong>${fixed(sc.total)}</strong></div>` +
@@ -528,15 +619,14 @@
           `<div><span>下限 P25</span><strong>${fixed(sc.p25)}</strong></div>` +
           `<div><span>上限 P90</span><strong>${fixed(sc.p90)}</strong></div>` +
           `</div></div>` +
-          renderWeeklyBarsMarkup(
-            player.weekly,
-            leagueInfo.rules || {},
-            player.rawPosition || player.position
-          ) +
+          (notice ? `<div class="notice">${esc(notice)}</div>` : '') +
+          (hasRules
+            ? renderWeeklyBarsMarkup(player.weekly, rules, player.rawPosition || player.position)
+            : '') +
           ratingMarkup +
           `<div id="atlas-position-panel">${panelBody}</div>`;
 
-        if (summary.pos !== 'K') {
+        if (hasRules && summary.pos !== 'K') {
           radarMod.bindRadarInteractions(host, player, axes, overrides);
         }
         const panelHost = host.querySelector('#atlas-position-panel');
@@ -545,13 +635,12 @@
             onJumpPlayer: (rid) => void selectPlayer(rid),
           });
         } else if (defKHtml && panelHost && defenseKMod) {
-          defenseKMod.bindDefenseKPanelInteractions(panelHost, player, {
-            rules: leagueInfo.rules || {},
-          });
+          defenseKMod.bindDefenseKPanelInteractions(panelHost, player, { rules });
         }
         images();
       } catch (_err) {
-        if (profile !== effective || state.selectedId !== playerId) return;
+        if (token !== generation || league !== state.activeLeague || state.selectedId !== playerId)
+          return;
         host.innerHTML = '<p class="empty-state">加载球员分片失败，请刷新重试。</p>';
       }
     }
