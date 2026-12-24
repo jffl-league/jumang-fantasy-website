@@ -292,14 +292,10 @@
       )
       .join('');
 
-    const degNote = p.manZoneDegraded
-      ? '<div class="atlas-degraded-note">ℹ 2026 年 <code>pbp_participation</code> 上游尚未发布，盯人/区域覆盖对抗矩阵已自动降级留空，核心纵深、YAC 与 FTN 质量标签全部就绪。</div>'
-      : '';
-
     return (
       zoneHtml +
       `<section class="atlas-off-section"><div class="atlas-rh"><h3>路线纵深、YAC 与红区漏斗</h3><span>PBP & FTN CHARTING</span></div>` +
-      `<div class="atlas-split-grid">${ftnCards}</div>${degNote}</section>`
+      `<div class="atlas-split-grid">${ftnCards}</div></section>`
     );
   }
 

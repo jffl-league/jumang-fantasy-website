@@ -1,4 +1,4 @@
-"""2026 常规赛 nflverse 6+1 表覆盖率体检与缺表/缺字段优雅降级分析。"""
+"""2026 常规赛 nflverse 6 表覆盖率体检与缺表/缺字段优雅降级分析。"""
 
 from __future__ import annotations
 
@@ -78,19 +78,6 @@ EXPECTED_COLUMNS: dict[str, tuple[str, ...]] = {
         "fg_att",
         "pat_made",
     ),
-    "pbp_participation": (
-        "nflverse_game_id",
-        "play_id",
-        "offense_players",
-        "defense_players",
-        "offense_formation",
-        "defense_coverage_type",
-        "defense_man_zone_type",
-        "was_pressure",
-        "number_of_pass_rushers",
-        "route",
-        "time_to_throw",
-    ),
     "ftn_charting": (
         "nflverse_game_id",
         "nflverse_play_id",
@@ -132,7 +119,6 @@ _LIGHTWEIGHT_READ_COLS: dict[str, tuple[str, ...]] = {
     "games": ("season", "week", "game_type"),
     "players": ("gsis_id", "espn_id", "pfr_id"),
     "player_stats": ("season", "week", "season_type", "player_id", "position", "position_group"),
-    "pbp_participation": ("nflverse_game_id", "season", "week"),
     "ftn_charting": ("season", "week"),
     "snap_counts": ("season", "week", "game_type"),
 }
@@ -300,12 +286,11 @@ def inspect_table(
 
 
 def evaluate_capabilities(tables_report: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """纯函数：根据 7 张表体检结果评估图鉴功能就绪度与缺表优雅降级方案。"""
+    """纯函数：根据 6 表体检结果评估图鉴功能就绪度与缺表优雅降级方案。"""
     pbp = tables_report.get("pbp", {})
     games = tables_report.get("games", {})
     players = tables_report.get("players", {})
     pstats = tables_report.get("player_stats", {})
-    part = tables_report.get("pbp_participation", {})
     ftn = tables_report.get("ftn_charting", {})
     snaps = tables_report.get("snap_counts", {})
 
@@ -313,7 +298,6 @@ def evaluate_capabilities(tables_report: dict[str, dict[str, Any]]) -> dict[str,
     pbp_ok = pbp.get("status") == "ok"
     ftn_ok = ftn.get("status") == "ok"
     snaps_ok = snaps.get("status") == "ok"
-    part_ok = part.get("status") == "ok"
 
     espn_cov = float(players.get("espnIdCoverage") or 0.0)
     id_status = (
@@ -321,25 +305,6 @@ def evaluate_capabilities(tables_report: dict[str, dict[str, Any]]) -> dict[str,
         if players.get("status") == "ok" and espn_cov >= 0.3
         else ("degraded" if players.get("status") == "ok" else "unavailable")
     )
-
-    if part_ok:
-        part_cap = {
-            "status": "ready",
-            "note": "pbp_participation 可用，支持防守盯人/区域与进攻阵型路线覆盖分析",
-        }
-    elif pbp_ok or ftn_ok:
-        part_cap = {
-            "status": "degraded",
-            "note": (
-                f"pbp_participation 暂缺（{part.get('status', 'unavailable')}），"
-                "自动降级为 pbp + ftn_charting + snap_counts 联合统计"
-            ),
-        }
-    else:
-        part_cap = {
-            "status": "unavailable",
-            "note": "pbp_participation 与回退表均不可用",
-        }
 
     return {
         "core_scoring_and_weekly_stats": {
@@ -374,7 +339,6 @@ def evaluate_capabilities(tables_report: dict[str, dict[str, Any]]) -> dict[str,
                 else f"snap_counts 暂缺（{snaps.get('status', 'unavailable')}），出勤率字段降级为缺失占位"
             ),
         },
-        "participation_coverage_and_routes": part_cap,
         "id_crosswalk": {
             "status": id_status,
             "note": f"players ID 映射就绪（espn_id 覆盖率 {espn_cov * 100:.1f}%，pfr_id 覆盖率 {float(players.get('pfrIdCoverage') or 0.0) * 100:.1f}%）",
@@ -399,7 +363,7 @@ def inspect_season(
         for key in ATLAS_TABLES:
             name = ASSET_NAME[key].format(season=season)
             dest = cache_dir / name
-            if dest.is_file():
+            if dest.is_file() or key in OPTIONAL_TABLES:
                 p_map, c_map, m_map = ensure_atlas_parquet(
                     root, season, force=force, offline=True, tables=(key,)
                 )
@@ -410,7 +374,7 @@ def inspect_season(
                 meta[key] = {
                     "file": _rel_display_path(root, dest),
                     "status": "missing_local",
-                    "optional": key in OPTIONAL_TABLES,
+                    "optional": False,
                 }
     else:
         import requests

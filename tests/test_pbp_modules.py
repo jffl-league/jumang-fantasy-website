@@ -1446,10 +1446,10 @@ class TestPbpModules(unittest.TestCase):
                 self.part_probes = 0
 
             def get(self, url: str, **_kw):
-                if "releases/tags/pbp_participation" in url:
+                if "releases/tags/ftn_charting" in url:
                     self.part_probes += 1
                     return _FakeResp(
-                        200, {"assets": [{"id": 1, "name": "pbp_participation_2025.parquet"}]}
+                        200, {"assets": [{"id": 1, "name": "ftn_charting_2025.parquet"}]}
                     )
                 if "releases/tags/" in url:
                     tag = url.rsplit("/", 1)[-1]
@@ -1458,7 +1458,6 @@ class TestPbpModules(unittest.TestCase):
                         "schedules": "games.parquet",
                         "players": "players.parquet",
                         "stats_player": "stats_player_week_2026.parquet",
-                        "ftn_charting": "ftn_charting_2026.parquet",
                         "snap_counts": "snap_counts_2026.parquet",
                     }
                     return _FakeResp(
@@ -1476,16 +1475,16 @@ class TestPbpModules(unittest.TestCase):
                     root, 2026, session=sess1, now_fn=lambda: 1000.0
                 )
             self.assertEqual(sess1.part_probes, 1)
-            self.assertEqual(m1["pbp_participation"]["status"], "missing_upstream")
+            self.assertEqual(m1["ftn_charting"]["status"], "missing_upstream")
 
-            # Within 12h cooldown: skips probing pbp_participation
+            # Within 12h cooldown: skips probing ftn_charting
             sess2 = _FakeSession()
             with contextlib.redirect_stdout(io.StringIO()):
                 _p2, _c2, m2 = nflverse.ensure_atlas_parquet(
                     root, 2026, session=sess2, now_fn=lambda: 1000.0 + 3600.0
                 )
             self.assertEqual(sess2.part_probes, 0)
-            self.assertEqual(m2["pbp_participation"]["reason"], "cooldown_cached_404")
+            self.assertEqual(m2["ftn_charting"]["reason"], "cooldown_cached_404")
 
             # force=True bypasses cooldown
             sess3 = _FakeSession()
@@ -1561,7 +1560,9 @@ class TestPbpModules(unittest.TestCase):
             self.assertEqual(res_atlas["status"], "CACHED")
             self.assertEqual(res_atlas["tables"], "atlas")
             self.assertIn("player_stats", res_atlas["cached"])
-            self.assertIn("pbp_participation", res_atlas["degraded"])
+            self.assertIn("ftn_charting", res_atlas["degraded"])
+            self.assertIn("snap_counts", res_atlas["degraded"])
+            self.assertNotIn("pbp_participation", nflverse.ATLAS_TABLES)
             self.assertFalse((cache / nflverse.META_CACHE_FILE).exists())
 
             # Missing required cache file returns INPUT_ERROR (5)

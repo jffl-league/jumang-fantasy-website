@@ -20,7 +20,6 @@ RELEASE_TAG: dict[str, str] = {
     "games": "schedules",
     "players": "players",
     "player_stats": "stats_player",
-    "pbp_participation": "pbp_participation",
     "ftn_charting": "ftn_charting",
     "snap_counts": "snap_counts",
 }
@@ -29,7 +28,6 @@ ASSET_NAME: dict[str, str] = {
     "games": "games.parquet",
     "players": "players.parquet",
     "player_stats": "stats_player_week_{season}.parquet",
-    "pbp_participation": "pbp_participation_{season}.parquet",
     "ftn_charting": "ftn_charting_{season}.parquet",
     "snap_counts": "snap_counts_{season}.parquet",
 }
@@ -39,11 +37,10 @@ ATLAS_TABLES: tuple[str, ...] = (
     "games",
     "players",
     "player_stats",
-    "pbp_participation",
     "ftn_charting",
     "snap_counts",
 )
-OPTIONAL_TABLES: frozenset[str] = frozenset({"pbp_participation", "ftn_charting", "snap_counts"})
+OPTIONAL_TABLES: frozenset[str] = frozenset({"ftn_charting", "snap_counts"})
 CACHE_DIR = "_pbp_cache"
 META_CACHE_FILE = ".nflverse-meta.json"
 OPTIONAL_MISSING_COOLDOWN_SECONDS = 12 * 3600
@@ -607,9 +604,12 @@ def ensure_parquet(
                 }
             elif key in optional_set:
                 changed[key] = False
+                cached_missing = str(
+                    (meta_cache.get(name) or {}).get("missingStatus") or ""
+                ).strip()
                 meta[key] = {
                     "file": rel_path,
-                    "status": "missing_local",
+                    "status": cached_missing or "missing_local",
                     "optional": True,
                 }
             else:

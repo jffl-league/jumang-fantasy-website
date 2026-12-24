@@ -710,21 +710,13 @@
   }
 
   function formatDegradedNote(indexDoc) {
-    const season = Number(indexDoc?.season) || 2026;
-    const degraded = Array.isArray(indexDoc?.degradedFeatures) ? indexDoc.degradedFeatures : [];
+    const degraded = (
+      Array.isArray(indexDoc?.degradedFeatures) ? indexDoc.degradedFeatures : []
+    ).filter((key) => key !== 'participation_coverage_and_routes');
     if (!degraded.length) return '';
     const caps = indexDoc?.capabilities || {};
     const notes = degraded.map((key) => {
       const rawNote = String(caps[key]?.note || '').trim();
-      if (key === 'participation_coverage_and_routes') {
-        if (rawNote.includes('missing_local')) {
-          return `${season} Participation 本地缓存缺失，已降级至 pbp+ftn+snap`;
-        }
-        if (rawNote.includes('missing_upstream')) {
-          return `${season} Participation 上游未发布，已降级至 pbp+ftn+snap`;
-        }
-        return rawNote || `${season} Participation 暂不可用，已降级至 pbp+ftn+snap`;
-      }
       return rawNote || key;
     });
     return ` · 注：${notes.join('；')}`;

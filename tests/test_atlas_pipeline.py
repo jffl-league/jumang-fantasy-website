@@ -638,7 +638,7 @@ class TestAtlasPipeline(unittest.TestCase):
             self.assertEqual(len(index_doc["roster"]), 8)
             self.assertIn("fixturea", index_doc["scoringByLeague"])
             self.assertIn("fixtureb", index_doc["scoringByLeague"])
-            self.assertIn("participation_coverage_and_routes", index_doc["degradedFeatures"])
+            self.assertEqual(index_doc["degradedFeatures"], [])
 
             # Verify weekly atomic counts match scoring calculator for both leagues
             elite_rules = index_doc["scoringByLeague"]["fixturea"]["rules"]
@@ -767,7 +767,7 @@ class TestAtlasPipeline(unittest.TestCase):
                 2026,
                 {
                     "pbp": {"status": "ok", "sha256": "abc", "bytes": 10},
-                    "pbp_participation": {"status": "missing_local", "sha256": "", "bytes": 0},
+                    "ftn_charting": {"status": "missing_local", "sha256": "", "bytes": 0},
                 },
                 smap,
                 "fixturea",
@@ -776,7 +776,7 @@ class TestAtlasPipeline(unittest.TestCase):
                 2026,
                 {
                     "pbp": {"status": "ok", "sha256": "abc", "bytes": 10},
-                    "pbp_participation": {"status": "missing_upstream", "sha256": "", "bytes": 0},
+                    "ftn_charting": {"status": "missing_upstream", "sha256": "", "bytes": 0},
                 },
                 smap,
                 "fixturea",
