@@ -42,17 +42,39 @@ from src.pbp.nflverse import ASSET_NAME, ATLAS_TABLES, ensure_atlas_parquet, res
 from src.scoring.calculator import compute_floor_ceiling, score_player_counts
 
 _APPROVED_SCORING_KEYS_FILE = Path(__file__).with_name("scoring_keys_2026.json")
-_APPROVED_KEYS_CACHE: dict[int, frozenset[str]] = {}
+_APPROVED_SCORING_SPEC: dict[str, Any] | None = None
 
 
-def _approved_scoring_keys(season: int) -> frozenset[str] | None:
-    """返回已审核的同赛季计分键集合；未审核赛季返回 None（不施加固定项数）。"""
-    if season != 2026:
-        return None
-    if season not in _APPROVED_KEYS_CACHE:
-        doc = json.loads(_APPROVED_SCORING_KEYS_FILE.read_text(encoding="utf-8"))
-        _APPROVED_KEYS_CACHE[season] = frozenset(str(k) for k in doc["keys"])
-    return _APPROVED_KEYS_CACHE[season]
+def _approved_scoring_spec() -> dict[str, Any]:
+    """读取并缓存整份已审核清单；清单缺失、损坏或名单字段无效时拒绝。"""
+    global _APPROVED_SCORING_SPEC
+    if _APPROVED_SCORING_SPEC is None:
+        doc = _strict_json_object(_APPROVED_SCORING_KEYS_FILE.read_text(encoding="utf-8"))
+        spec_season = doc.get("season")
+        if isinstance(spec_season, bool) or not isinstance(spec_season, int):
+            raise ValueError("approved scoring spec: invalid season")
+        leagues = doc.get("verifiedLeagues")
+        if (
+            not isinstance(leagues, list)
+            or not leagues
+            or any(isinstance(s, bool) or not isinstance(s, str) or not s.strip() for s in leagues)
+            or len(set(leagues)) != len(leagues)
+        ):
+            raise ValueError("approved scoring spec: invalid verifiedLeagues")
+        keys = doc.get("keys")
+        if (
+            not isinstance(keys, list)
+            or not keys
+            or any(not isinstance(k, str) or not k.strip() for k in keys)
+            or len(set(keys)) != len(keys)
+        ):
+            raise ValueError("approved scoring spec: invalid keys")
+        _APPROVED_SCORING_SPEC = {
+            "season": spec_season,
+            "verifiedLeagues": frozenset(leagues),
+            "keys": frozenset(keys),
+        }
+    return _APPROVED_SCORING_SPEC
 
 
 def _strict_json_object(text: str) -> dict[str, Any]:
@@ -80,7 +102,7 @@ def _validate_scoring_doc(
     league_id: int | None,
     approved_keys: frozenset[str] | None,
 ) -> dict[str, float]:
-    """仅接受身份一致、结构完整且（已审核赛季）键集合完整的同盟同季规则，否则拒绝。"""
+    """仅接受身份一致、结构完整且（已审核赛季与联盟）键集合完整的同盟同季规则，否则拒绝。"""
     for field, expected in (("leagueSlug", slug), ("slug", slug)):
         actual = doc.get(field)
         if field in doc and actual != expected:
@@ -96,7 +118,7 @@ def _validate_scoring_doc(
     if "leagueId" in doc and league_id is not None and str(doc["leagueId"]) != str(league_id):
         raise ValueError(f"leagueId mismatch: {doc['leagueId']!r} != {league_id!r}")
     full_identity = all(k in doc for k in ("leagueSlug", "leagueId", "season"))
-    if league_id is not None and not full_identity:
+    if not full_identity and (league_id is not None or approved_keys is not None):
         raise ValueError("missing identity fields (leagueSlug/leagueId/season)")
 
     raw_rules = doc.get("rules")
@@ -114,7 +136,7 @@ def _validate_scoring_doc(
             raise ValueError(f"invalid rule value: {key}={value!r}")
         rules[key] = float(value)
 
-    if approved_keys is not None and full_identity:
+    if approved_keys is not None:
         missing = sorted(approved_keys - set(rules))
         extra = sorted(set(rules) - approved_keys)
         if missing or extra:
@@ -139,7 +161,14 @@ def load_league_scoring_map(root: Path, season: int | None = None) -> dict[str, 
     if not slugs:
         slugs = [get_default_league_slug(root)]
     target_season = int(season) if season is not None else _default_scoring_season(root)
-    approved_keys = _approved_scoring_keys(target_season)
+    try:
+        spec = _approved_scoring_spec()
+    except Exception as exc:
+        raise RuntimeError(
+            f"Atlas scoring rules unavailable: approved scoring spec rejected ({exc})"
+        ) from exc
+    approved_keys = spec["keys"] if spec["season"] == target_season else None
+    verified_leagues: frozenset[str] = spec["verifiedLeagues"]
 
     scoring_map: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
@@ -147,14 +176,17 @@ def load_league_scoring_map(root: Path, season: int | None = None) -> dict[str, 
         ctx = resolve_league_context(root, slug)
         scoring_path = ctx.data_dir / "scoring.json"
         league_id = ctx.config.get("defaultLeagueId")
+        scoped_keys = approved_keys if slug in verified_leagues else None
         try:
+            if scoped_keys is not None and league_id is None:
+                raise ValueError("missing config defaultLeagueId")
             doc = _strict_json_object(scoring_path.read_text(encoding="utf-8"))
             rules = _validate_scoring_doc(
                 doc,
                 slug=slug,
                 season=target_season,
                 league_id=int(league_id) if league_id is not None else None,
-                approved_keys=approved_keys,
+                approved_keys=scoped_keys,
             )
         except Exception as exc:
             errors.append(f"{slug}/{target_season}: {scoring_path.name} rejected ({exc})")

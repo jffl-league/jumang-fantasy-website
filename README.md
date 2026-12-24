@@ -8,11 +8,8 @@ JFFL（巨蟒橄榄球范特西联盟）周报静态站及 ESPN / NFLverse 数�
 
 ```
 JFFL-Fantasy-Web/
-├── .github/workflows/           GitHub Actions 自动化工作流
-│   ├── ci.yml                   PR / 分支门禁 CI（运行 npm run check:all）
-│   ├── deploy-site.yml          静态站轻量部署（迁往自托管后端期间已暂停，保留兼容）
-│   ├── sync-data.yml            6 检查点云端定时数据同步、长图渲染与 prod 数据回写（待服务器 cron 接管后暂停）
-│   └── sync-and-deploy.yml      一站式手动入口（复用 sync-data → deploy-site，兼容原 SCF 调用）
+├── .github/workflows/           GitHub Actions 质量门禁
+│   └── ci.yml                   PR / 分支门禁 CI（运行 npm run check:all）
 ├── preview-fusion/              静态站源码（经 Vite 构建至 dist/ 发布）
 │   ├── index.html               主页面入口（双皮肤：荣耀版 / 经典版）
 │   ├── entries/                 Vite MPA ESM 入口（main.js / atlas.js / ops.js）
@@ -170,34 +167,11 @@ npm run test:js
 npm run check:all
 ```
 
-### 2.4 GitHub Actions 云端自动化与配置清单
+### 2.4 GitHub Actions 质量门禁
 
-仓库已内置职责分离的自动化工作流，兼顾前端秒级发布与数据定时同步：
+仓库已全面迁往腾讯云自托管服务器（数据同步与发布由 `scheduler.py` 及 `scripts/ops/` 接管），旧云端同步与 EdgeOne 部署工作流（`sync-data.yml`、`deploy-site.yml`、`sync-and-deploy.yml`）已移除，目前仅保留：
 
-- [ci.yml](.github/workflows/ci.yml)：PR / 分支质量门禁（**永久保留**，运行 `npm run check:all`）。
-- [deploy-site.yml](.github/workflows/deploy-site.yml)（**Deploy Static Site**）：纯静态站 EdgeOne 部署工作流（迁往腾讯云自托管后端期间**已暂停**，由 `python -m src.cli release` 接管；保留 YAML 文件以兼容历史回退与单测）。
-- [sync-data.yml](.github/workflows/sync-data.yml)（**Sync ESPN Data**）：负责 6 检查点 `schedule` 定时同步与 `bootstrap` 冷启动，完成 ESPN / PBP 抓取、周报长图渲染并将变更回写 `prod`（**暂留**，待腾讯云本机 `cron` 稳定接管后再暂停）。
-- [sync-and-deploy.yml](.github/workflows/sync-and-deploy.yml)（**Sync ESPN & Deploy EdgeOne**）：保留为低频一站式手动入口（串联 `sync-data` → `deploy-site`，不含重复 `schedule`），并保持原文件名与参数向后兼容。
-
-1. **配置 GitHub Secrets**（仓库页面 → `Settings` → `Secrets and variables` → `Actions` → `New repository secret`）：
-   - `ESPN_SWID`：精英盟 ESPN Cookie `SWID`
-   - `ESPN_S2`：精英盟 ESPN Cookie `espn_s2`
-   - `ROOKIE_ESPN_SWID` / `ROOKIE_ESPN_S2`：新人盟 ESPN Cookie（若不同账号）
-   - `EDGEONE_API_TOKEN`：腾讯云 EdgeOne Makers 控制台生成的 CI/CLI API Token
-   - 注：工作流失败时会通过 GitHub Actions 原生通知提醒，并在 Step Summary 与 `logs/` Artifact 中给出具体阶段和原因。
-2. **定时计划（对齐 `config/league.json` 6 检查点，错峰防阻塞 + 窗口内重试）**：
-   - `A` 开新周：周四 18:07 / 19:07 BJT（`10:07 / 11:07 UTC`）
-   - `B` 周四夜赛：周五 12:02 / 13:02 / 14:02 BJT（`04:02 / 05:02 / 06:02 UTC`）
-   - `C` 周日下午场：周一 08:52 / 09:52 / 10:52 BJT（`00:52 / 01:52 / 02:52 UTC`）
-   - `D` 周日夜赛：周一 12:37 / 13:37 / 14:37 BJT（`04:37 / 05:37 / 06:37 UTC`）
-   - `E` 周一夜赛：周二 12:37 / 13:37 / 14:37 BJT（`04:37 / 05:37 / 06:37 UTC`）
-   - `F` 全周收官：周二 20:07 / 21:07 BJT（`12:07 / 13:07 UTC`）
-   - **可观测与 PBP 防限流**：工作流自动注入原生 `GITHUB_TOKEN`（PBP 拉取遇到 403/429 还会自动切换 GitHub Releases 直链下载）；每次运行都会计算调度漂移（`scheduleDriftMin`）、生成 Step Summary 诊断表格、上传 `logs/` 目录（含 `sync-summary.json` 与滚动 `sync-history.jsonl`，保留 30 天），并在 `prod` 正式变更或异常时同步更新只读状态快照 `preview-fusion/data/sync-status.json`。
-3. **测试、手动触发与准点外部触发（可选）**：
-   - 仅部署前端修改：可在 **Actions → Deploy Static Site → Run workflow** 手动选择 `production` / `preview`；或直接将前端 PR 合入 `prod`，即可自动触发部署。
-   - GitHub `schedule` 仅在默认分支（`prod`）生效，且免费队列高峰期可能严重延迟或丢点（云端 `schedule` 触发已自动附带 `--allow-delayed`，即使迟到超过 3 小时也会回溯至最近检查点完成同步，不再静默空跑）；在 **Actions → Sync ESPN Data**（或一站式 **Sync ESPN & Deploy EdgeOne**）可随时选 `dev` 或 `prod` 分支手动触发（在 `dev` 测试推荐勾选 `dry_run=true` 或将 `deploy_env` 设为 `preview`，且仅 `prod` + `production` 会回写仓库）。
-   - **准点触发方案**：推荐使用 **腾讯云 SCF 云函数定时触发**（选中国香港或新加坡地域，按 6 检查点北京时间调用 `POST https://api.github.com/repos/jffl-league/jumang-fantasy-website/actions/workflows/sync-data.yml/dispatches`，请求体推荐 `{"ref": "prod"}`），与仓库内置 `schedule` 形成双保险（亦可选 cron-job.org 等外部定时服务）。注意 `sync-data.yml` 仅接收 `mode` / `league` / `dry_run` / `force` / `checkpoint` / `week` 6 个可选参数，若旧 SCF 请求体显式传入了 `deploy_env` 或 `deploy_always` 需一并删除以免触发 HTTP `422`；迁移过渡期间原 `sync-and-deploy.yml` 仍保持兼容。
-   - 数据同步 Runner 会自动安装 `fonts-noto-cjk` 中文字体保证长图中文清晰，缓存 `_pbp_cache/` 加速；数据或长图有变化时会自动附带 `[skip ci]` 回写 `prod`，并由 `deploy-site.yml` 自动接力发布上线。
+- [ci.yml](.github/workflows/ci.yml)：在 `dev` / `prod` 的 `push` 与 `pull_request` 上运行 `npm run check:all` 质量门禁。
 
 ---
 
@@ -292,7 +266,6 @@ npm run check:all
 ### Phase 2 运维演进
 
 - [ ] **启用并观察本机智能自动同步**：将 `scheduler.py` + 风控熔断发布至 `prod`（`python -m src.cli release`），实测观察 1 个比赛日的 `nflverse` ETag 探针、子进程同步及 `prod.db` → `dev.db` 镜像运行。
-- [ ] **清理废弃 GitHub Actions 与旧部署链路**：待 EdgeOne 切流且本机智能同步稳跑 1 轮后，清理 `deploy-site.yml`、`sync-data.yml`、`sync-and-deploy.yml` 及旧 EdgeOne CLI / SCF 相关文档与配置，仅保留 `ci.yml` 质量门禁。
 - [ ] **日志轮转与临时文件清理**：为 `pm2-*.log` 配置 `pm2-logrotate`（或系统 `logrotate`）限制体积，定期清理 `/tmp/jffl-*` 历史临时脚本及过期备份目录。
 - [ ] **服务器安全与内存瘦身**：确认全员 SSH 公钥免密稳定后关闭 `PermitRootLogin` 与 `PasswordAuthentication`；确认无其他业务依赖后停用闲置 PostgreSQL 服务。
 - [ ] **通知与可选自动发版**：新增 `src/common/notify.py` 接入企业微信 / 飞书群机器人推送同步与告警结果（读取 `sync_runs`）；按需新增 `push prod` SSH 自动触发 `src.cli release` 工作流。
