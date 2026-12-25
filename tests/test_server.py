@@ -419,6 +419,10 @@ class TestLiveRelease(unittest.TestCase):
             data_dir.mkdir(parents=True)
             live_png = data_dir / "周报长图.png"
             live_png.write_bytes(b"LIVE_PNG_V2")
+            root_png = live_dir / "preview-fusion" / "周报长图.png"
+            root_png.write_bytes(b"ROOT_LIVE_PNG_V2")
+            root_info = live_dir / "preview-fusion" / "build-info.json"
+            root_info.write_text('{"version":"v2"}', encoding="utf-8")
             atlas_dir = live_dir / "preview-fusion" / "atlas" / "data"
             atlas_dir.mkdir(parents=True)
             atlas_idx = atlas_dir / "atlas-index.json"
@@ -434,6 +438,8 @@ class TestLiveRelease(unittest.TestCase):
                     return 0, "1111111111"
                 if cmd[:3] == ["git", "reset", "--hard"]:
                     live_png.write_bytes(b"STALE_GIT_PNG")
+                    root_png.write_bytes(b"STALE_ROOT_PNG")
+                    root_info.write_text('{"version":"stale"}', encoding="utf-8")
                     (data_dir / "new-file.json").write_bytes(b"{}")
                     atlas_idx.write_text('{"season": 2026, "weeksReg": [1, 14]}', encoding="utf-8")
                     return 0, "ok"
@@ -456,6 +462,8 @@ class TestLiveRelease(unittest.TestCase):
             self.assertFalse(res["dbIngested"])
             self.assertEqual(ingest_calls, 0)
             self.assertEqual(live_png.read_bytes(), b"LIVE_PNG_V2")
+            self.assertEqual(root_png.read_bytes(), b"ROOT_LIVE_PNG_V2")
+            self.assertEqual(json.loads(root_info.read_text(encoding="utf-8"))["version"], "v2")
             self.assertTrue((data_dir / "new-file.json").is_file())
             self.assertEqual(json.loads(atlas_idx.read_text(encoding="utf-8"))["weeksReg"], [1, 15])
 
@@ -629,6 +637,123 @@ class TestLiveRelease(unittest.TestCase):
             self.assertEqual(res["status"], "RELEASE_OK")
             self.assertEqual(fetch_calls, 3)
             self.assertEqual(sleeps, [2.0, 5.0])
+
+    def test_runtime_long_report_and_build_info_served_directly_from_preview_fusion(self) -> None:
+        from urllib.parse import quote
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ws"
+            db_path = Path(tmp) / "test.db"
+            dist_dir = root / "dist"
+            pf_dir = root / "preview-fusion"
+            _build_synthetic_workspace(root)
+            ingest_workspace(root, db_path=db_path)
+
+            (dist_dir / "data" / "rookie").mkdir(parents=True, exist_ok=True)
+            (dist_dir / "index.html").write_text("<html>dist</html>", encoding="utf-8")
+            (dist_dir / "build-info.json").write_text('{"version":"stale"}', encoding="utf-8")
+            (dist_dir / "周报长图.png").write_bytes(b"STALE_DIST_PNG")
+            (dist_dir / "data" / "rookie" / "build-info.json").write_text(
+                '{"version":"stale-rookie"}', encoding="utf-8"
+            )
+            (dist_dir / "data" / "rookie" / "周报长图.png").write_bytes(b"STALE_ROOKIE_PNG")
+
+            (pf_dir / "data" / "rookie").mkdir(parents=True, exist_ok=True)
+            (pf_dir / "build-info.json").write_text('{"version":"fresh"}', encoding="utf-8")
+            (pf_dir / "周报长图.png").write_bytes(b"FRESH_ROOT_PNG")
+            (pf_dir / "data" / "rookie" / "build-info.json").write_text(
+                '{"version":"fresh-rookie"}', encoding="utf-8"
+            )
+            (pf_dir / "data" / "rookie" / "周报长图.png").write_bytes(b"FRESH_ROOKIE_PNG")
+
+            app = create_app(
+                ServerConfig(
+                    root=root,
+                    db_path=db_path,
+                    site_dir=dist_dir,
+                    env_name="prod",
+                    default_league="elite",
+                )
+            )
+
+            def _get_utf8(path: str) -> tuple[int, dict[str, str], bytes]:
+                encoded = quote(path, safe="/")
+                scope: dict[str, Any] = {
+                    "type": "http",
+                    "asgi": {"version": "3.0"},
+                    "http_version": "1.1",
+                    "method": "GET",
+                    "scheme": "http",
+                    "path": path,
+                    "raw_path": encoded.encode("ascii"),
+                    "query_string": b"",
+                    "headers": [],
+                    "client": ("127.0.0.1", 12345),
+                    "server": ("127.0.0.1", 8765),
+                }
+                status_code = 500
+                resp_headers: dict[str, str] = {}
+                chunks: list[bytes] = []
+
+                async def _run() -> None:
+                    nonlocal status_code
+                    done = asyncio.Event()
+                    sent = False
+
+                    async def receive() -> dict[str, Any]:
+                        nonlocal sent
+                        if not sent:
+                            sent = True
+                            return {"type": "http.request", "body": b"", "more_body": False}
+                        await done.wait()
+                        return {"type": "http.disconnect"}
+
+                    async def send(msg: Any) -> None:
+                        nonlocal status_code
+                        if msg["type"] == "http.response.start":
+                            status_code = int(msg["status"])
+                            for k, v in msg.get("headers", []):
+                                resp_headers[k.decode("latin-1").lower()] = v.decode("latin-1")
+                        elif msg["type"] == "http.response.body":
+                            if msg.get("body"):
+                                chunks.append(msg["body"])
+                            if not msg.get("more_body", False):
+                                done.set()
+
+                    await app(scope, receive, send)
+
+                asyncio.run(_run())
+                return status_code, resp_headers, b"".join(chunks)
+
+            st, hdr, body = _get_utf8("/build-info.json")
+            self.assertEqual(st, 200)
+            self.assertEqual(hdr.get("cache-control"), "no-cache")
+            self.assertEqual(json.loads(body)["version"], "fresh")
+
+            st, hdr, body = _get_utf8("/周报长图.png")
+            self.assertEqual(st, 200)
+            self.assertEqual(hdr.get("cache-control"), "no-cache")
+            self.assertEqual(body, b"FRESH_ROOT_PNG")
+
+            st, hdr, body = _get_utf8("/data/rookie/build-info.json")
+            self.assertEqual(st, 200)
+            self.assertEqual(hdr.get("cache-control"), "no-cache")
+            self.assertEqual(json.loads(body)["version"], "fresh-rookie")
+
+            st, hdr, body = _get_utf8("/data/rookie/周报长图.png")
+            self.assertEqual(st, 200)
+            self.assertEqual(hdr.get("cache-control"), "no-cache")
+            self.assertEqual(body, b"FRESH_ROOKIE_PNG")
+
+            # Removing runtime files falls back to dist/ copies
+            (pf_dir / "build-info.json").unlink()
+            (pf_dir / "周报长图.png").unlink()
+            st, _hdr, body = _get_utf8("/build-info.json")
+            self.assertEqual(st, 200)
+            self.assertEqual(json.loads(body)["version"], "stale")
+            st, _hdr, body = _get_utf8("/周报长图.png")
+            self.assertEqual(st, 200)
+            self.assertEqual(body, b"STALE_DIST_PNG")
 
 
 if __name__ == "__main__":

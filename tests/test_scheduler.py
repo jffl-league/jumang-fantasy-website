@@ -610,15 +610,12 @@ class TestAutoSyncScheduler(unittest.TestCase):
             prod_db = Path(tmp) / "data" / "prod.db"
             dev_db = Path(tmp) / "data" / "dev.db"
             ingested: list[Path] = []
-            web_builds = 0
+            seen_cmds: list[list[str]] = []
             seen_envs: list[dict[str, str] | None] = []
 
             def _fake_subprocess(cmd: list[str], **kw: Any) -> Any:
-                nonlocal web_builds
+                seen_cmds.append(list(cmd))
                 seen_envs.append(kw.get("env"))
-                if cmd[:3] == ["npm", "run", "build:web"]:
-                    web_builds += 1
-                    return mock.Mock(returncode=0, stdout="", stderr="")
                 return mock.Mock(
                     returncode=-6,
                     stdout=f"SYNC_RESULT {json.dumps(parsed_partial)}\n",
@@ -647,18 +644,19 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertTrue(res_partial["changed"])
             self.assertFalse(res_partial["circuitTripped"])
             self.assertIn("sharp abort SIGABRT", res_partial["detail"])
-            self.assertEqual(web_builds, 1)
+            self.assertEqual(len(seen_cmds), 1)
+            self.assertIn("--skip-long", seen_cmds[0])
+            self.assertNotIn(["npm", "run", "build:web"], seen_cmds)
             self.assertEqual(ingested, [prod_db, dev_db])
-            self.assertEqual(len(seen_envs), 2)
+            self.assertEqual(len(seen_envs), 1)
             for child_env in seen_envs:
                 assert child_env is not None
                 self.assertNotIn("NODE_CHANNEL_FD", child_env)
                 self.assertNotIn("NODE_CHANNEL_SERIALIZATION_MODE", child_env)
                 self.assertEqual(child_env.get("JFFL_KEEP_TEST"), "ok")
 
-            # Circuit breaker tripped -> must NOT build or ingest
+            # Circuit breaker tripped -> must NOT ingest or render long reports
             ingested.clear()
-            web_builds = 0
             cb_payload = {
                 "status": "RATE_LIMITED",
                 "exitCode": 9,
@@ -682,8 +680,98 @@ class TestAutoSyncScheduler(unittest.TestCase):
                 res_cb = run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
 
             self.assertTrue(res_cb["circuitTripped"])
-            self.assertEqual(web_builds, 0)
             self.assertEqual(ingested, [])
+
+    def test_run_prod_sync_pipeline_ingests_before_long_reports(self) -> None:
+        from src.server.scheduler import run_prod_sync_pipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            prod_db = Path(tmp) / "data" / "prod.db"
+            dev_db = Path(tmp) / "data" / "dev.db"
+            events: list[str] = []
+            seen_cmds: list[list[str]] = []
+
+            sync_payload = {
+                "status": "SYNCED",
+                "exitCode": 0,
+                "changed": True,
+                "leagues": {"elite": {"steps": {"pbp": {"status": "BUILT", "week": 16}}}},
+            }
+
+            def _fake_sub(cmd: list[str], **_kw: Any) -> Any:
+                seen_cmds.append(list(cmd))
+                events.append("sync")
+                return mock.Mock(
+                    returncode=0,
+                    stdout=f"SYNC_RESULT {json.dumps(sync_payload)}\n",
+                    stderr="",
+                )
+
+            def _fake_ingest(_r: Path, db_path: Path) -> None:
+                events.append(f"ingest:{db_path.name}")
+
+            def _fake_long(_r: Path, **_kw: Any) -> dict[str, Any]:
+                events.append("long")
+                return {"status": "BUILT", "built": ["elite"]}
+
+            with (
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_sub),
+                mock.patch("src.server.scheduler.ingest_workspace", side_effect=_fake_ingest),
+                mock.patch("src.sync_long.render_all_long_reports", side_effect=_fake_long),
+            ):
+                res = run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
+
+            self.assertEqual(res["exitCode"], 0)
+            self.assertTrue(res["changed"])
+            self.assertEqual(events, ["sync", "ingest:prod.db", "ingest:dev.db", "long"])
+            self.assertIn("--skip-long", seen_cmds[0])
+            self.assertEqual(res["longReports"]["status"], "BUILT")
+
+            # skip_long=True skips post-ingest long-report rendering
+            events.clear()
+            seen_cmds.clear()
+            with (
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_sub),
+                mock.patch("src.server.scheduler.ingest_workspace", side_effect=_fake_ingest),
+                mock.patch("src.sync_long.render_all_long_reports", side_effect=_fake_long),
+            ):
+                res_fast = run_prod_sync_pipeline(
+                    root,
+                    prod_db,
+                    mirror_db_path=dev_db,
+                    checkpoint="A",
+                    skip_pbp=True,
+                    skip_long=True,
+                    skip_atlas=True,
+                )
+
+            self.assertEqual(events, ["sync", "ingest:prod.db", "ingest:dev.db"])
+            self.assertIn("--skip-pbp", seen_cmds[0])
+            self.assertIn("--skip-long", seen_cmds[0])
+            self.assertIn("--skip-atlas", seen_cmds[0])
+            self.assertNotIn("longReports", res_fast)
+
+            # changed=False skips both ingest (when DB exists) and long reports
+            prod_db.parent.mkdir(parents=True, exist_ok=True)
+            prod_db.write_bytes(b"sqlite")
+            dev_db.write_bytes(b"sqlite")
+            events.clear()
+            with (
+                mock.patch(
+                    "src.server.scheduler.subprocess.run",
+                    return_value=mock.Mock(
+                        returncode=0,
+                        stdout='SYNC_RESULT {"status":"NO_CHANGE","changed":false}\n',
+                        stderr="",
+                    ),
+                ),
+                mock.patch("src.server.scheduler.ingest_workspace", side_effect=_fake_ingest),
+                mock.patch("src.sync_long.render_all_long_reports", side_effect=_fake_long),
+            ):
+                run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
+            self.assertEqual(events, [])
 
     def test_scheduler_uses_post_sync_clock_for_failure_timestamp_and_retry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1032,6 +1120,348 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertEqual(st_reloaded.last_run_at_utc, "2026-12-24T06:00:00Z")
             self.assertIsNone(st_reloaded.cooldown_reason)
             self.assertEqual(st_reloaded.phase, "idle")
+
+            # Verify _handle_weekly_open invokes pipeline in panel-only fast track
+            sched_fast = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                state_file=root / "data" / "fast-state.json",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(thu, thu_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+            )
+            with mock.patch(
+                "src.server.scheduler.run_prod_sync_pipeline",
+                return_value={"status": "SYNCED", "exitCode": 0, "changed": True},
+            ) as mock_pipe:
+                self.assertEqual(sched_fast.run_once(now_utc=open_utc), "week_opened")
+            mock_pipe.assert_called_once()
+            self.assertEqual(mock_pipe.call_args.kwargs["checkpoint"], "A")
+            self.assertTrue(mock_pipe.call_args.kwargs["skip_pbp"])
+            self.assertTrue(mock_pipe.call_args.kwargs["skip_long"])
+            self.assertTrue(mock_pipe.call_args.kwargs["skip_atlas"])
+
+    def test_staged_parallel_panel_and_pbp_pipeline_ordering_and_cleanup(self) -> None:
+        from src.server.scheduler import run_prod_sync_pipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            prod_db = Path(tmp) / "data" / "prod.db"
+            dev_db = Path(tmp) / "data" / "dev.db"
+            events: list[str] = []
+            seen_prefetch_cmd: list[str] = []
+            seen_panel_cmd: list[str] = []
+            terminated = [False]
+
+            class _FakePopen:
+                def __init__(self, cmd: list[str], **_kw: Any) -> None:
+                    seen_prefetch_cmd.extend(cmd)
+                    events.append("prefetch:start")
+                    self.returncode: int | None = None
+
+                def communicate(self) -> tuple[str, str]:
+                    events.append("prefetch:wait")
+                    self.returncode = 0
+                    return 'SYNC_RESULT {"status":"SYNCED"}\n', ""
+
+                def poll(self) -> int | None:
+                    return self.returncode
+
+                def terminate(self) -> None:
+                    terminated[0] = True
+                    self.returncode = -15
+
+                def wait(self, timeout: float | None = None) -> int:
+                    return -15 if self.returncode is None else self.returncode
+
+            def _fake_panel_run(cmd: list[str], **_kw: Any) -> Any:
+                seen_panel_cmd.extend(cmd)
+                events.append("panel:run")
+                return mock.Mock(
+                    returncode=0,
+                    stdout='SYNC_RESULT {"status":"SYNCED","exitCode":0,"changed":true}\n',
+                    stderr="",
+                )
+
+            def _fake_pbp(_r: Path, **kw: Any) -> dict[str, Any]:
+                events.append(f"pbp:offline={kw.get('offline')}")
+                return {
+                    "status": "BUILT",
+                    "exitCode": 0,
+                    "changed": True,
+                    "leagues": {"elite": {"steps": {"pbp": {"status": "BUILT", "week": 16}}}},
+                }
+
+            def _fake_long(_r: Path, **_kw: Any) -> dict[str, Any]:
+                events.append("long")
+                return {"status": "BUILT", "built": ["elite"]}
+
+            with (
+                mock.patch("src.server.scheduler.subprocess.Popen", side_effect=_FakePopen),
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_panel_run),
+                mock.patch(
+                    "src.server.scheduler.ingest_workspace",
+                    side_effect=lambda _r, db_path: events.append(f"ingest:{db_path.name}"),
+                ),
+                mock.patch("src.sync_pbp.run_all_pbp_refresh", side_effect=_fake_pbp),
+                mock.patch("src.sync_long.render_all_long_reports", side_effect=_fake_long),
+            ):
+                res = run_prod_sync_pipeline(
+                    root,
+                    prod_db,
+                    mirror_db_path=dev_db,
+                    skip_atlas=True,
+                    staged_panel_pbp=True,
+                    season=2026,
+                )
+
+            self.assertEqual(res["exitCode"], 0)
+            self.assertTrue(res["panelChanged"])
+            self.assertTrue(res["pbpChanged"])
+            self.assertFalse(terminated[0])
+            self.assertIn("--tables", seen_prefetch_cmd)
+            self.assertIn("core", seen_prefetch_cmd)
+            self.assertIn("--skip-pbp", seen_panel_cmd)
+            self.assertIn("--skip-long", seen_panel_cmd)
+            self.assertIn("--skip-atlas", seen_panel_cmd)
+            self.assertEqual(
+                events,
+                [
+                    "prefetch:start",
+                    "panel:run",
+                    "ingest:prod.db",
+                    "ingest:dev.db",
+                    "prefetch:wait",
+                    "pbp:offline=True",
+                    "ingest:prod.db",
+                    "ingest:dev.db",
+                    "long",
+                ],
+            )
+
+            # Circuit breaker during panel phase terminates background prefetch immediately
+            terminated[0] = False
+            with (
+                mock.patch("src.server.scheduler.subprocess.Popen", side_effect=_FakePopen),
+                mock.patch(
+                    "src.server.scheduler.subprocess.run",
+                    return_value=mock.Mock(
+                        returncode=9,
+                        stdout='SYNC_RESULT {"status":"RATE_LIMITED","circuitBreaker":{"tripped":true,"reason":"RATE_LIMITED"}}\n',
+                        stderr="",
+                    ),
+                ),
+                mock.patch("src.server.scheduler.ingest_workspace") as mock_ing,
+            ):
+                res_cb = run_prod_sync_pipeline(
+                    root, prod_db, mirror_db_path=dev_db, staged_panel_pbp=True
+                )
+            self.assertTrue(res_cb["circuitTripped"])
+            self.assertTrue(terminated[0])
+            mock_ing.assert_not_called()
+
+    def test_offpeak_atlas_window_and_gameday_priority(self) -> None:
+        from src.server.scheduler import compute_offpeak_atlas_utc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            bjt_day = date(2026, 12, 25)
+            atlas_utc = compute_offpeak_atlas_utc(bjt_day, season=2026)
+            # Confirm 03:10..03:50 BJT
+            bjt_at = atlas_utc.replace(tzinfo=None) + timedelta(hours=8)
+            self.assertEqual(bjt_at.date(), bjt_day)
+            self.assertTrue(190 <= bjt_at.hour * 60 + bjt_at.minute <= 230)
+
+            future_day = date(2026, 12, 27)
+            future_ko = datetime(2026, 12, 27, 21, 25, 0)
+            atlas_calls = 0
+
+            def fake_atlas() -> dict[str, Any]:
+                nonlocal atlas_calls
+                atlas_calls += 1
+                return {"status": "BUILT", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(future_day, future_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+                atlas_runner=fake_atlas,
+            )
+
+            # Before off-peak window -> waiting_window
+            self.assertEqual(
+                sched.run_once(now_utc=atlas_utc - timedelta(minutes=15)), "waiting_window"
+            )
+            self.assertEqual(atlas_calls, 0)
+
+            # Inside off-peak window with no due game -> runs atlas once
+            self.assertEqual(sched.run_once(now_utc=atlas_utc), "atlas_synced")
+            self.assertEqual(atlas_calls, 1)
+
+            # Same BJT day does not re-trigger
+            self.assertEqual(
+                sched.run_once(now_utc=atlas_utc + timedelta(minutes=10)), "waiting_window"
+            )
+            self.assertEqual(atlas_calls, 1)
+
+            # When game-day PBP probe IS due during off-peak window, PBP takes strict priority
+            due_day = date(2026, 12, 24)
+            due_ko = atlas_utc - timedelta(hours=5)
+            sched_prio = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                state_file=root / "data" / "prio-state.json",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(due_day, due_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"new"'},
+                atlas_runner=fake_atlas,
+            )
+            with mock.patch(
+                "src.server.scheduler.run_prod_sync_pipeline",
+                return_value={"status": "SYNCED", "exitCode": 0, "changed": True},
+            ) as mock_pipe:
+                self.assertEqual(sched_prio.run_once(now_utc=atlas_utc), "synced")
+            mock_pipe.assert_called_once()
+            self.assertTrue(mock_pipe.call_args.kwargs["skip_atlas"])
+            self.assertTrue(mock_pipe.call_args.kwargs["staged_panel_pbp"])
+            self.assertEqual(atlas_calls, 1)
+
+            # Tuesday rollover also uses skip_atlas=True, staged_panel_pbp=True
+            tue = date(2026, 12, 22)
+            tue_rollover = compute_week_rollover_utc(tue, season=2026)
+            sched_roll = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                state_file=root / "data" / "roll-state.json",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [
+                    (date(2026, 12, 21), datetime(2026, 12, 22, 1, 15))
+                ],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": None},
+            )
+            with mock.patch(
+                "src.server.scheduler.run_prod_sync_pipeline",
+                return_value={"status": "SYNCED", "exitCode": 0, "changed": True},
+            ) as mock_roll:
+                self.assertEqual(sched_roll.run_once(now_utc=tue_rollover), "week_rollover")
+            mock_roll.assert_called_once()
+            self.assertEqual(mock_roll.call_args.kwargs["checkpoint"], "F")
+            self.assertTrue(mock_roll.call_args.kwargs["skip_atlas"])
+            self.assertTrue(mock_roll.call_args.kwargs["staged_panel_pbp"])
+
+    def test_check_gameday_pbp_coverage_with_parquet(self) -> None:
+        import duckdb
+
+        from src.server.scheduler import check_gameday_pbp_coverage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            games_pq = Path(tmp) / "games.parquet"
+            pbp_pq = Path(tmp) / "play_by_play_2026.parquet"
+
+            # Missing files -> None
+            cov, reason = check_gameday_pbp_coverage(pbp_pq, games_pq, 2026, date(2026, 12, 24))
+            self.assertIsNone(cov)
+            self.assertEqual(reason, "parquet_unavailable")
+
+            conn = duckdb.connect(database=":memory:")
+            try:
+                conn.execute(
+                    f"""
+                    COPY (
+                        SELECT '2026_15_KC_BUF' AS game_id, 2026 AS season, '2026-12-21' AS gameday
+                        UNION ALL
+                        SELECT '2026_16_HOU_PHI' AS game_id, 2026 AS season, '2026-12-24' AS gameday
+                    ) TO '{games_pq.as_posix()}' (FORMAT PARQUET)
+                    """
+                )
+                # Only W15 present -> W16 gameday returns False
+                conn.execute(
+                    f"""
+                    COPY (
+                        SELECT '2026_15_KC_BUF' AS game_id, 2026 AS season
+                    ) TO '{pbp_pq.as_posix()}' (FORMAT PARQUET)
+                    """
+                )
+                cov_miss, msg_miss = check_gameday_pbp_coverage(
+                    pbp_pq, games_pq, 2026, date(2026, 12, 24)
+                )
+                self.assertFalse(cov_miss)
+                self.assertIn("2026_16_HOU_PHI", msg_miss)
+
+                # W16 game added -> returns True
+                conn.execute(
+                    f"""
+                    COPY (
+                        SELECT '2026_15_KC_BUF' AS game_id, 2026 AS season
+                        UNION ALL
+                        SELECT '2026_16_HOU_PHI' AS game_id, 2026 AS season
+                    ) TO '{pbp_pq.as_posix()}' (FORMAT PARQUET)
+                    """
+                )
+                cov_ok, msg_ok = check_gameday_pbp_coverage(
+                    pbp_pq, games_pq, 2026, date(2026, 12, 24)
+                )
+                self.assertTrue(cov_ok)
+                self.assertIn("1/1", msg_ok)
+            finally:
+                conn.close()
+
+    def test_false_positive_etag_and_busy_locked_do_not_advance_last_synced_gameday(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            gday = date(2026, 12, 24)
+            kickoff = datetime(2026, 12, 25, 1, 15, 0)
+            probe_at = kickoff + timedelta(hours=5)
+
+            probe_state = {"etag": '"w15-correction"'}
+            cov_state: dict[str, Any] = {"val": (False, "尚缺 1/1 场 (2026_16_HOU_PHI)")}
+            sync_result = {"status": "SYNCED", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": probe_state["etag"]},
+                sync_runner=lambda: dict(sync_result),
+                coverage_checker=lambda _p, _g, _s, _d: cov_state["val"],
+                rng=random.Random(7),
+            )
+
+            # 1) Correction ETag triggers sync, but game_id missing -> retry_scheduled, lastSyncedGameday unchanged, etag saved
+            self.assertEqual(sched.run_once(now_utc=probe_at), "retry_scheduled")
+            st1 = sched.get_runtime_state()
+            self.assertIsNone(st1.last_synced_gameday)
+            persisted = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertIsNone(persisted["lastSyncedGameday"])
+            self.assertEqual(persisted["lastPbpEtag"], '"w15-correction"')
+
+            # 2) BUSY_LOCKED -> retry_scheduled, does not advance lastSyncedGameday or overwrite etag
+            probe_state["etag"] = '"w16-tnf"'
+            sync_result["status"] = "BUSY_LOCKED"
+            self.assertEqual(
+                sched.run_once(now_utc=probe_at + timedelta(hours=1)), "retry_scheduled"
+            )
+            persisted2 = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertIsNone(persisted2["lastSyncedGameday"])
+            self.assertEqual(persisted2["lastPbpEtag"], '"w15-correction"')
+
+            # 3) Real W16 PBP arrives and coverage passes -> synced, advances lastSyncedGameday
+            sync_result["status"] = "SYNCED"
+            cov_state["val"] = (True, "已覆盖 1/1 场")
+            self.assertEqual(sched.run_once(now_utc=probe_at + timedelta(hours=2)), "synced")
+            st3 = sched.get_runtime_state()
+            self.assertEqual(st3.last_synced_gameday, "2026-12-24")
+            persisted3 = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted3["lastPbpEtag"], '"w16-tnf"')
 
 
 if __name__ == "__main__":
