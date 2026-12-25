@@ -238,6 +238,7 @@ npm run check:all
 
 - 发版默认**保护**运行时 `preview-fusion/data/`（最新赛况 JSON 与子盟长图）、`preview-fusion/atlas/data/`（最新球员图鉴分片与索引）及根级 `preview-fusion/周报长图.png`、`preview-fusion/build-info.json`，在 `git reset --hard` 前后自动备份与恢复；若需强制放弃本地数据可显式传 `--no-preserve-data`。
 - 发布、同步与 nflverse 拉取均通过 `stderr` 实时输出阶段进度、耗时与下载速率（不污染 `stdout` 协议 JSON），`git fetch` 与 Parquet 拉取内置瞬时网络重试，并支持 `JFFL_PBP_CACHE_DIR` 环境变量共享缓存目录。
+- nflverse 大文件（`>= 2 MiB` 且支持 `Accept-Ranges: bytes`）默认启用 4 路并发 `Range` 分片下载与单分片独立重试（可用 `JFFL_NFLVERSE_RANGE_WORKERS` 调整，`1` 关闭），并支持可选公开镜像前缀 `JFFL_NFLVERSE_MIRROR`（不携带凭据、强制校验 API `sha256`、异常无缝回退 GitHub 直链）。
 - 多盟同步（`sync --all-leagues`）会前置执行一次共享 nflverse Parquet 缓存同步（`pbp --sync-cache-only --tables atlas|core`），下游各盟 `pbp` 与 `atlas build` 统一复用 `--offline` 本地缓存；直链回退内置 `_pbp_cache/.nflverse-meta.json`（`HEAD`/`If-None-Match` ETag 短路、会话级 403 直链快路径、可选表 12h 404 冷却），避免重复探测与重复下载。
 - `sync-now.sh` 与后台调度器默认传 `--ignore-window`（仅跳过 ESPN 抓取时间窗，保留下游 `pbp` 与长图 `NO_CHANGE` 零开销跳过）；自动调度按四轨分工运行：
   1. **开新周面板快轨（周四 A）**：仅跑 `fetch + build`（`--skip-pbp --skip-long --skip-atlas`），不再在赛前白等 nflverse 下载。
