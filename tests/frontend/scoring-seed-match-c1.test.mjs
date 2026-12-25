@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const seed = require('../../preview-fusion/scoring/seed.js');
-const calibrate = await import('../../../output/seed_export/calibrate.mjs');
+const calibrate = await import('../tools/calibrate.mjs');
 const read = (url) => JSON.parse(readFileSync(new URL(url, import.meta.url), 'utf8'));
 const dictionary = read('../../preview-fusion/scoring/seed-dictionary.json');
 const map = read('../../preview-fusion/scoring/seed-map.json');
@@ -48,12 +48,8 @@ const fmt = (row) => {
   return text;
 };
 const rowId = (r) => [r.group, r.key, r.scope].join('|');
-const validatePath = fileURLToPath(
-  new URL('../../../output/seed_kit/validate.mjs', import.meta.url)
-);
-const calibratePath = fileURLToPath(
-  new URL('../../../output/seed_export/calibrate.mjs', import.meta.url)
-);
+const validatePath = fileURLToPath(new URL('../tools/validate.mjs', import.meta.url));
+const calibratePath = fileURLToPath(new URL('../tools/calibrate.mjs', import.meta.url));
 
 test('C.1 baseline reproduces 73 source rows = 26 same + 41 diff + 6 conflict-group rows', () => {
   assert.equal(report.sourceRows, 73);
