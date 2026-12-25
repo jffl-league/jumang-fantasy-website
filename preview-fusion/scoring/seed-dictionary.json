@@ -1,0 +1,1649 @@
+[
+  {
+    "group": "Passing",
+    "code": "PY",
+    "key": "pass.py",
+    "label": "PY Every passing yards",
+    "legacy": "Pass Yds",
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "Passing",
+    "code": "PA",
+    "key": "pass.pa",
+    "label": "PA Each Pass Attempted",
+    "legacy": null,
+    "unit": "attempt",
+    "condition": null
+  },
+  {
+    "group": "Passing",
+    "code": "PC",
+    "key": "pass.pc",
+    "label": "PC Every completions",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Passing",
+    "code": "INC",
+    "key": "pass.inc",
+    "label": "INC Every incomplete passes",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Passing",
+    "code": "PTD",
+    "key": "pass.ptd",
+    "label": "PTD TD Pass",
+    "legacy": "Pass TD",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Passing",
+    "code": "PTD40",
+    "key": "pass.ptd40",
+    "label": "PTD40 40+ yard TD pass bonus",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "td_distance",
+      "period": "play",
+      "min": 40,
+      "max": null
+    }
+  },
+  {
+    "group": "Passing",
+    "code": "PTD50",
+    "key": "pass.ptd50",
+    "label": "PTD50 50+ yard TD pass bonus",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "td_distance",
+      "period": "play",
+      "min": 50,
+      "max": null
+    }
+  },
+  {
+    "group": "Passing",
+    "code": "PFD",
+    "key": "pass.pfd",
+    "label": "PFD Passing First Down",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Passing",
+    "code": "INT",
+    "key": "pass.int",
+    "label": "INT Interceptions Thrown",
+    "legacy": "Pass INT",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Passing",
+    "code": "2PC",
+    "key": "pass.2pc",
+    "label": "2PC 2pt Passing Conversion",
+    "legacy": "Pass 2PT",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Passing",
+    "code": "P300",
+    "key": "pass.p300",
+    "label": "P300 300-399 yard passing game",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "pass_yards",
+      "period": "game",
+      "min": 300,
+      "max": 399
+    }
+  },
+  {
+    "group": "Passing",
+    "code": "P400",
+    "key": "pass.p400",
+    "label": "P400 400+ yard passing game",
+    "legacy": "Pass 400+ Bonus",
+    "unit": "award",
+    "condition": {
+      "metric": "pass_yards",
+      "period": "game",
+      "min": 400,
+      "max": null
+    }
+  },
+  {
+    "group": "Passing",
+    "code": "SK",
+    "key": "pass.sk",
+    "label": "SK Sacked",
+    "legacy": "QB Sacked",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Rushing",
+    "code": "RY",
+    "key": "rush.ry",
+    "label": "RY Every rushing yards",
+    "legacy": "Rush Yds",
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "Rushing",
+    "code": "RA",
+    "key": "rush.ra",
+    "label": "RA Every rushing attempts",
+    "legacy": null,
+    "unit": "attempt",
+    "condition": null
+  },
+  {
+    "group": "Rushing",
+    "code": "RTD",
+    "key": "rush.rtd",
+    "label": "RTD TD Rush",
+    "legacy": "Rush TD",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Rushing",
+    "code": "RTD40",
+    "key": "rush.rtd40",
+    "label": "RTD40 40+ yard TD rush bonus",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "td_distance",
+      "period": "play",
+      "min": 40,
+      "max": null
+    }
+  },
+  {
+    "group": "Rushing",
+    "code": "RTD50",
+    "key": "rush.rtd50",
+    "label": "RTD50 50+ yard TD rush bonus",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "td_distance",
+      "period": "play",
+      "min": 50,
+      "max": null
+    }
+  },
+  {
+    "group": "Rushing",
+    "code": "RFD",
+    "key": "rush.rfd",
+    "label": "RFD Rushing First Down",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Rushing",
+    "code": "2PR",
+    "key": "rush.2pr",
+    "label": "2PR 2pt Rushing Conversion",
+    "legacy": "Rush 2PT",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Rushing",
+    "code": "RY100",
+    "key": "rush.ry100",
+    "label": "RY100 100-199 yard rushing game",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "rush_yards",
+      "period": "game",
+      "min": 100,
+      "max": 199
+    }
+  },
+  {
+    "group": "Rushing",
+    "code": "RY200",
+    "key": "rush.ry200",
+    "label": "RY200 200+ yard rushing game",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "rush_yards",
+      "period": "game",
+      "min": 200,
+      "max": null
+    }
+  },
+  {
+    "group": "Receiving",
+    "code": "REY",
+    "key": "rec.rey",
+    "label": "REY Every receiving yards",
+    "legacy": "Rec Yds",
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "Receiving",
+    "code": "REC",
+    "key": "rec.rec",
+    "label": "REC Every receptions",
+    "legacy": "Reception (PPR)",
+    "unit": "catch",
+    "condition": null
+  },
+  {
+    "group": "Receiving",
+    "code": "RETD",
+    "key": "rec.retd",
+    "label": "RETD TD Reception",
+    "legacy": "Rec TD",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Receiving",
+    "code": "RETD40",
+    "key": "rec.retd40",
+    "label": "RETD40 40+ yard TD rec bonus",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "td_distance",
+      "period": "play",
+      "min": 40,
+      "max": null
+    }
+  },
+  {
+    "group": "Receiving",
+    "code": "RETD50",
+    "key": "rec.retd50",
+    "label": "RETD50 50+ yard TD rec bonus",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "td_distance",
+      "period": "play",
+      "min": 50,
+      "max": null
+    }
+  },
+  {
+    "group": "Receiving",
+    "code": "REFD",
+    "key": "rec.refd",
+    "label": "REFD Receiving First Down",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Receiving",
+    "code": "2PRE",
+    "key": "rec.2pre",
+    "label": "2PRE 2pt Receiving Conversion",
+    "legacy": "Rec 2PT",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Receiving",
+    "code": "REY100",
+    "key": "rec.rey100",
+    "label": "REY100 100-199 yard receiving game",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "rec_yards",
+      "period": "game",
+      "min": 100,
+      "max": 199
+    }
+  },
+  {
+    "group": "Receiving",
+    "code": "REY200",
+    "key": "rec.rey200",
+    "label": "REY200 200+ yard receiving game",
+    "legacy": "Rec 200+ Bonus",
+    "unit": "award",
+    "condition": {
+      "metric": "rec_yards",
+      "period": "game",
+      "min": 200,
+      "max": null
+    }
+  },
+  {
+    "group": "Receiving",
+    "code": "RET",
+    "key": "rec.ret",
+    "label": "RET Receiving Target",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Kicking",
+    "code": "PAT",
+    "key": "kick.pat",
+    "label": "PAT Each PAT Made",
+    "legacy": "PAT Made",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Kicking",
+    "code": "PATA",
+    "key": "kick.pata",
+    "label": "PATA Each PAT Attempted",
+    "legacy": null,
+    "unit": "attempt",
+    "condition": null
+  },
+  {
+    "group": "Kicking",
+    "code": "PATM",
+    "key": "kick.patm",
+    "label": "PATM Each PAT Missed",
+    "legacy": "PAT Missed",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Kicking",
+    "code": "FGY",
+    "key": "kick.fgy",
+    "label": "FGY Every yards made",
+    "legacy": null,
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "Kicking",
+    "code": "FGMY",
+    "key": "kick.fgmy",
+    "label": "FGMY Every yards missed",
+    "legacy": null,
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "Kicking",
+    "code": "FGAY",
+    "key": "kick.fgay",
+    "label": "FGAY Every yards attempted",
+    "legacy": null,
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "Kicking",
+    "code": "FG",
+    "key": "kick.fg",
+    "label": "FG Total FG Made",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Kicking",
+    "code": "FGA",
+    "key": "kick.fga",
+    "label": "FGA Total FG Attempted",
+    "legacy": null,
+    "unit": "attempt",
+    "condition": null
+  },
+  {
+    "group": "Kicking",
+    "code": "FGM",
+    "key": "kick.fgm",
+    "label": "FGM Total FG Missed",
+    "legacy": "FG Missed",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Kicking",
+    "code": "FG0",
+    "key": "kick.fg0",
+    "label": "FG0 FG Made (0-39 yards)",
+    "legacy": "FG Made (0-39 yds)",
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 0,
+      "max": 39
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FG40",
+    "key": "kick.fg40",
+    "label": "FG40 FG Made (40-49 yards)",
+    "legacy": "FG Made (40-49 yds)",
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 40,
+      "max": 49
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FG50",
+    "key": "kick.fg50",
+    "label": "FG50 FG Made (50-59 yards)",
+    "legacy": "FG Made (50-59 yds)",
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 50,
+      "max": 59
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FG60",
+    "key": "kick.fg60",
+    "label": "FG60 FG Made (60+ yards)",
+    "legacy": "FG Made (60+ yds)",
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 60,
+      "max": null
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FGA0",
+    "key": "kick.fga0",
+    "label": "FGA0 FG Attempted (0-39 yards)",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 0,
+      "max": 39
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FGA40",
+    "key": "kick.fga40",
+    "label": "FGA40 FG Attempted (40-49 yards)",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 40,
+      "max": 49
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FGA50",
+    "key": "kick.fga50",
+    "label": "FGA50 FG Attempted (50-59 yards)",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 50,
+      "max": 59
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FGA60",
+    "key": "kick.fga60",
+    "label": "FGA60 FG Attempted (60+ yards)",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 60,
+      "max": null
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FGM0",
+    "key": "kick.fgm0",
+    "label": "FGM0 FG Missed (0-39 yards)",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 0,
+      "max": 39
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FGM40",
+    "key": "kick.fgm40",
+    "label": "FGM40 FG Missed (40-49 yards)",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 40,
+      "max": 49
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FGM50",
+    "key": "kick.fgm50",
+    "label": "FGM50 FG Missed (50-59 yards)",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 50,
+      "max": 59
+    }
+  },
+  {
+    "group": "Kicking",
+    "code": "FGM60",
+    "key": "kick.fgm60",
+    "label": "FGM60 FG Missed (60+ yards)",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "kick_distance",
+      "period": "kick",
+      "min": 60,
+      "max": null
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "KR",
+    "key": "dst.kr",
+    "label": "KR Every kickoff return yards",
+    "legacy": null,
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "PR",
+    "key": "dst.pr",
+    "label": "PR Every punt return yards",
+    "legacy": null,
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "SK",
+    "key": "dst.sk",
+    "label": "SK Every sacks",
+    "legacy": "D/ST Sacks",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "TK",
+    "key": "dst.tk",
+    "label": "TK Every total tackles",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "INTTD",
+    "key": "dst.inttd",
+    "label": "INTTD Interception Return TD",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "FRTD",
+    "key": "dst.frtd",
+    "label": "FRTD Fumble Return TD",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "KRTD",
+    "key": "dst.krtd",
+    "label": "KRTD Kickoff Return TD",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "PRTD",
+    "key": "dst.prtd",
+    "label": "PRTD Punt Return TD",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "BLKKRTD",
+    "key": "dst.blkkrtd",
+    "label": "BLKKRTD Blocked Punt or FG return for TD",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "BLKK",
+    "key": "dst.blkk",
+    "label": "BLKK Blocked Punt, PAT or FG",
+    "legacy": "D/ST Blocked Kick",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "INT",
+    "key": "dst.int",
+    "label": "INT Each Interception",
+    "legacy": "D/ST Def INT",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "FR",
+    "key": "dst.fr",
+    "label": "FR Each Fumble Recovered",
+    "legacy": "D/ST Fumble Rec",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "FF",
+    "key": "dst.ff",
+    "label": "FF Each Fumble Forced",
+    "legacy": "D/ST Forced Fumble",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "SF",
+    "key": "dst.sf",
+    "label": "SF Each Safety",
+    "legacy": "D/ST Safety",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "ST",
+    "key": "dst.st",
+    "label": "ST Stuffs",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "PD",
+    "key": "dst.pd",
+    "label": "PD Passes Defensed",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "PA",
+    "key": "dst.pa",
+    "label": "PA Points Allowed",
+    "legacy": null,
+    "unit": "point",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "PA0",
+    "key": "dst.pa0",
+    "label": "PA0 0 points allowed",
+    "legacy": "D/ST 0 Pts Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "points_allowed",
+      "period": "game",
+      "min": 0,
+      "max": 0
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "PA1",
+    "key": "dst.pa1",
+    "label": "PA1 1-6 points allowed",
+    "legacy": "D/ST 1-6 Pts Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "points_allowed",
+      "period": "game",
+      "min": 1,
+      "max": 6
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "PA7",
+    "key": "dst.pa7",
+    "label": "PA7 7-13 points allowed",
+    "legacy": "D/ST 7-13 Pts Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "points_allowed",
+      "period": "game",
+      "min": 7,
+      "max": 13
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "PA14",
+    "key": "dst.pa14",
+    "label": "PA14 14-17 points allowed",
+    "legacy": "D/ST 14-17 Pts Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "points_allowed",
+      "period": "game",
+      "min": 14,
+      "max": 17
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "PA18",
+    "key": "dst.pa18",
+    "label": "PA18 18-21 points allowed",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "points_allowed",
+      "period": "game",
+      "min": 18,
+      "max": 21
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "PA22",
+    "key": "dst.pa22",
+    "label": "PA22 22-27 points allowed",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "points_allowed",
+      "period": "game",
+      "min": 22,
+      "max": 27
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "PA28",
+    "key": "dst.pa28",
+    "label": "PA28 28-34 points allowed",
+    "legacy": "D/ST 28-34 Pts Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "points_allowed",
+      "period": "game",
+      "min": 28,
+      "max": 34
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "PA35",
+    "key": "dst.pa35",
+    "label": "PA35 35-45 points allowed",
+    "legacy": "D/ST 35-45 Pts Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "points_allowed",
+      "period": "game",
+      "min": 35,
+      "max": 45
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "PA46",
+    "key": "dst.pa46",
+    "label": "PA46 46+ points allowed",
+    "legacy": "D/ST 46+ Pts Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "points_allowed",
+      "period": "game",
+      "min": 46,
+      "max": null
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "YA",
+    "key": "dst.ya",
+    "label": "YA Yards Allowed",
+    "legacy": null,
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "YA100",
+    "key": "dst.ya100",
+    "label": "YA100 Less than 100 total yards allowed",
+    "legacy": "D/ST <100 Yds Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "yards_allowed",
+      "period": "game",
+      "min": null,
+      "max": 99
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "YA199",
+    "key": "dst.ya199",
+    "label": "YA199 100-199 total yards allowed",
+    "legacy": "D/ST 100-199 Yds Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "yards_allowed",
+      "period": "game",
+      "min": 100,
+      "max": 199
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "YA299",
+    "key": "dst.ya299",
+    "label": "YA299 200-299 total yards allowed",
+    "legacy": "D/ST 200-299 Yds Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "yards_allowed",
+      "period": "game",
+      "min": 200,
+      "max": 299
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "YA349",
+    "key": "dst.ya349",
+    "label": "YA349 300-349 total yards allowed",
+    "legacy": "D/ST 300-349 Yds Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "yards_allowed",
+      "period": "game",
+      "min": 300,
+      "max": 349
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "YA399",
+    "key": "dst.ya399",
+    "label": "YA399 350-399 total yards allowed",
+    "legacy": "D/ST 350-399 Yds Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "yards_allowed",
+      "period": "game",
+      "min": 350,
+      "max": 399
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "YA449",
+    "key": "dst.ya449",
+    "label": "YA449 400-449 total yards allowed",
+    "legacy": "D/ST 400-449 Yds Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "yards_allowed",
+      "period": "game",
+      "min": 400,
+      "max": 449
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "YA499",
+    "key": "dst.ya499",
+    "label": "YA499 450-499 total yards allowed",
+    "legacy": "D/ST 450-499 Yds Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "yards_allowed",
+      "period": "game",
+      "min": 450,
+      "max": 499
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "YA549",
+    "key": "dst.ya549",
+    "label": "YA549 500-549 total yards allowed",
+    "legacy": "D/ST 500-549 Yds Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "yards_allowed",
+      "period": "game",
+      "min": 500,
+      "max": 549
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "YA550",
+    "key": "dst.ya550",
+    "label": "YA550 550+ total yards allowed",
+    "legacy": "D/ST 550+ Yds Allowed",
+    "unit": "award",
+    "condition": {
+      "metric": "yards_allowed",
+      "period": "game",
+      "min": 550,
+      "max": null
+    }
+  },
+  {
+    "group": "D/ST",
+    "code": "2PTRET",
+    "key": "dst.2ptret",
+    "label": "2PTRET 2pt Return",
+    "legacy": "D/ST Def 2PT Return",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "D/ST",
+    "code": "1PSF",
+    "key": "dst.1psf",
+    "label": "1PSF 1pt Safety",
+    "legacy": "D/ST Def 1PT Safety",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "KR",
+    "key": "misc.kr",
+    "label": "KR Every kickoff return yards",
+    "legacy": "Kickoff Return Yds",
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "PR",
+    "key": "misc.pr",
+    "label": "PR Every punt return yards",
+    "legacy": "Punt Return Yds",
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "KRTD",
+    "key": "misc.krtd",
+    "label": "KRTD Kickoff Return TD",
+    "legacy": "KR TD",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "PRTD",
+    "key": "misc.prtd",
+    "label": "PRTD Punt Return TD",
+    "legacy": "PR TD",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "FTD",
+    "key": "misc.ftd",
+    "label": "FTD Fumble Recovered for TD",
+    "legacy": "Fumble Rec TD",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "FUM",
+    "key": "misc.fum",
+    "label": "FUM Total Fumbles",
+    "legacy": "Fumble",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "FUML",
+    "key": "misc.fuml",
+    "label": "FUML Total Fumbles Lost",
+    "legacy": "Fumble Lost",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "TW",
+    "key": "misc.tw",
+    "label": "TW Team Win",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "TL",
+    "key": "misc.tl",
+    "label": "TL Team Loss",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "INTTD",
+    "key": "misc.inttd",
+    "label": "INTTD Interception Return TD",
+    "legacy": "INT Return TD",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "FRTD",
+    "key": "misc.frtd",
+    "label": "FRTD Fumble Return TD",
+    "legacy": "Fumble Return TD",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "BLKKRTD",
+    "key": "misc.blkkrtd",
+    "label": "BLKKRTD Blocked Punt or FG return for TD",
+    "legacy": "Blocked Kick Return TD",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "2PTRET",
+    "key": "misc.2ptret",
+    "label": "2PTRET 2pt Return",
+    "legacy": "Def 2PT Return",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Miscellaneous",
+    "code": "1PSF",
+    "key": "misc.1psf",
+    "label": "1PSF 1pt Safety",
+    "legacy": "Def 1PT Safety",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "SK",
+    "key": "idp.sk",
+    "label": "SK Every sacks",
+    "legacy": "Sacks",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "TK",
+    "key": "idp.tk",
+    "label": "TK Every total tackles",
+    "legacy": "Total Tackles",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "BLKK",
+    "key": "idp.blkk",
+    "label": "BLKK Blocked Punt, PAT or FG",
+    "legacy": "Blocked Kick",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "INT",
+    "key": "idp.int",
+    "label": "INT Each Interception",
+    "legacy": "Def INT",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "FR",
+    "key": "idp.fr",
+    "label": "FR Each Fumble Recovered",
+    "legacy": "Fumble Rec",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "FF",
+    "key": "idp.ff",
+    "label": "FF Each Fumble Forced",
+    "legacy": "Forced Fumble",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "SF",
+    "key": "idp.sf",
+    "label": "SF Each Safety",
+    "legacy": "Safety",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "TKA",
+    "key": "idp.tka",
+    "label": "TKA Assisted Tackles",
+    "legacy": "Assisted Tackles",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "TKS",
+    "key": "idp.tks",
+    "label": "TKS Solo Tackles",
+    "legacy": "Solo Tackles",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "ST",
+    "key": "idp.st",
+    "label": "ST Stuffs",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Defensive Players",
+    "code": "PD",
+    "key": "idp.pd",
+    "label": "PD Passes Defensed",
+    "legacy": "Passes Defended",
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Team",
+    "code": "TW",
+    "key": "team.tw",
+    "label": "TW Team Win",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Team",
+    "code": "TL",
+    "key": "team.tl",
+    "label": "TL Team Loss",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Team",
+    "code": "TIE",
+    "key": "team.tie",
+    "label": "TIE Team Tie",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Team",
+    "code": "PTS",
+    "key": "team.pts",
+    "label": "PTS Points Scored",
+    "legacy": null,
+    "unit": "point",
+    "condition": null
+  },
+  {
+    "group": "Team",
+    "code": "WM25",
+    "key": "team.wm25",
+    "label": "WM25 25+ point Win Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "win_margin",
+      "period": "game",
+      "min": 25,
+      "max": null
+    }
+  },
+  {
+    "group": "Team",
+    "code": "WM20",
+    "key": "team.wm20",
+    "label": "WM20 20-24 point Win Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "win_margin",
+      "period": "game",
+      "min": 20,
+      "max": 24
+    }
+  },
+  {
+    "group": "Team",
+    "code": "WM15",
+    "key": "team.wm15",
+    "label": "WM15 15-19 point Win Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "win_margin",
+      "period": "game",
+      "min": 15,
+      "max": 19
+    }
+  },
+  {
+    "group": "Team",
+    "code": "WM10",
+    "key": "team.wm10",
+    "label": "WM10 10-14 point Win Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "win_margin",
+      "period": "game",
+      "min": 10,
+      "max": 14
+    }
+  },
+  {
+    "group": "Team",
+    "code": "WM5",
+    "key": "team.wm5",
+    "label": "WM5 5-9 point Win Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "win_margin",
+      "period": "game",
+      "min": 5,
+      "max": 9
+    }
+  },
+  {
+    "group": "Team",
+    "code": "WM1",
+    "key": "team.wm1",
+    "label": "WM1 1-4 point Win Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "win_margin",
+      "period": "game",
+      "min": 1,
+      "max": 4
+    }
+  },
+  {
+    "group": "Team",
+    "code": "LM1",
+    "key": "team.lm1",
+    "label": "LM1 1-4 point Loss Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "loss_margin",
+      "period": "game",
+      "min": 1,
+      "max": 4
+    }
+  },
+  {
+    "group": "Team",
+    "code": "LM5",
+    "key": "team.lm5",
+    "label": "LM5 5-9 point Loss Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "loss_margin",
+      "period": "game",
+      "min": 5,
+      "max": 9
+    }
+  },
+  {
+    "group": "Team",
+    "code": "LM10",
+    "key": "team.lm10",
+    "label": "LM10 10-14 point Loss Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "loss_margin",
+      "period": "game",
+      "min": 10,
+      "max": 14
+    }
+  },
+  {
+    "group": "Team",
+    "code": "LM15",
+    "key": "team.lm15",
+    "label": "LM15 15-19 point Loss Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "loss_margin",
+      "period": "game",
+      "min": 15,
+      "max": 19
+    }
+  },
+  {
+    "group": "Team",
+    "code": "LM20",
+    "key": "team.lm20",
+    "label": "LM20 20-24 point Loss Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "loss_margin",
+      "period": "game",
+      "min": 20,
+      "max": 24
+    }
+  },
+  {
+    "group": "Team",
+    "code": "LM25",
+    "key": "team.lm25",
+    "label": "LM25 25+ point Loss Margin",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "loss_margin",
+      "period": "game",
+      "min": 25,
+      "max": null
+    }
+  },
+  {
+    "group": "Punting",
+    "code": "PT",
+    "key": "punt.pt",
+    "label": "PT Net Punts",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Punting",
+    "code": "PTY",
+    "key": "punt.pty",
+    "label": "PTY Punt Yards",
+    "legacy": null,
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "Punting",
+    "code": "PT10",
+    "key": "punt.pt10",
+    "label": "PT10 Punts Inside the 10",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "inside_yard_line",
+      "period": "punt",
+      "min": null,
+      "max": 9
+    }
+  },
+  {
+    "group": "Punting",
+    "code": "PT20",
+    "key": "punt.pt20",
+    "label": "PT20 Punts Inside the 20",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "inside_yard_line",
+      "period": "punt",
+      "min": null,
+      "max": 19
+    }
+  },
+  {
+    "group": "Punting",
+    "code": "PTB",
+    "key": "punt.ptb",
+    "label": "PTB Blocked Punts",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Punting",
+    "code": "PTR",
+    "key": "punt.ptr",
+    "label": "PTR Punts Returned",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Punting",
+    "code": "PTRY",
+    "key": "punt.ptry",
+    "label": "PTRY Punt Return Yards",
+    "legacy": null,
+    "unit": "yard",
+    "condition": null
+  },
+  {
+    "group": "Punting",
+    "code": "PTTB",
+    "key": "punt.pttb",
+    "label": "PTTB Touchbacks",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Punting",
+    "code": "PTFC",
+    "key": "punt.ptfc",
+    "label": "PTFC Fair Catches",
+    "legacy": null,
+    "unit": "event",
+    "condition": null
+  },
+  {
+    "group": "Punting",
+    "code": "PTA44",
+    "key": "punt.pta44",
+    "label": "PTA44 Punt Average 44.0+",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "punt_average",
+      "period": "game",
+      "min": 44,
+      "max": null
+    }
+  },
+  {
+    "group": "Punting",
+    "code": "PTA42",
+    "key": "punt.pta42",
+    "label": "PTA42 Punt Average 42.0-43.9",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "punt_average",
+      "period": "game",
+      "min": 42,
+      "max": 42.9
+    }
+  },
+  {
+    "group": "Punting",
+    "code": "PTA40",
+    "key": "punt.pta40",
+    "label": "PTA40 Punt Average 40.0-41.9",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "punt_average",
+      "period": "game",
+      "min": 40,
+      "max": 40.9
+    }
+  },
+  {
+    "group": "Punting",
+    "code": "PTA38",
+    "key": "punt.pta38",
+    "label": "PTA38 Punt Average 38.0-39.9",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "punt_average",
+      "period": "game",
+      "min": 38,
+      "max": 38.9
+    }
+  },
+  {
+    "group": "Punting",
+    "code": "PTA36",
+    "key": "punt.pta36",
+    "label": "PTA36 Punt Average 36.0-37.9",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "punt_average",
+      "period": "game",
+      "min": 36,
+      "max": 36.9
+    }
+  },
+  {
+    "group": "Punting",
+    "code": "PTA34",
+    "key": "punt.pta34",
+    "label": "PTA34 Punt Average 34.0-35.9",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "punt_average",
+      "period": "game",
+      "min": 34,
+      "max": 34.9
+    }
+  },
+  {
+    "group": "Punting",
+    "code": "PTA33",
+    "key": "punt.pta33",
+    "label": "PTA33 Punt Average 33.9 or less",
+    "legacy": null,
+    "unit": "award",
+    "condition": {
+      "metric": "punt_average",
+      "period": "game",
+      "min": null,
+      "max": 33.9
+    }
+  }
+]

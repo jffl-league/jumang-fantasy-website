@@ -158,6 +158,12 @@ class TestScoringEngine(unittest.TestCase):
             assert doc is not None
             saved = json.loads((data_dir / "scoring.json").read_text(encoding="utf-8"))
             self.assertEqual(saved, doc)
+            self.assertIsInstance(doc["sourceStats"], list)
+            self.assertTrue(doc["sourceStats"])
+            self.assertEqual(set(doc["sourceStats"][0]), {"statId", "points", "pointsOverrides"})
+            self.assertTrue(all(isinstance(x["statId"], str) for x in doc["sourceStats"]))
+            self.assertNotIn("SWID", json.dumps(doc))
+            self.assertNotIn("espn_s2", json.dumps(doc))
 
             again = write_league_scoring(data_dir, payload, slug="elite", season=2026)
             self.assertEqual(again["status"], "NO_CHANGE")

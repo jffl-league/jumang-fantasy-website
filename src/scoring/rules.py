@@ -162,6 +162,28 @@ def build_scoring_document(
 
     parsed = NflSettingsParser.parse_scoring_settings(payload)
     resolved_season = season if season is not None else payload.get("seasonId")
+    # 最小结构化计分来源：仅保留导出种子所需的数值字段，供 JFFL-Seed V1 转换复用，
+    # 不写入 Cookie、令牌、成员信息或原始 API 响应。
+    source_stats: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("statId") is None:
+            continue
+        points = item.get("points")
+        overrides = item.get("pointsOverrides") or {}
+        clean_overrides = {
+            str(k): float(v)
+            for k, v in overrides.items()
+            if isinstance(v, (int, float)) and not isinstance(v, bool)
+        }
+        source_stats.append(
+            {
+                "statId": str(item["statId"]),
+                "points": float(points)
+                if isinstance(points, (int, float)) and not isinstance(points, bool)
+                else None,
+                "pointsOverrides": clean_overrides,
+            }
+        )
     return {
         "schemaVersion": 1,
         "leagueSlug": slug,
@@ -169,6 +191,7 @@ def build_scoring_document(
         "leagueName": parsed["name"],
         "season": resolved_season,
         "rules": parsed["rules"],
+        "sourceStats": source_stats,
         "slots": parsed["slots"],
         "rosterSummary": parsed["roster_summary"],
     }
