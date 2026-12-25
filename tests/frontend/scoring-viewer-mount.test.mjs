@@ -75,6 +75,7 @@ function setupDom() {
     '#sr-seed-status',
     '#sr-seed-issues',
     '#sr-seed-retry',
+    '#sr-userscript-link',
     '#sr-close',
     '#sr-title',
   ]) {
@@ -129,6 +130,10 @@ test('repeated mount while dialog open keeps one viewer instance and refreshes l
   await tick();
   assert.equal(nodes.get('#sr-seed-download').disabled, false);
   assert.match(nodes.get('#sr-seed-download').getAttribute('aria-label'), /精英盟/);
+  assert.equal(
+    nodes.get('#sr-userscript-link').href,
+    'http://localhost/userscripts/jffl-scoring.user.js'
+  );
 
   viewer.mount(() => rookie, 2026, './', load);
   await tick();
@@ -147,6 +152,57 @@ test('repeated mount while dialog open keeps one viewer instance and refreshes l
     nodes.get('#sr-seed-status').textContent,
     /已请求下载 · 新人盟 2026 · 网站 69 项 → 种子 157 行 · 待核对 0 项/
   );
+  delete globalThis.document;
+  delete globalThis.location;
+  delete globalThis.fetch;
+  delete globalThis.addEventListener;
+});
+
+test('seed guide links hosted userscript for home and atlas bases and ships V0.6.5', () => {
+  const { nodes } = setupDom();
+  const elite = { slug: 'elite', name: '精英盟', leagueId: 1669256142, season: 2026 };
+  const viewer = globalThis.JFFLRuleViewer;
+  viewer.mount(
+    () => elite,
+    2026,
+    './',
+    async () => fixture
+  );
+  assert.equal(
+    nodes.get('#sr-userscript-link').href,
+    'http://localhost/userscripts/jffl-scoring.user.js'
+  );
+
+  globalThis.document.baseURI = 'http://localhost/atlas/index.html';
+  viewer.mount(
+    () => elite,
+    2026,
+    '../',
+    async () => fixture
+  );
+  assert.equal(
+    nodes.get('#sr-userscript-link').href,
+    'http://localhost/userscripts/jffl-scoring.user.js'
+  );
+
+  const viewerSrc = readFileSync(
+    new URL('../../preview-fusion/scoring/viewer.js', import.meta.url),
+    'utf8'
+  );
+  assert.match(viewerSrc, /<summary>如何运行种子<\/summary>/);
+  assert.match(viewerSrc, /id="sr-seed-download"/);
+  assert.match(viewerSrc, /id="sr-userscript-link"/);
+  assert.match(viewerSrc, /下载油猴脚本 V\$\{USERSCRIPT_VERSION\}/);
+  assert.match(viewerSrc, /const USERSCRIPT_VERSION = '0\.6\.5';/);
+
+  const userJs = readFileSync(
+    new URL('../../preview-fusion/userscripts/jffl-scoring.user.js', import.meta.url),
+    'utf8'
+  );
+  assert.match(userJs, /\/\/ @name\s+JFFL · ESPN 计分种子与批量编辑/);
+  assert.match(userJs, /\/\/ @version\s+0\.6\.5\b/);
+  assert.match(userJs, /\/\/ @grant\s+GM_registerMenuCommand/);
+
   delete globalThis.document;
   delete globalThis.location;
   delete globalThis.fetch;

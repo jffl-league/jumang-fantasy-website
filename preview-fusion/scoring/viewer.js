@@ -84,8 +84,8 @@
     }
     return out;
   }
-  const IMPORT_HELP =
-    '打开 ESPN 目标联盟的计分设置，展开各组。在 JFFL 计分迁移中选择导入，打开下载文件，先备份并核对差异，再确认要应用的规则。脚本不会点击保存。';
+  const USERSCRIPT_VERSION = '0.6.5';
+  const USERSCRIPT_PATH = 'userscripts/jffl-scoring.user.js';
   function mount(
     initialCurrent,
     initialSeason,
@@ -101,7 +101,15 @@
             <p id="sr-source" role="status"></p>
             <button type="button" id="sr-seed-download" aria-label="下载计分种子" disabled>下载计分种子</button>
           </div>
-          <details id="sr-seed-help"><summary>如何导入</summary><p>${IMPORT_HELP}</p></details>
+          <details id="sr-seed-help">
+            <summary>如何运行种子</summary>
+            <ol class="sr-seed-steps">
+              <li>先安装浏览器油猴扩展 Tampermonkey，再<a id="sr-userscript-link" href="./${USERSCRIPT_PATH}" rel="noopener">下载油猴脚本 V${USERSCRIPT_VERSION}</a>；点击 .user.js 链接后按提示确认安装。</li>
+              <li>点击上方「下载计分种子」，保存 .seed.json 文件。</li>
+              <li>打开 ESPN 目标联盟的计分设置并展开各组；在 JFFL 计分迁移面板选择「导入」，打开刚下载的种子文件。</li>
+              <li>先备份并核对差异，再确认应用；脚本不会点击保存，需人工核对后点击 ESPN 保存。</li>
+            </ol>
+          </details>
           <p id="sr-seed-status" role="status" hidden></p>
           <div id="sr-seed-issues" hidden></div>
           <button type="button" id="sr-seed-retry" hidden>重试加载规则</button>
@@ -123,6 +131,7 @@
     const seedStatus = dialog.querySelector('#sr-seed-status');
     const seedIssues = dialog.querySelector('#sr-seed-issues');
     const seedRetry = dialog.querySelector('#sr-seed-retry');
+    const userscriptLink = dialog.querySelector('#sr-userscript-link');
     if (dialog.dataset.mounted) {
       dialog._jfflRuleViewerContext?.(initialCurrent, initialSeason, initialBase);
       return;
@@ -132,6 +141,17 @@
     let season = initialSeason;
     let base = initialBase;
     const seed = root.JFFLSeed;
+    function updateUserscriptLink() {
+      if (!userscriptLink) return;
+      try {
+        const url = new URL(base + USERSCRIPT_PATH, document.baseURI);
+        if (typeof location === 'undefined' || url.origin === location.origin)
+          userscriptLink.href = url.href;
+      } catch (_err) {
+        userscriptLink.href = USERSCRIPT_PATH;
+      }
+    }
+    updateUserscriptLink();
     let rules = {},
       request,
       profile = null,
@@ -342,6 +362,7 @@
       current = nextCurrent;
       season = nextSeason;
       base = nextBase;
+      updateUserscriptLink();
       if (changed && dialog.open) void refresh(true);
       else updateSeedButton();
     };

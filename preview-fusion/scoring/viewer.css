@@ -79,6 +79,10 @@
 #sr-seed-help {
   font-size: 13px;
   color: #b9cde5;
+  background: var(--atlas-ring-odd, #152338);
+  border: 1px solid var(--atlas-card-border, #2b3850);
+  border-radius: 10px;
+  padding: 8px 10px;
   margin: -6px 0 12px;
 }
 #sr-seed-help summary,
@@ -86,9 +90,26 @@
   color: #91d6ff;
   cursor: pointer;
 }
-#sr-seed-help p {
+#sr-seed-help summary {
+  font-weight: 700;
+}
+.sr-seed-steps {
   margin: 8px 0 0;
+  padding-left: 20px;
   line-height: 1.6;
+}
+.sr-seed-steps li + li {
+  margin-top: 5px;
+}
+#sr-userscript-link {
+  color: #62dfb0;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+#sr-userscript-link:hover {
+  color: #8ff0cb;
 }
 #sr-seed-status {
   font-size: 13px;
