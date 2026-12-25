@@ -610,15 +610,12 @@ class TestAutoSyncScheduler(unittest.TestCase):
             prod_db = Path(tmp) / "data" / "prod.db"
             dev_db = Path(tmp) / "data" / "dev.db"
             ingested: list[Path] = []
-            web_builds = 0
+            seen_cmds: list[list[str]] = []
             seen_envs: list[dict[str, str] | None] = []
 
             def _fake_subprocess(cmd: list[str], **kw: Any) -> Any:
-                nonlocal web_builds
+                seen_cmds.append(list(cmd))
                 seen_envs.append(kw.get("env"))
-                if cmd[:3] == ["npm", "run", "build:web"]:
-                    web_builds += 1
-                    return mock.Mock(returncode=0, stdout="", stderr="")
                 return mock.Mock(
                     returncode=-6,
                     stdout=f"SYNC_RESULT {json.dumps(parsed_partial)}\n",
@@ -647,18 +644,19 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertTrue(res_partial["changed"])
             self.assertFalse(res_partial["circuitTripped"])
             self.assertIn("sharp abort SIGABRT", res_partial["detail"])
-            self.assertEqual(web_builds, 1)
+            self.assertEqual(len(seen_cmds), 1)
+            self.assertIn("--skip-long", seen_cmds[0])
+            self.assertNotIn(["npm", "run", "build:web"], seen_cmds)
             self.assertEqual(ingested, [prod_db, dev_db])
-            self.assertEqual(len(seen_envs), 2)
+            self.assertEqual(len(seen_envs), 1)
             for child_env in seen_envs:
                 assert child_env is not None
                 self.assertNotIn("NODE_CHANNEL_FD", child_env)
                 self.assertNotIn("NODE_CHANNEL_SERIALIZATION_MODE", child_env)
                 self.assertEqual(child_env.get("JFFL_KEEP_TEST"), "ok")
 
-            # Circuit breaker tripped -> must NOT build or ingest
+            # Circuit breaker tripped -> must NOT ingest or render long reports
             ingested.clear()
-            web_builds = 0
             cb_payload = {
                 "status": "RATE_LIMITED",
                 "exitCode": 9,
@@ -682,8 +680,98 @@ class TestAutoSyncScheduler(unittest.TestCase):
                 res_cb = run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
 
             self.assertTrue(res_cb["circuitTripped"])
-            self.assertEqual(web_builds, 0)
             self.assertEqual(ingested, [])
+
+    def test_run_prod_sync_pipeline_ingests_before_long_reports(self) -> None:
+        from src.server.scheduler import run_prod_sync_pipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            prod_db = Path(tmp) / "data" / "prod.db"
+            dev_db = Path(tmp) / "data" / "dev.db"
+            events: list[str] = []
+            seen_cmds: list[list[str]] = []
+
+            sync_payload = {
+                "status": "SYNCED",
+                "exitCode": 0,
+                "changed": True,
+                "leagues": {"elite": {"steps": {"pbp": {"status": "BUILT", "week": 16}}}},
+            }
+
+            def _fake_sub(cmd: list[str], **_kw: Any) -> Any:
+                seen_cmds.append(list(cmd))
+                events.append("sync")
+                return mock.Mock(
+                    returncode=0,
+                    stdout=f"SYNC_RESULT {json.dumps(sync_payload)}\n",
+                    stderr="",
+                )
+
+            def _fake_ingest(_r: Path, db_path: Path) -> None:
+                events.append(f"ingest:{db_path.name}")
+
+            def _fake_long(_r: Path, **_kw: Any) -> dict[str, Any]:
+                events.append("long")
+                return {"status": "BUILT", "built": ["elite"]}
+
+            with (
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_sub),
+                mock.patch("src.server.scheduler.ingest_workspace", side_effect=_fake_ingest),
+                mock.patch("src.sync_long.render_all_long_reports", side_effect=_fake_long),
+            ):
+                res = run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
+
+            self.assertEqual(res["exitCode"], 0)
+            self.assertTrue(res["changed"])
+            self.assertEqual(events, ["sync", "ingest:prod.db", "ingest:dev.db", "long"])
+            self.assertIn("--skip-long", seen_cmds[0])
+            self.assertEqual(res["longReports"]["status"], "BUILT")
+
+            # skip_long=True skips post-ingest long-report rendering
+            events.clear()
+            seen_cmds.clear()
+            with (
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_sub),
+                mock.patch("src.server.scheduler.ingest_workspace", side_effect=_fake_ingest),
+                mock.patch("src.sync_long.render_all_long_reports", side_effect=_fake_long),
+            ):
+                res_fast = run_prod_sync_pipeline(
+                    root,
+                    prod_db,
+                    mirror_db_path=dev_db,
+                    checkpoint="A",
+                    skip_pbp=True,
+                    skip_long=True,
+                    skip_atlas=True,
+                )
+
+            self.assertEqual(events, ["sync", "ingest:prod.db", "ingest:dev.db"])
+            self.assertIn("--skip-pbp", seen_cmds[0])
+            self.assertIn("--skip-long", seen_cmds[0])
+            self.assertIn("--skip-atlas", seen_cmds[0])
+            self.assertNotIn("longReports", res_fast)
+
+            # changed=False skips both ingest (when DB exists) and long reports
+            prod_db.parent.mkdir(parents=True, exist_ok=True)
+            prod_db.write_bytes(b"sqlite")
+            dev_db.write_bytes(b"sqlite")
+            events.clear()
+            with (
+                mock.patch(
+                    "src.server.scheduler.subprocess.run",
+                    return_value=mock.Mock(
+                        returncode=0,
+                        stdout='SYNC_RESULT {"status":"NO_CHANGE","changed":false}\n',
+                        stderr="",
+                    ),
+                ),
+                mock.patch("src.server.scheduler.ingest_workspace", side_effect=_fake_ingest),
+                mock.patch("src.sync_long.render_all_long_reports", side_effect=_fake_long),
+            ):
+                run_prod_sync_pipeline(root, prod_db, mirror_db_path=dev_db)
+            self.assertEqual(events, [])
 
     def test_scheduler_uses_post_sync_clock_for_failure_timestamp_and_retry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1032,6 +1120,27 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertEqual(st_reloaded.last_run_at_utc, "2026-12-24T06:00:00Z")
             self.assertIsNone(st_reloaded.cooldown_reason)
             self.assertEqual(st_reloaded.phase, "idle")
+
+            # Verify _handle_weekly_open invokes pipeline in panel-only fast track
+            sched_fast = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                state_file=root / "data" / "fast-state.json",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(thu, thu_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+            )
+            with mock.patch(
+                "src.server.scheduler.run_prod_sync_pipeline",
+                return_value={"status": "SYNCED", "exitCode": 0, "changed": True},
+            ) as mock_pipe:
+                self.assertEqual(sched_fast.run_once(now_utc=open_utc), "week_opened")
+            mock_pipe.assert_called_once()
+            self.assertEqual(mock_pipe.call_args.kwargs["checkpoint"], "A")
+            self.assertTrue(mock_pipe.call_args.kwargs["skip_pbp"])
+            self.assertTrue(mock_pipe.call_args.kwargs["skip_long"])
+            self.assertTrue(mock_pipe.call_args.kwargs["skip_atlas"])
 
 
 if __name__ == "__main__":

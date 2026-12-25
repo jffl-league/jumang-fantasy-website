@@ -344,8 +344,11 @@ def run_prod_sync_pipeline(
     mirror_db_path: Path | None = None,
     lock_path: Path | None = None,
     checkpoint: str | None = None,
+    skip_pbp: bool = False,
+    skip_long: bool = False,
+    skip_atlas: bool = False,
 ) -> dict[str, Any]:
-    """在子进程内执行单轮多盟同步、构建 dist/ 并幂等写入 prod.db（及可选镜像 dev.db）。"""
+    """在子进程内执行核心同步（跳过长图）→ 立即入库 → 按需后置渲染多盟周报长图。"""
     effective_lock = lock_path or (db_path.parent / "sync.lock")
     with _file_lock(effective_lock) as locked:
         if not locked:
@@ -362,8 +365,13 @@ def run_prod_sync_pipeline(
             "--allow-delayed",
             "--ignore-window",
             "--write-status",
+            "--skip-long",
             "--json-only",
         ]
+        if skip_pbp:
+            cmd.append("--skip-pbp")
+        if skip_atlas:
+            cmd.append("--skip-atlas")
         if checkpoint:
             cmd.extend(["--checkpoint", checkpoint])
         child_env = clean_subprocess_env()
@@ -390,10 +398,6 @@ def run_prod_sync_pipeline(
 
         changed = bool(parsed.get("changed"))
         if proc.returncode == 0:
-            if changed:
-                subprocess.run(
-                    ["npm", "run", "build:web"], cwd=str(root), env=child_env, check=False
-                )
             if changed or not db_path.is_file():
                 ingest_workspace(root, db_path=db_path)
             if (
@@ -402,19 +406,28 @@ def run_prod_sync_pipeline(
                 and (changed or not mirror_db_path.is_file())
             ):
                 ingest_workspace(root, db_path=mirror_db_path)
-            return {
+            result: dict[str, Any] = {
                 "status": str(parsed.get("status") or ("SYNCED" if changed else "NO_CHANGE")),
                 "exitCode": 0,
                 "changed": changed,
                 "circuitTripped": False,
             }
+            if changed and not skip_long:
+                from src.sync_long import render_all_long_reports
+
+                raw_leagues = parsed.get("leagues")
+                leagues_report = raw_leagues if isinstance(raw_leagues, dict) else None
+                result["longReports"] = render_all_long_reports(
+                    root,
+                    leagues_report=leagues_report,
+                    env=child_env,
+                    quiet=True,
+                )
+            return result
 
         detail = _format_sync_failure_detail(parsed, combined)
         if changed:
             try:
-                subprocess.run(
-                    ["npm", "run", "build:web"], cwd=str(root), env=child_env, check=False
-                )
                 ingest_workspace(root, db_path=db_path)
                 if mirror_db_path is not None and mirror_db_path.resolve() != db_path.resolve():
                     ingest_workspace(root, db_path=mirror_db_path)
@@ -761,7 +774,14 @@ class AutoSyncScheduler:
             microsecond=0
         )
 
-    def _invoke_sync(self, *, checkpoint: str | None = None) -> dict[str, Any]:
+    def _invoke_sync(
+        self,
+        *,
+        checkpoint: str | None = None,
+        skip_pbp: bool = False,
+        skip_long: bool = False,
+        skip_atlas: bool = False,
+    ) -> dict[str, Any]:
         if self._custom_sync_runner is not None:
             return self._custom_sync_runner()
         return run_prod_sync_pipeline(
@@ -770,6 +790,9 @@ class AutoSyncScheduler:
             mirror_db_path=self.mirror_db_path,
             lock_path=self.log_file.parent / "sync.lock",
             checkpoint=checkpoint,
+            skip_pbp=skip_pbp,
+            skip_long=skip_long,
+            skip_atlas=skip_atlas,
         )
 
     def _handle_tuesday_rollover(
@@ -846,7 +869,12 @@ class AutoSyncScheduler:
             self._log("INFO", f"weekly open sync triggered: gameday={iso_day}", now=now)
 
         try:
-            res = self._invoke_sync(checkpoint="A")
+            res = self._invoke_sync(
+                checkpoint="A",
+                skip_pbp=True,
+                skip_long=True,
+                skip_atlas=True,
+            )
         except Exception:
             with self._lock:
                 self._phase = "idle"

@@ -452,7 +452,34 @@ def _register_api_routes(app: FastAPI, config: ServerConfig) -> None:
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
+def _resolve_runtime_artifact(config: ServerConfig, *parts: str) -> Path | None:
+    """当托管 dist/ 时优先直出 preview-fusion/ 下的最新运行时产物（如长图与 build-info.json）。"""
+    try:
+        dist_dir = (config.root / "dist").resolve()
+        if config.site_dir.resolve() == dist_dir:
+            runtime_hit = _safe_static_file((config.root / "preview-fusion").resolve(), *parts)
+            if runtime_hit is not None:
+                return runtime_hit
+    except OSError:
+        pass
+    return _safe_static_file(config.site_dir, *parts)
+
+
 def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
+    @app.get("/build-info.json")
+    def root_build_info_compat() -> Response:
+        target = _resolve_runtime_artifact(config, "build-info.json")
+        if target is not None:
+            return FileResponse(target, headers={"Cache-Control": "no-cache"})
+        raise HTTPException(status_code=404, detail="Not found")
+
+    @app.get("/周报长图.png")
+    def root_long_report_compat() -> Response:
+        target = _resolve_runtime_artifact(config, "周报长图.png")
+        if target is not None:
+            return FileResponse(target, headers={"Cache-Control": "no-cache"})
+        raise HTTPException(status_code=404, detail="Not found")
+
     @app.get("/data/{filename}")
     def data_root_compat(filename: str, request: Request) -> Response:
         if not _is_safe_segment(filename):
@@ -469,7 +496,7 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
                     doc = store.get_document(target[0], target[1])
                 if doc is not None:
                     return _doc_response(doc, request)
-        fallback = _safe_static_file(config.site_dir / "data", filename)
+        fallback = _resolve_runtime_artifact(config, "data", filename)
         if fallback is not None:
             return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
         raise HTTPException(status_code=404, detail="Not found")
@@ -485,7 +512,7 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
                     doc = store.get_document(slug, LEAGUE_DATA_MAP[filename])
                 if doc is not None:
                     return _doc_response(doc, request)
-        fallback = _safe_static_file(config.site_dir / "data", slug, filename)
+        fallback = _resolve_runtime_artifact(config, "data", slug, filename)
         if fallback is not None:
             return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
         raise HTTPException(status_code=404, detail="Not found")

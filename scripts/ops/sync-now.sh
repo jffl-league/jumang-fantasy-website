@@ -27,11 +27,11 @@ run_inner() {
   export PYTHONPATH="$live_root"
   export JFFL_STREAM_PROGRESS=1
 
-  echo "==> [1/4] 执行全盟限速同步（盟间智能错峰 + 401/403/429 熔断 + 刷新 leagues.json）"
+  echo "==> [1/4] 执行全盟核心限速同步（先跳过长图，优先入库；盟间智能错峰 + 401/403/429 熔断）"
   local sync_out
   sync_out="$(mktemp)"
   trap 'rm -f "$sync_out"' RETURN
-  "$py" -m src.cli sync --root "$live_root" --all-leagues --allow-delayed --ignore-window --write-status "$@" | tee "$sync_out"
+  "$py" -m src.cli sync --root "$live_root" --all-leagues --allow-delayed --ignore-window --write-status --skip-long "$@" | tee "$sync_out"
 
   local sync_changed
   sync_changed="$("$py" -c '
@@ -49,14 +49,7 @@ for line in reversed(lines):
 print("true")
 ' "$sync_out")"
 
-  if [ "$sync_changed" = "true" ]; then
-    echo "==> [2/4] 构建前端静态产物"
-    npm run build:web
-  else
-    echo "==> [2/4] 本轮无数据变更，跳过前端构建"
-  fi
-
-  echo "==> [3/4] 写入 prod.db 并镜像至 dev.db"
+  echo "==> [2/4] 写入 prod.db 并镜像至 dev.db"
   if [ "$sync_changed" = "true" ] || [ ! -f "$prod_db" ]; then
     "$py" -m src.cli db ingest --root "$live_root" --db "$prod_db"
   else
@@ -90,6 +83,22 @@ exit_code = int(parsed.get("exitCode") or 0)
 record_external_sync_result(state_file, status=status, exit_code=exit_code)
 print(f"    [STATE] 已刷新调度器状态: status={status} ({state_file})")
 ' "$sync_out" "$root/data/sync-scheduler-state.json"
+
+  local want_long="true"
+  local user_arg
+  for user_arg in "$@"; do
+    case "$user_arg" in
+      --skip-long|--dry-run)
+        want_long="false"
+        ;;
+    esac
+  done
+  if [ "$sync_changed" = "true" ] && [ "$want_long" = "true" ]; then
+    echo "==> [3/4] 后置渲染多盟周报长图（运行时直出，无需 build:web）"
+    "$py" -m src.sync_long --root "$live_root"
+  else
+    echo "==> [3/4] 跳过周报长图渲染（无变更或指定 --skip-long/--dry-run）"
+  fi
 
   echo "==> [4/4] 同步后状态摘要"
   ls -lh "$live_root/_pbp_cache/" 2>/dev/null || true

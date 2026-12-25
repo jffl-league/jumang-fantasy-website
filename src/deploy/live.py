@@ -28,6 +28,10 @@ RUNTIME_DATA_REL_PATHS: tuple[Path, ...] = (
     Path("preview-fusion") / "data",
     Path("preview-fusion") / "atlas" / "data",
 )
+RUNTIME_FILE_REL_PATHS: tuple[Path, ...] = (
+    Path("preview-fusion") / "周报长图.png",
+    Path("preview-fusion") / "build-info.json",
+)
 FETCH_TIMEOUT_SECONDS = 45.0
 FETCH_RETRY_BACKOFFS: tuple[float, ...] = (2.0, 5.0)
 
@@ -215,8 +219,9 @@ def run_release(
         ingest_source = None
         should_ingest = False
 
-    will_preserve_data = preserve_data and any(
-        (work_dir / rel).is_dir() for rel in RUNTIME_DATA_REL_PATHS
+    will_preserve_data = preserve_data and (
+        any((work_dir / rel).is_dir() for rel in RUNTIME_DATA_REL_PATHS)
+        or any((work_dir / rel).is_file() for rel in RUNTIME_FILE_REL_PATHS)
     )
     mirror_from_out = (
         str(mirror_root)
@@ -244,11 +249,17 @@ def run_release(
     new_sha = prev_sha
     tmp_ctx: tempfile.TemporaryDirectory[str] | None = None
     backed_up_dirs: list[tuple[Path, Path]] = []
+    backed_up_files: list[tuple[Path, Path]] = []
 
     def _restore_runtime_data() -> None:
         for rel, backup_path in backed_up_dirs:
             if backup_path.is_dir():
                 shutil.copytree(backup_path, work_dir / rel, dirs_exist_ok=True)
+        for rel, backup_path in backed_up_files:
+            if backup_path.is_file():
+                target_path = work_dir / rel
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(backup_path, target_path)
 
     def _rollback(stage: str, error: str) -> tuple[int, dict[str, Any]]:
         rolled_back = False
@@ -298,8 +309,16 @@ def run_release(
                         dst_dir = tmp_root / rel
                         shutil.copytree(src_dir, dst_dir)
                         backed_up_dirs.append((rel, dst_dir))
+                for rel in RUNTIME_FILE_REL_PATHS:
+                    src_file = work_dir / rel
+                    if src_file.is_file():
+                        dst_file = tmp_root / rel
+                        dst_file.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src_file, dst_file)
+                        backed_up_files.append((rel, dst_file))
                 _release_log(
-                    f"[RELEASE] [1/5] 备份完成 ({len(backed_up_dirs)} 个目录, {time.monotonic() - t0:.1f}s)"
+                    f"[RELEASE] [1/5] 备份完成 ({len(backed_up_dirs)} 个目录, "
+                    f"{len(backed_up_files)} 个文件, {time.monotonic() - t0:.1f}s)"
                 )
 
             rc_fetch, out_fetch = _git_fetch_with_retry(

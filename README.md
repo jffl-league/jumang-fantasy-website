@@ -231,18 +231,18 @@ npm run check:all
 | --- | --- | --- |
 | [deploy-dev.sh](scripts/ops/deploy-dev.sh) | `sudo bash /srv/jffl/scripts/ops/deploy-dev.sh` | 拉取 `origin/dev` → 构建 `dist/` → 热重载 `jffl-dev`（`:8080`）→ 健康检查（失败自动回滚）→ 从 `.live-release` 镜像最新数据到 `dev.db` |
 | [deploy-prod.sh](scripts/ops/deploy-prod.sh) | `sudo bash /srv/jffl/scripts/ops/deploy-prod.sh` | 拉取 `origin/prod` 到 `.live-release` → 构建 `dist/` → 热重载 `jffl-prod`（`:80`）→ 健康检查（失败自动回滚） |
-| [sync-now.sh](scripts/ops/sync-now.sh) | `sudo bash /srv/jffl/scripts/ops/sync-now.sh` | 手动触发一次全盟限速同步（`flock` 防并发、盟间智能错峰、`401/403/429` 熔断、无变更跳过 `build:web` 与已有 SQLite 入库，并同步刷新 `sync-scheduler-state.json` 供调度器热感知） |
+| [sync-now.sh](scripts/ops/sync-now.sh) | `sudo bash /srv/jffl/scripts/ops/sync-now.sh` | 手动触发一次全盟限速同步（`flock` 防并发、盟间智能错峰、`401/403/429` 熔断、先 `--skip-long` 入库再通过 `src.sync_long` 后置渲染长图、免 `build:web`，并同步刷新 `sync-scheduler-state.json` 供调度器热感知） |
 | [status.sh](scripts/ops/status.sh) | `bash /srv/jffl/scripts/ops/status.sh` | 只读总览：双环境 Git 版本、`/api/health`（含自动调度器计划时间）、双库 `db status`、`_pbp_cache/` 与熔断开关状态 |
 
 **代码与数据分离保障**：
 
-- 发版默认**保护**运行时 `preview-fusion/data/`（最新赛况 JSON 与 `周报长图.png`）与 `preview-fusion/atlas/data/`（最新球员图鉴分片与索引），在 `git reset --hard` 前后自动备份与恢复；若需强制放弃本地数据可显式传 `--no-preserve-data`。
+- 发版默认**保护**运行时 `preview-fusion/data/`（最新赛况 JSON 与子盟长图）、`preview-fusion/atlas/data/`（最新球员图鉴分片与索引）及根级 `preview-fusion/周报长图.png`、`preview-fusion/build-info.json`，在 `git reset --hard` 前后自动备份与恢复；若需强制放弃本地数据可显式传 `--no-preserve-data`。
 - 发布、同步与 nflverse 拉取均通过 `stderr` 实时输出阶段进度、耗时与下载速率（不污染 `stdout` 协议 JSON），`git fetch` 与 Parquet 拉取内置瞬时网络重试，并支持 `JFFL_PBP_CACHE_DIR` 环境变量共享缓存目录。
 - 多盟同步（`sync --all-leagues`）会前置执行一次共享 nflverse Parquet 缓存同步（`pbp --sync-cache-only --tables atlas|core`），下游各盟 `pbp` 与 `atlas build` 统一复用 `--offline` 本地缓存；直链回退内置 `_pbp_cache/.nflverse-meta.json`（`HEAD`/`If-None-Match` ETag 短路、会话级 403 直链快路径、可选表 12h 404 冷却），避免重复探测与重复下载。
-- `sync-now.sh` 与后台调度器默认传 `--ignore-window`（仅跳过 ESPN 抓取时间窗，保留下游 `pbp` 与长图 `NO_CHANGE` 零开销跳过）；PBP 快照缓存键基于 `leagueSha256` + 3 张 Parquet 哈希（排除 `espn_raw` 噪音抖动），且 `NO_CHANGE` 时自动跳过 `npm run build:web` 与已有 SQLite 库的 `db ingest`（仍可显式传 `--force` 强制重算）。
+- `sync-now.sh` 与后台调度器默认传 `--ignore-window`（仅跳过 ESPN 抓取时间窗，保留下游 `pbp` 与长图 `NO_CHANGE` 零开销跳过）；周四开新周（Checkpoint A）自动走纯面板快轨（`--skip-pbp --skip-long --skip-atlas`），不再在赛前白等 nflverse 下载；比赛日核心同步先 `--skip-long` 立即写入 SQLite，再由 `src.sync_long` 后置渲染多盟周报长图，彻底移除数据同步链路的 `npm run build:web`。
 - ESPN 抓取默认使用紧凑视图（`mBoxscore + mMatchupScore + kona_player_info`）并回填公开 NFL 伤病状态表，将单盟传输体积由 ~1.9 MB（解压 ~9.9 MB）压缩至 ~0.3 MB（解压 ~1.8 MB），异常或缺队时自动回退旧 `mRoster`；多盟单轮同步通过临时 `--shared-public-file` 复用公开赛程与伤病表，并按前一盟 fetch 后真实耗时智能扣减盟间错峰等待。
 - `atlas build` 在全表 `pyarrow` 扫描前先基于本地缓存 `sha256` 与计分规则做快速指纹短路（离线/在线指纹归一）；`db ingest` 基于文档 `sha256` 与图鉴分片联合哈希 `atlas_bundle_sha:<season>` 跳过未变更文档和 1,000+ 球员全量 `UPSERT`。
-- FastAPI 服务侧所有只读 API 与 `/data/*`、`/atlas/data/*` 路由均使用 `JfflStore(readonly=True)`（`PRAGMA query_only=ON`，零建表/写锁争用）；挂载 `GZipMiddleware`（`>=1 KB` 自动压缩）；图鉴位置分片支持 `atlas_bundle_sha` 秒判 `304` 与零反序列化 JSON 直出；`/assets/` 静态图片默认下发长缓存头（`max-age=86400, stale-while-revalidate=604800`）。
+- FastAPI 服务侧所有只读 API 与 `/data/*`、`/atlas/data/*` 路由均使用 `JfflStore(readonly=True)`（`PRAGMA query_only=ON`，零建表/写锁争用）；挂载 `GZipMiddleware`（`>=1 KB` 自动压缩）；`/build-info.json`、`/周报长图.png` 及 `/data/{slug}/` 静态产物回退在托管 `dist/` 时优先直出 `preview-fusion/` 最新运行时文件；图鉴位置分片支持 `atlas_bundle_sha` 秒判 `304` 与零反序列化 JSON 直出；`/assets/` 静态图片默认下发长缓存头（`max-age=86400, stale-while-revalidate=604800`）。
 - 前端轻量化：移除遗留的外部 `workbuddy-analytics` CDN 脚本与未使用的 `assets/html-to-image.js`；主站默认盟首屏并行请求 `leagues.json` 与 `league.json` 并改为 `#matches` 事件委托；图鉴检索使用 `WeakMap` 缓存小写索引。
 - 发版与 PM2 重启**不会覆盖已存在的 SQLite 数据库**（仅在库文件缺失或显式传 `--ingest` 时入库）；`deploy-dev.sh` 默认从 `.live-release` 镜像最新数据到 `dev.db`，当显式传 `--no-preserve-data` 或 `--ingest` 时会改为从 `dev` 工作树直接入库（便于在合入 `prod` 前验收新图鉴或数据改动）。
 - 后台自动调度器会写入滚动日志 `/srv/jffl/logs/auto-sync.log`（单文件 5 MB、最多保留 3 份），可用 `tail -f /srv/jffl/logs/auto-sync.log` 实时查看，`status.sh` 也会自动展示最近 15 行。
