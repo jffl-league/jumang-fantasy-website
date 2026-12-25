@@ -387,6 +387,7 @@ def _build_scheduler_snapshot(
         info["lastPbpEtag"] = persisted.get("lastPbpEtag")
         info["lastWeekOpenDate"] = persisted.get("lastWeekOpenDate")
         info["lastWeekRolloverDate"] = persisted.get("lastWeekRolloverDate")
+        info["lastAtlasSyncDate"] = persisted.get("lastAtlasSyncDate")
         return info
 
     if persisted:
@@ -406,6 +407,7 @@ def _build_scheduler_snapshot(
             "lastPbpEtag": persisted.get("lastPbpEtag"),
             "lastWeekOpenDate": persisted.get("lastWeekOpenDate"),
             "lastWeekRolloverDate": persisted.get("lastWeekRolloverDate"),
+            "lastAtlasSyncDate": persisted.get("lastAtlasSyncDate"),
             "lastRunAtUtc": persisted.get("lastRunAtUtc"),
             "lastRunStatus": persisted.get("lastRunStatus"),
             "lastRunDetail": persisted.get("lastRunDetail"),
@@ -427,6 +429,7 @@ def _build_scheduler_snapshot(
         "lastPbpEtag": None,
         "lastWeekOpenDate": None,
         "lastWeekRolloverDate": None,
+        "lastAtlasSyncDate": None,
         "lastRunAtUtc": None,
         "lastRunStatus": None,
         "lastRunDetail": None,

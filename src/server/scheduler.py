@@ -42,6 +42,9 @@ WEEK_OPEN_END_MIN = 18 * 60 + 25  # 18:25 BJT
 WEEK_ROLLOVER_START_MIN = 16 * 60 + 15  # 16:15 BJT
 WEEK_ROLLOVER_END_MIN = 16 * 60 + 45  # 16:45 BJT
 WEEK_ROLLOVER_WINDOW_HOURS = 6
+ATLAS_OFFPEAK_START_MIN = 3 * 60 + 10  # 03:10 BJT
+ATLAS_OFFPEAK_END_MIN = 3 * 60 + 50  # 03:50 BJT
+ATLAS_OFFPEAK_WINDOW_HOURS = 2
 DEFAULT_PAUSE_FILE = Path("/etc/jffl/sync.paused")
 DEFAULT_ENV_FILE = Path("/etc/jffl/env.d/main.env")
 AUTO_SYNC_LOG_MAX_BYTES = 5 * 1024 * 1024
@@ -187,6 +190,23 @@ def compute_week_rollover_utc(
     )
 
 
+def compute_offpeak_atlas_utc(
+    bjt_day: date,
+    *,
+    season: int,
+    salt: str = "jffl-offpeak-atlas",
+) -> datetime:
+    """计算每日凌晨低谷期独立图鉴与缓存预热窗口起点：03:10..03:50 BJT 随机抖动。"""
+    unit = _deterministic_unit(salt, season, bjt_day.isoformat())
+    offset_min = ATLAS_OFFPEAK_START_MIN + unit * (ATLAS_OFFPEAK_END_MIN - ATLAS_OFFPEAK_START_MIN)
+    midnight_bjt = datetime.combine(bjt_day, time(0, 0), tzinfo=BJT_TZ)
+    return (
+        (midnight_bjt + timedelta(seconds=round(offset_min * 60.0)))
+        .astimezone(UTC)
+        .replace(tzinfo=None)
+    )
+
+
 def _has_recent_gameday_for_rollover(
     schedule: list[tuple[date, datetime]], bjt_today: date
 ) -> bool:
@@ -236,6 +256,7 @@ def record_external_sync_result(
         "lastPbpEtag": existing.get("lastPbpEtag"),
         "lastWeekOpenDate": existing.get("lastWeekOpenDate"),
         "lastWeekRolloverDate": existing.get("lastWeekRolloverDate"),
+        "lastAtlasSyncDate": existing.get("lastAtlasSyncDate"),
         "cooldownReason": None if exit_code == 0 else existing.get("cooldownReason"),
         "cooldownUntilUtc": None if exit_code == 0 else existing.get("cooldownUntilUtc"),
         "authHoldEnvMtime": None if exit_code == 0 else existing.get("authHoldEnvMtime"),
@@ -337,6 +358,200 @@ def _format_sync_failure_detail(parsed: dict[str, Any], combined: str) -> str:
     return combined.strip()[-300:]
 
 
+def _terminate_proc(proc: subprocess.Popen[str] | None) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=5.0)
+    except Exception:
+        try:
+            proc.kill()
+            proc.wait(timeout=2.0)
+        except Exception:
+            pass
+
+
+def _ingest_db_and_mirror(
+    root: Path,
+    db_path: Path,
+    mirror_db_path: Path | None,
+    *,
+    force: bool = False,
+) -> None:
+    if force or not db_path.is_file():
+        ingest_workspace(root, db_path=db_path)
+    if (
+        mirror_db_path is not None
+        and mirror_db_path.resolve() != db_path.resolve()
+        and (force or not mirror_db_path.is_file())
+    ):
+        ingest_workspace(root, db_path=mirror_db_path)
+
+
+def _run_staged_panel_pbp_pipeline(
+    root: Path,
+    db_path: Path,
+    *,
+    mirror_db_path: Path | None,
+    checkpoint: str | None,
+    skip_long: bool,
+    season: int | None,
+    child_env: dict[str, str],
+) -> dict[str, Any]:
+    """并行启动 core PBP 缓存拉取与 ESPN 面板快轨，面板先入库、PBP 后入库、长图最后渲染。"""
+    prefetch_cmd = [
+        sys.executable,
+        "-m",
+        "src.cli",
+        "pbp",
+        "--root",
+        str(root),
+        "--sync-cache-only",
+        "--tables",
+        "core",
+        "--json-only",
+    ]
+    if season is not None:
+        prefetch_cmd.extend(["--season", str(int(season))])
+
+    panel_cmd = [
+        sys.executable,
+        "-m",
+        "src.cli",
+        "sync",
+        "--root",
+        str(root),
+        "--all-leagues",
+        "--allow-delayed",
+        "--ignore-window",
+        "--write-status",
+        "--skip-pbp",
+        "--skip-long",
+        "--skip-atlas",
+        "--json-only",
+    ]
+    if checkpoint:
+        panel_cmd.extend(["--checkpoint", checkpoint])
+
+    prefetch_proc: subprocess.Popen[str] | None = None
+    try:
+        prefetch_proc = subprocess.Popen(
+            prefetch_cmd,
+            cwd=str(root),
+            env=child_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        panel_proc = subprocess.run(
+            panel_cmd,
+            cwd=str(root),
+            env=child_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        combined = "\n".join(part for part in (panel_proc.stdout, panel_proc.stderr) if part)
+        parsed = _parse_sync_result(combined) or {}
+        raw_cb = parsed.get("circuitBreaker")
+        cb: dict[str, Any] = raw_cb if isinstance(raw_cb, dict) else {}
+        if panel_proc.returncode in (4, 9) or cb.get("tripped"):
+            _terminate_proc(prefetch_proc)
+            prefetch_proc = None
+            reason = str(
+                cb.get("reason") or parsed.get("status") or f"EXIT_{panel_proc.returncode}"
+            )
+            return {
+                "status": reason,
+                "exitCode": panel_proc.returncode or 1,
+                "changed": False,
+                "panelChanged": False,
+                "pbpChanged": False,
+                "circuitTripped": True,
+            }
+
+        panel_changed = bool(parsed.get("changed"))
+        if panel_proc.returncode != 0:
+            _terminate_proc(prefetch_proc)
+            prefetch_proc = None
+            detail = _format_sync_failure_detail(parsed, combined)
+            if panel_changed:
+                try:
+                    _ingest_db_and_mirror(root, db_path, mirror_db_path, force=True)
+                except Exception as exc:
+                    err_note = f"partial_ingest_error={type(exc).__name__}: {exc}"
+                    detail = f"{detail}; {err_note}" if detail else err_note
+            return {
+                "status": str(parsed.get("status") or "SYNC_FAILED"),
+                "exitCode": panel_proc.returncode,
+                "changed": panel_changed,
+                "panelChanged": panel_changed,
+                "pbpChanged": False,
+                "circuitTripped": False,
+                "detail": detail,
+            }
+
+        # 面板先行入库（比分/积分榜/红黑榜/概率 ~30s 可见）
+        _ingest_db_and_mirror(root, db_path, mirror_db_path, force=panel_changed)
+
+        prefetch_proc.communicate()
+        prefetch_ok = prefetch_proc.returncode == 0
+        prefetch_proc = None
+
+        from src.sync_pbp import run_all_pbp_refresh
+
+        pbp_res = run_all_pbp_refresh(
+            root,
+            offline=prefetch_ok,
+            season=season,
+            env=child_env,
+            quiet=True,
+        )
+        pbp_changed = bool(pbp_res.get("changed"))
+        if pbp_changed:
+            _ingest_db_and_mirror(root, db_path, mirror_db_path, force=True)
+
+        any_changed = panel_changed or pbp_changed
+        pbp_exit = int(pbp_res.get("exitCode") or 0)
+        if pbp_exit != 0:
+            return {
+                "status": str(pbp_res.get("status") or "PBP_FAILED"),
+                "exitCode": pbp_exit,
+                "changed": any_changed,
+                "panelChanged": panel_changed,
+                "pbpChanged": pbp_changed,
+                "circuitTripped": False,
+                "detail": _format_sync_failure_detail(
+                    {"leagues": pbp_res.get("leagues") or {}}, ""
+                ),
+            }
+
+        result: dict[str, Any] = {
+            "status": "SYNCED" if any_changed else "NO_CHANGE",
+            "exitCode": 0,
+            "changed": any_changed,
+            "panelChanged": panel_changed,
+            "pbpChanged": pbp_changed,
+            "circuitTripped": False,
+        }
+        if any_changed and not skip_long:
+            from src.sync_long import render_all_long_reports
+
+            raw_leagues = pbp_res.get("leagues")
+            leagues_report = raw_leagues if isinstance(raw_leagues, dict) else None
+            result["longReports"] = render_all_long_reports(
+                root,
+                leagues_report=leagues_report,
+                env=child_env,
+                quiet=True,
+            )
+        return result
+    finally:
+        if prefetch_proc is not None:
+            _terminate_proc(prefetch_proc)
+
+
 def run_prod_sync_pipeline(
     root: Path,
     db_path: Path,
@@ -347,12 +562,26 @@ def run_prod_sync_pipeline(
     skip_pbp: bool = False,
     skip_long: bool = False,
     skip_atlas: bool = False,
+    staged_panel_pbp: bool = False,
+    season: int | None = None,
 ) -> dict[str, Any]:
     """在子进程内执行核心同步（跳过长图）→ 立即入库 → 按需后置渲染多盟周报长图。"""
     effective_lock = lock_path or (db_path.parent / "sync.lock")
     with _file_lock(effective_lock) as locked:
         if not locked:
             return {"status": "BUSY_LOCKED", "exitCode": 0, "changed": False}
+
+        child_env = clean_subprocess_env()
+        if staged_panel_pbp and not skip_pbp:
+            return _run_staged_panel_pbp_pipeline(
+                root,
+                db_path,
+                mirror_db_path=mirror_db_path,
+                checkpoint=checkpoint,
+                skip_long=skip_long,
+                season=season,
+                child_env=child_env,
+            )
 
         cmd = [
             sys.executable,
@@ -374,7 +603,6 @@ def run_prod_sync_pipeline(
             cmd.append("--skip-atlas")
         if checkpoint:
             cmd.extend(["--checkpoint", checkpoint])
-        child_env = clean_subprocess_env()
         proc = subprocess.run(
             cmd,
             cwd=str(root),
@@ -398,14 +626,7 @@ def run_prod_sync_pipeline(
 
         changed = bool(parsed.get("changed"))
         if proc.returncode == 0:
-            if changed or not db_path.is_file():
-                ingest_workspace(root, db_path=db_path)
-            if (
-                mirror_db_path is not None
-                and mirror_db_path.resolve() != db_path.resolve()
-                and (changed or not mirror_db_path.is_file())
-            ):
-                ingest_workspace(root, db_path=mirror_db_path)
+            _ingest_db_and_mirror(root, db_path, mirror_db_path, force=changed)
             result: dict[str, Any] = {
                 "status": str(parsed.get("status") or ("SYNCED" if changed else "NO_CHANGE")),
                 "exitCode": 0,
@@ -428,9 +649,7 @@ def run_prod_sync_pipeline(
         detail = _format_sync_failure_detail(parsed, combined)
         if changed:
             try:
-                ingest_workspace(root, db_path=db_path)
-                if mirror_db_path is not None and mirror_db_path.resolve() != db_path.resolve():
-                    ingest_workspace(root, db_path=mirror_db_path)
+                _ingest_db_and_mirror(root, db_path, mirror_db_path, force=True)
             except Exception as exc:
                 err_note = f"partial_ingest_error={type(exc).__name__}: {exc}"
                 detail = f"{detail}; {err_note}" if detail else err_note
@@ -497,6 +716,7 @@ class AutoSyncScheduler:
         schedule_loader: Callable[[Path, int], list[tuple[date, datetime]]] | None = None,
         probe_fn: Callable[[str, str, str | None], dict[str, Any]] | None = None,
         sync_runner: Callable[[], dict[str, Any]] | None = None,
+        atlas_runner: Callable[[], dict[str, Any]] | None = None,
         clock: Callable[[], datetime] | None = None,
         rng: random.Random | None = None,
         startup_grace_range: tuple[float, float] = STARTUP_GRACE_RANGE_SECONDS,
@@ -527,6 +747,7 @@ class AutoSyncScheduler:
             lambda tag, name, prev: probe_release_etag(tag, name, prev_etag=prev)
         )
         self._custom_sync_runner = sync_runner
+        self._custom_atlas_runner = atlas_runner
         self._sync_runner = sync_runner or (
             lambda: run_prod_sync_pipeline(
                 self.root,
@@ -557,6 +778,7 @@ class AutoSyncScheduler:
         self._last_pbp_etag: str | None = persisted.get("lastPbpEtag")
         self._last_week_open_date: str | None = persisted.get("lastWeekOpenDate")
         self._last_week_rollover_date: str | None = persisted.get("lastWeekRolloverDate")
+        self._last_atlas_sync_date: str | None = persisted.get("lastAtlasSyncDate")
         self._cooldown_reason: str | None = persisted.get("cooldownReason")
         self._cooldown_until: datetime | None = self._parse_iso(persisted.get("cooldownUntilUtc"))
         self._auth_hold_env_mtime: float | None = persisted.get("authHoldEnvMtime")
@@ -588,6 +810,7 @@ class AutoSyncScheduler:
             "lastPbpEtag": self._last_pbp_etag,
             "lastWeekOpenDate": self._last_week_open_date,
             "lastWeekRolloverDate": self._last_week_rollover_date,
+            "lastAtlasSyncDate": self._last_atlas_sync_date,
             "cooldownReason": self._cooldown_reason,
             "cooldownUntilUtc": format_utc_iso(self._cooldown_until),
             "authHoldEnvMtime": self._auth_hold_env_mtime,
@@ -635,6 +858,8 @@ class AutoSyncScheduler:
             self._last_week_open_date = persisted.get("lastWeekOpenDate")
         if persisted.get("lastWeekRolloverDate"):
             self._last_week_rollover_date = persisted.get("lastWeekRolloverDate")
+        if persisted.get("lastAtlasSyncDate"):
+            self._last_atlas_sync_date = persisted.get("lastAtlasSyncDate")
         self._cooldown_reason = persisted.get("cooldownReason")
         self._cooldown_until = self._parse_iso(persisted.get("cooldownUntilUtc"))
         self._auth_hold_env_mtime = persisted.get("authHoldEnvMtime")
@@ -781,6 +1006,7 @@ class AutoSyncScheduler:
         skip_pbp: bool = False,
         skip_long: bool = False,
         skip_atlas: bool = False,
+        staged_panel_pbp: bool = False,
     ) -> dict[str, Any]:
         if self._custom_sync_runner is not None:
             return self._custom_sync_runner()
@@ -793,7 +1019,73 @@ class AutoSyncScheduler:
             skip_pbp=skip_pbp,
             skip_long=skip_long,
             skip_atlas=skip_atlas,
+            staged_panel_pbp=staged_panel_pbp,
+            season=self.season,
         )
+
+    def _invoke_atlas(self) -> dict[str, Any]:
+        if self._custom_atlas_runner is not None:
+            return self._custom_atlas_runner()
+        from src.sync_atlas import run_offpeak_atlas_pipeline
+
+        return run_offpeak_atlas_pipeline(
+            self.root,
+            self.db_path,
+            mirror_db_path=self.mirror_db_path,
+            lock_path=self.log_file.parent / "sync.lock",
+            season=self.season,
+        )
+
+    def _handle_offpeak_atlas(
+        self, now: datetime, bjt_today: date, *, explicit_now_utc: datetime | None = None
+    ) -> str | None:
+        iso_day = bjt_today.isoformat()
+        with self._lock:
+            if self._last_atlas_sync_date == iso_day:
+                return None
+            atlas_utc = compute_offpeak_atlas_utc(bjt_today, season=self.season)
+            if now < atlas_utc or now >= atlas_utc + timedelta(hours=ATLAS_OFFPEAK_WINDOW_HOURS):
+                return None
+            self._phase = "atlas_syncing"
+            self._last_logged_wait_key = None
+            self._last_run_detail = f"正在执行凌晨低谷期图鉴与缓存预热 ({iso_day})"
+            self._log("INFO", f"offpeak atlas sync triggered: date={iso_day}", now=now)
+
+        try:
+            res = self._invoke_atlas()
+        except Exception:
+            with self._lock:
+                self._phase = "idle"
+            raise
+
+        done_now = self._resolve_now(explicit_now_utc)
+        with self._lock:
+            status = str(res.get("status") or "OK")
+            if status == "BUSY_LOCKED":
+                self._phase = "idle"
+                self._log(
+                    "INFO", f"offpeak atlas sync skipped (busy lock): date={iso_day}", now=done_now
+                )
+                return None
+            self._last_atlas_sync_date = iso_day
+            self._last_run_at = done_now
+            self._last_run_status = status
+            exit_code = int(res.get("exitCode") or 0)
+            fail_detail = str(res.get("detail") or "")
+            if exit_code == 0:
+                self._last_run_detail = f"低谷期图鉴与缓存预热完成 ({iso_day}: {status})"
+            elif fail_detail:
+                self._last_run_detail = f"低谷期图鉴预热 ({iso_day}) 异常：{fail_detail}"
+            else:
+                self._last_run_detail = f"低谷期图鉴预热 ({iso_day}) 异常 ({status})"
+            self._phase = "atlas_synced"
+            self._log(
+                "INFO" if exit_code == 0 else "WARN",
+                f"offpeak atlas sync finished: date={iso_day} status={status} exitCode={exit_code}",
+                now=done_now,
+            )
+            self._save_state()
+            return "atlas_synced"
 
     def _handle_tuesday_rollover(
         self, now: datetime, bjt_today: date, *, explicit_now_utc: datetime | None = None
@@ -814,7 +1106,11 @@ class AutoSyncScheduler:
             self._log("INFO", f"tuesday rollover sync triggered: date={iso_day}", now=now)
 
         try:
-            res = self._invoke_sync(checkpoint="F")
+            res = self._invoke_sync(
+                checkpoint="F",
+                skip_atlas=True,
+                staged_panel_pbp=True,
+            )
         except Exception:
             with self._lock:
                 self._phase = "idle"
@@ -1023,7 +1319,13 @@ class AutoSyncScheduler:
                         cand_open = compute_weekly_open_utc(gdate, season=self.season)
                         if now < cand_open < effective_start:
                             pending_open_utc = cand_open
-                    if now < effective_start:
+                if now < effective_start:
+                    offpeak_res = self._handle_offpeak_atlas(
+                        now, bjt_today, explicit_now_utc=now_utc
+                    )
+                    if offpeak_res is not None:
+                        return offpeak_res
+                    with self._lock:
                         next_special_utc = pending_rollover_utc
                         special_kind = "rollover"
                         special_day = bjt_today.isoformat()
@@ -1097,15 +1399,19 @@ class AutoSyncScheduler:
                     if p_status in ("not_modified", "not_found", "error"):
                         return self._schedule_backoff(now, gdate, f"nflverse 暂未就绪 ({p_status})")
 
-                    # Upstream PBP updated -> trigger single multi-league ESPN sync
+                    # Upstream PBP updated -> parallel core prefetch + panel-first sync
                     self._phase = "syncing"
                     self._target_gameday = gdate
                     self._last_logged_wait_key = None
-                    self._last_run_detail = f"正在同步 {iso_day} 赛况与图鉴"
+                    self._last_run_detail = f"正在同步 {iso_day} 赛况与胜率曲线"
                     self._log("INFO", f"sync pipeline triggered: gameday={iso_day}", now=now)
 
                 try:
-                    res = self._invoke_sync(checkpoint=None)
+                    res = self._invoke_sync(
+                        checkpoint=None,
+                        skip_atlas=True,
+                        staged_panel_pbp=True,
+                    )
                 except Exception:
                     with self._lock:
                         self._phase = "idle"
@@ -1154,6 +1460,10 @@ class AutoSyncScheduler:
                     return self._schedule_backoff(
                         done_now, gdate, f"同步异常 ({self._last_run_status})"
                     )
+
+            offpeak_res = self._handle_offpeak_atlas(now, bjt_today, explicit_now_utc=now_utc)
+            if offpeak_res is not None:
+                return offpeak_res
 
             with self._lock:
                 if pending_rollover_utc is not None:
