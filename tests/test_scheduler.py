@@ -1356,6 +1356,113 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertTrue(mock_roll.call_args.kwargs["skip_atlas"])
             self.assertTrue(mock_roll.call_args.kwargs["staged_panel_pbp"])
 
+    def test_check_gameday_pbp_coverage_with_parquet(self) -> None:
+        import duckdb
+
+        from src.server.scheduler import check_gameday_pbp_coverage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            games_pq = Path(tmp) / "games.parquet"
+            pbp_pq = Path(tmp) / "play_by_play_2026.parquet"
+
+            # Missing files -> None
+            cov, reason = check_gameday_pbp_coverage(pbp_pq, games_pq, 2026, date(2026, 12, 24))
+            self.assertIsNone(cov)
+            self.assertEqual(reason, "parquet_unavailable")
+
+            conn = duckdb.connect(database=":memory:")
+            try:
+                conn.execute(
+                    f"""
+                    COPY (
+                        SELECT '2026_15_KC_BUF' AS game_id, 2026 AS season, '2026-12-21' AS gameday
+                        UNION ALL
+                        SELECT '2026_16_HOU_PHI' AS game_id, 2026 AS season, '2026-12-24' AS gameday
+                    ) TO '{games_pq.as_posix()}' (FORMAT PARQUET)
+                    """
+                )
+                # Only W15 present -> W16 gameday returns False
+                conn.execute(
+                    f"""
+                    COPY (
+                        SELECT '2026_15_KC_BUF' AS game_id, 2026 AS season
+                    ) TO '{pbp_pq.as_posix()}' (FORMAT PARQUET)
+                    """
+                )
+                cov_miss, msg_miss = check_gameday_pbp_coverage(
+                    pbp_pq, games_pq, 2026, date(2026, 12, 24)
+                )
+                self.assertFalse(cov_miss)
+                self.assertIn("2026_16_HOU_PHI", msg_miss)
+
+                # W16 game added -> returns True
+                conn.execute(
+                    f"""
+                    COPY (
+                        SELECT '2026_15_KC_BUF' AS game_id, 2026 AS season
+                        UNION ALL
+                        SELECT '2026_16_HOU_PHI' AS game_id, 2026 AS season
+                    ) TO '{pbp_pq.as_posix()}' (FORMAT PARQUET)
+                    """
+                )
+                cov_ok, msg_ok = check_gameday_pbp_coverage(
+                    pbp_pq, games_pq, 2026, date(2026, 12, 24)
+                )
+                self.assertTrue(cov_ok)
+                self.assertIn("1/1", msg_ok)
+            finally:
+                conn.close()
+
+    def test_false_positive_etag_and_busy_locked_do_not_advance_last_synced_gameday(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            gday = date(2026, 12, 24)
+            kickoff = datetime(2026, 12, 25, 1, 15, 0)
+            probe_at = kickoff + timedelta(hours=5)
+
+            probe_state = {"etag": '"w15-correction"'}
+            cov_state: dict[str, Any] = {"val": (False, "尚缺 1/1 场 (2026_16_HOU_PHI)")}
+            sync_result = {"status": "SYNCED", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": probe_state["etag"]},
+                sync_runner=lambda: dict(sync_result),
+                coverage_checker=lambda _p, _g, _s, _d: cov_state["val"],
+                rng=random.Random(7),
+            )
+
+            # 1) Correction ETag triggers sync, but game_id missing -> retry_scheduled, lastSyncedGameday unchanged, etag saved
+            self.assertEqual(sched.run_once(now_utc=probe_at), "retry_scheduled")
+            st1 = sched.get_runtime_state()
+            self.assertIsNone(st1.last_synced_gameday)
+            persisted = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertIsNone(persisted["lastSyncedGameday"])
+            self.assertEqual(persisted["lastPbpEtag"], '"w15-correction"')
+
+            # 2) BUSY_LOCKED -> retry_scheduled, does not advance lastSyncedGameday or overwrite etag
+            probe_state["etag"] = '"w16-tnf"'
+            sync_result["status"] = "BUSY_LOCKED"
+            self.assertEqual(
+                sched.run_once(now_utc=probe_at + timedelta(hours=1)), "retry_scheduled"
+            )
+            persisted2 = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertIsNone(persisted2["lastSyncedGameday"])
+            self.assertEqual(persisted2["lastPbpEtag"], '"w15-correction"')
+
+            # 3) Real W16 PBP arrives and coverage passes -> synced, advances lastSyncedGameday
+            sync_result["status"] = "SYNCED"
+            cov_state["val"] = (True, "已覆盖 1/1 场")
+            self.assertEqual(sched.run_once(now_utc=probe_at + timedelta(hours=2)), "synced")
+            st3 = sched.get_runtime_state()
+            self.assertEqual(st3.last_synced_gameday, "2026-12-24")
+            persisted3 = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted3["lastPbpEtag"], '"w16-tnf"')
+
 
 if __name__ == "__main__":
     unittest.main()

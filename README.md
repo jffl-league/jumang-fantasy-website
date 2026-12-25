@@ -242,7 +242,7 @@ npm run check:all
 - 多盟同步（`sync --all-leagues`）会前置执行一次共享 nflverse Parquet 缓存同步（`pbp --sync-cache-only --tables atlas|core`），下游各盟 `pbp` 与 `atlas build` 统一复用 `--offline` 本地缓存；直链回退内置 `_pbp_cache/.nflverse-meta.json`（`HEAD`/`If-None-Match` ETag 短路、会话级 403 直链快路径、可选表 12h 404 冷却），避免重复探测与重复下载。
 - `sync-now.sh` 与后台调度器默认传 `--ignore-window`（仅跳过 ESPN 抓取时间窗，保留下游 `pbp` 与长图 `NO_CHANGE` 零开销跳过）；自动调度按四轨分工运行：
   1. **开新周面板快轨（周四 A）**：仅跑 `fetch + build`（`--skip-pbp --skip-long --skip-atlas`），不再在赛前白等 nflverse 下载。
-  2. **比赛日 / 收官并行主轨（线 1+2）**：后台并行启动 `pbp --sync-cache-only --tables core`（仅拉 `pbp/games/players`），主线先跑 ESPN 面板并立即第一次入库 SQLite；待 `core` 就绪后调用 `src.sync_pbp` 刷新多盟胜率波动图并立即第二次入库。
+  2. **比赛日 / 收官并行主轨（线 1+2）**：后台并行启动 `pbp --sync-cache-only --tables core`（仅拉 `pbp/games/players`），主线先跑 ESPN 面板并立即第一次入库 SQLite；待 `core` 就绪后调用 `src.sync_pbp` 刷新多盟胜率波动图并立即第二次入库。比赛日同步结束后会通过 `check_gameday_pbp_coverage()` 核验 `play_by_play` 是否已真实覆盖当日 `game_id`（避免周中旧周勘误包 ETag 假阳性或 `BUSY_LOCKED` 误推进 `lastSyncedGameday`，未覆盖则记录新 ETag 并继续退避轮询）。
   3. **长图后置轨（线 3）**：核心数据入库后由 `src.sync_long` 后置渲染多盟周报长图，彻底移除数据同步链路的 `npm run build:web`。
   4. **低谷期图鉴与缓存预热轨（线 4）**：每日 `03:10–03:50 BJT` 随机抖动窗口由 `src.sync_atlas` 独立拉取全部 `atlas` Parquet 并执行 `atlas build` 与增量入库（不触碰 ESPN Cookie，且绝不抢占已到点的比赛日同步）。
 - ESPN 抓取默认使用紧凑视图（`mBoxscore + mMatchupScore + kona_player_info`）并回填公开 NFL 伤病状态表，将单盟传输体积由 ~1.9 MB（解压 ~9.9 MB）压缩至 ~0.3 MB（解压 ~1.8 MB），异常或缺队时自动回退旧 `mRoster`；多盟单轮同步通过临时 `--shared-public-file` 复用公开赛程与伤病表，并按前一盟 fetch 后真实耗时智能扣减盟间错峰等待。

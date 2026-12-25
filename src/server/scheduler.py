@@ -143,6 +143,53 @@ def load_gameday_kickoffs(games_parquet: Path, season: int) -> list[tuple[date, 
     return sorted(by_day.items(), key=lambda item: item[0])
 
 
+def check_gameday_pbp_coverage(
+    pbp_parquet: Path,
+    games_parquet: Path,
+    season: int,
+    gameday: date,
+) -> tuple[bool | None, str]:
+    """核验 play_by_play Parquet 是否已包含 games.parquet 中指定比赛日的全部 game_id。"""
+    if not pbp_parquet.is_file() or not games_parquet.is_file():
+        return None, "parquet_unavailable"
+    try:
+        import duckdb
+
+        conn = duckdb.connect(database=":memory:")
+        try:
+            exp_rows = conn.execute(
+                """
+                SELECT DISTINCT CAST(game_id AS VARCHAR)
+                FROM read_parquet(?)
+                WHERE season = ? AND CAST(gameday AS VARCHAR) = ? AND game_id IS NOT NULL
+                """,
+                [str(games_parquet), int(season), gameday.isoformat()],
+            ).fetchall()
+            expected_ids = {str(r[0]) for r in exp_rows if r and r[0]}
+            if not expected_ids:
+                return None, "no_scheduled_games"
+
+            pres_rows = conn.execute(
+                """
+                SELECT DISTINCT CAST(game_id AS VARCHAR)
+                FROM read_parquet(?)
+                WHERE season = ? AND game_id IS NOT NULL
+                """,
+                [str(pbp_parquet), int(season)],
+            ).fetchall()
+            present_ids = {str(r[0]) for r in pres_rows if r and r[0]}
+        finally:
+            conn.close()
+    except Exception as exc:
+        return None, f"check_error:{type(exc).__name__}"
+
+    missing = sorted(expected_ids - present_ids)
+    if missing:
+        sample = ",".join(missing[:3])
+        return False, f"尚缺 {len(missing)}/{len(expected_ids)} 场 ({sample})"
+    return True, f"已覆盖 {len(expected_ids)}/{len(expected_ids)} 场"
+
+
 def compute_probe_start_utc(
     game_date: date,
     latest_kickoff_utc: datetime,
@@ -717,6 +764,7 @@ class AutoSyncScheduler:
         probe_fn: Callable[[str, str, str | None], dict[str, Any]] | None = None,
         sync_runner: Callable[[], dict[str, Any]] | None = None,
         atlas_runner: Callable[[], dict[str, Any]] | None = None,
+        coverage_checker: Callable[[Path, Path, int, date], tuple[bool | None, str]] | None = None,
         clock: Callable[[], datetime] | None = None,
         rng: random.Random | None = None,
         startup_grace_range: tuple[float, float] = STARTUP_GRACE_RANGE_SECONDS,
@@ -748,6 +796,7 @@ class AutoSyncScheduler:
         )
         self._custom_sync_runner = sync_runner
         self._custom_atlas_runner = atlas_runner
+        self._coverage_checker = coverage_checker or check_gameday_pbp_coverage
         self._sync_runner = sync_runner or (
             lambda: run_prod_sync_pipeline(
                 self.root,
@@ -1418,39 +1467,96 @@ class AutoSyncScheduler:
                     raise
 
                 done_now = self._resolve_now(now_utc)
-                with self._lock:
-                    if res.get("circuitTripped"):
+                sync_status = str(res.get("status") or "OK")
+                sync_exit = int(res.get("exitCode") or 0)
+                if res.get("circuitTripped"):
+                    with self._lock:
                         self._apply_circuit_result(done_now, res)
                         return "circuit_tripped"
 
-                    self._last_run_at = done_now
-                    self._last_run_status = str(res.get("status") or "OK")
-                    if int(res.get("exitCode") or 0) == 0:
-                        covered_day = iso_day
+                if sync_exit == 0 and sync_status == "BUSY_LOCKED":
+                    with self._lock:
+                        self._last_run_at = done_now
+                        self._last_run_status = sync_status
+                        return self._schedule_backoff(done_now, gdate, "同步锁被占用 (BUSY_LOCKED)")
+
+                if sync_exit == 0:
+                    pbp_pq = resolve_pbp_cache_dir(self.root) / pbp_asset
+                    covered, cov_detail = self._coverage_checker(
+                        pbp_pq, games_pq, self.season, gdate
+                    )
+                    if covered is False:
+                        with self._lock:
+                            self._last_run_at = done_now
+                            self._last_run_status = sync_status
+                            if probe.get("etag"):
+                                self._last_pbp_etag = str(probe["etag"])
+                            self._log(
+                                "INFO",
+                                f"pbp coverage incomplete: gameday={iso_day} status={sync_status} "
+                                f"detail={cov_detail} etag={self._last_pbp_etag}",
+                                now=done_now,
+                            )
+                            res_state = self._schedule_backoff(
+                                done_now, gdate, f"nflverse 暂缺本日比赛 PBP ({cov_detail})"
+                            )
+                            self._save_state()
+                            return res_state
+
+                    extra_covered_day = iso_day
+                    if covered is True:
                         for sched_day, sched_ko in schedule:
                             if done_now - sched_ko > timedelta(days=4):
                                 continue
                             sched_start = compute_probe_start_utc(
                                 sched_day, sched_ko, season=self.season
                             )
-                            if sched_start <= done_now and sched_day.isoformat() > covered_day:
-                                covered_day = sched_day.isoformat()
-                        self._last_synced_gameday = covered_day
+                            if (
+                                sched_start <= done_now
+                                and sched_day.isoformat() > extra_covered_day
+                            ):
+                                s_cov, _ = self._coverage_checker(
+                                    pbp_pq, games_pq, self.season, sched_day
+                                )
+                                if s_cov is not False:
+                                    extra_covered_day = sched_day.isoformat()
+                    else:
+                        for sched_day, sched_ko in schedule:
+                            if done_now - sched_ko > timedelta(days=4):
+                                continue
+                            sched_start = compute_probe_start_utc(
+                                sched_day, sched_ko, season=self.season
+                            )
+                            if (
+                                sched_start <= done_now
+                                and sched_day.isoformat() > extra_covered_day
+                            ):
+                                extra_covered_day = sched_day.isoformat()
+
+                    with self._lock:
+                        self._last_run_at = done_now
+                        self._last_run_status = sync_status
+                        self._last_synced_gameday = extra_covered_day
                         if probe.get("etag"):
                             self._last_pbp_etag = str(probe["etag"])
                         self._target_gameday = None
                         self._next_check_at = None
                         self._retry_attempt = 0
                         self._phase = "synced"
-                        self._last_run_detail = f"{covered_day} 已随 nflverse PBP 更新同步完成"
+                        self._last_run_detail = (
+                            f"{extra_covered_day} 已随 nflverse PBP 更新同步完成"
+                        )
                         self._log(
                             "INFO",
-                            f"sync pipeline completed: gameday={covered_day} status={self._last_run_status} etag={self._last_pbp_etag}",
+                            f"sync pipeline completed: gameday={extra_covered_day} status={self._last_run_status} etag={self._last_pbp_etag}",
                             now=done_now,
                         )
                         self._save_state()
                         return "synced"
 
+                with self._lock:
+                    self._last_run_at = done_now
+                    self._last_run_status = sync_status
                     fail_detail = str(res.get("detail") or "")
                     self._log(
                         "WARN",
