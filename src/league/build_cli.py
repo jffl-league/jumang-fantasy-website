@@ -218,17 +218,24 @@ def main(argv=None) -> int:
             )
 
     if not substantive_changed(baseline, new):
-        if not args.dry_run and not (ctx.data_dir / "scoring.json").is_file():
-            write_league_scoring(
+        # NO_CHANGE 也幂等刷新 scoring.json：规则 schema 升级（如新增 sourceStats）后，
+        # 即使比分未变也能在下次同步时自愈，避免旧快照永久缺失新字段。
+        scoring_summary: dict[str, object] = {"status": "DRY_RUN"}
+        if not args.dry_run:
+            scoring_summary = write_league_scoring(
                 ctx.data_dir,
                 payload,
                 slug=ctx.slug,
                 season=new.get("season"),
                 dry_run=False,
             )
-            write_leagues_manifest(root, dry_run=False)
+            if scoring_summary.get("status") == "BUILT":
+                write_leagues_manifest(root, dry_run=False)
         if not args.json_only:
-            say("[BUILD] NO_CHANGE：ESPN 数据与当前基线实质一致，不写盘。")
+            if scoring_summary.get("status") == "BUILT":
+                say("[BUILD] NO_CHANGE：ESPN 数据未变，已刷新 scoring.json（结构化计分来源）。")
+            else:
+                say("[BUILD] NO_CHANGE：ESPN 数据与当前基线实质一致，不写盘。")
         emit_sync(
             {
                 "status": "NO_CHANGE",
@@ -239,6 +246,7 @@ def main(argv=None) -> int:
                 "release": summary,
                 "odds": odds_summary,
                 "report": report_summary,
+                "scoring": scoring_summary,
                 **({"avatars": avatar_summary} if avatar_summary.get("downloaded") else {}),
             }
         )

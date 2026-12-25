@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import math
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
+from src.league import build_cli
 from src.league.bootstrap import init_league_from_payload
 from src.league.manifest import build_leagues_manifest
 from src.pbp import pbp_export
@@ -263,6 +267,95 @@ class TestScoringEngine(unittest.TestCase):
             entry = next(e for e in manifest["leagues"] if e["slug"] == "custom")
             self.assertEqual(entry["scoring"], "data/custom/scoring.json")
             self.assertTrue(entry["capabilities"]["scoring"])
+
+    def test_build_no_change_refreshes_stale_scoring_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "config" / "leagues"
+            (root / "config" / "rules").mkdir(parents=True)
+            cfg_dir.mkdir(parents=True)
+            (root / "config" / "rules" / "common.json").write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "defaultSeason": 2026,
+                        "defaultWeek": 15,
+                        "rosterSlots": ["QB", "RB", "WR", "TE", "K"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (cfg_dir / "custom.json").write_text(
+                json.dumps(
+                    {
+                        "slug": "custom",
+                        "name": "测试联盟",
+                        "shortName": "测试",
+                        "defaultLeagueId": 1669256142,
+                        "expectedTeams": 2,
+                        "divisions": 1,
+                        "playoffTeams": 2,
+                        "regularSeasonWeeks": 14,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            payload = _sample_espn_payload(ppr=0.5)
+            payload_path = root / "raw.json"
+            payload_path.write_text(json.dumps(payload), encoding="utf-8")
+
+            from src.common.config import resolve_league_context
+
+            ctx = resolve_league_context(root, "custom")
+            init_league_from_payload(root, ctx, payload_path, week=15)
+            scoring_path = ctx.data_dir / "scoring.json"
+            fresh = json.loads(scoring_path.read_text(encoding="utf-8"))
+            self.assertIn("sourceStats", fresh)
+            stale = {k: v for k, v in fresh.items() if k != "sourceStats"}
+            scoring_path.write_text(
+                json.dumps(stale, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            league_before = (ctx.data_dir / "league.json").read_text(encoding="utf-8")
+
+            def run_build(*extra: str) -> dict[str, Any]:
+                buf = io.StringIO()
+                argv = [
+                    "--root",
+                    str(root),
+                    "--payload",
+                    str(payload_path),
+                    "--league",
+                    "custom",
+                    "--week",
+                    "15",
+                    "--json-only",
+                    *extra,
+                ]
+                with contextlib.redirect_stdout(buf):
+                    rc = build_cli.main(argv)
+                self.assertEqual(rc, 0)
+                line = next(x for x in buf.getvalue().splitlines() if x.startswith("SYNC_RESULT "))
+                return json.loads(line[len("SYNC_RESULT ") :])
+
+            # dry-run：NO_CHANGE 不写盘，旧 scoring.json 保持原样
+            dry = run_build("--dry-run")
+            self.assertEqual(dry["status"], "NO_CHANGE")
+            self.assertNotIn("sourceStats", json.loads(scoring_path.read_text(encoding="utf-8")))
+
+            # 真实 NO_CHANGE：不改 league.json，但刷新 scoring.json 并补齐 sourceStats
+            res = run_build()
+            self.assertEqual(res["status"], "NO_CHANGE")
+            self.assertEqual(res["scoring"]["status"], "BUILT")
+            refreshed = json.loads(scoring_path.read_text(encoding="utf-8"))
+            self.assertEqual(refreshed, fresh)
+            self.assertEqual(
+                (ctx.data_dir / "league.json").read_text(encoding="utf-8"), league_before
+            )
+
+            # 再次同步：已是新格式，幂等返回 NO_CHANGE
+            again = run_build()
+            self.assertEqual(again["status"], "NO_CHANGE")
+            self.assertEqual(again["scoring"]["status"], "NO_CHANGE")
 
     def test_pbp_export_reexports_and_size_reduction(self) -> None:
         pbp_export_path = REPO_ROOT / "src" / "pbp" / "pbp_export.py"
