@@ -1,0 +1,510 @@
+{
+  "schema": "wb03-shared-vectors-1",
+  "note": "脱敏合成向量：Python 与 JS 两端共用，禁止写入真实账号、经理或 Cookie 信息",
+  "classifyEspnId": [
+    {
+      "label": "null",
+      "input": null,
+      "expected": { "status": "missing", "espnId": "", "reason": "missing" }
+    },
+    {
+      "label": "blank",
+      "input": "   ",
+      "expected": { "status": "missing", "espnId": "", "reason": "blank" }
+    },
+    {
+      "label": "bool",
+      "input": true,
+      "expected": { "status": "invalid", "espnId": "", "reason": "boolean" }
+    },
+    {
+      "label": "zero-number",
+      "input": 0,
+      "expected": { "status": "invalid", "espnId": "", "reason": "zero" }
+    },
+    {
+      "label": "negative-number",
+      "input": -16016,
+      "expected": { "status": "invalid", "espnId": "", "reason": "negative" }
+    },
+    {
+      "label": "decimal-number",
+      "input": 12.5,
+      "expected": { "status": "invalid", "espnId": "", "reason": "decimal" }
+    },
+    {
+      "label": "integer-float",
+      "input": 123.0,
+      "expected": { "status": "ok", "espnId": "123", "reason": "" }
+    },
+    {
+      "label": "positive-number",
+      "input": 3915511,
+      "expected": { "status": "ok", "espnId": "3915511", "reason": "" }
+    },
+    {
+      "label": "padded-string",
+      "input": " 3915511 ",
+      "expected": { "status": "invalid", "espnId": "", "reason": "surrounding_whitespace" }
+    },
+    {
+      "label": "sign-prefix",
+      "input": "+3915511",
+      "expected": { "status": "invalid", "espnId": "", "reason": "sign_prefix" }
+    },
+    {
+      "label": "scientific",
+      "input": "3e8",
+      "expected": { "status": "invalid", "espnId": "", "reason": "scientific_notation" }
+    },
+    {
+      "label": "decimal-string",
+      "input": "12.5",
+      "expected": { "status": "invalid", "espnId": "", "reason": "decimal" }
+    },
+    {
+      "label": "non-decimal",
+      "input": "abc",
+      "expected": { "status": "invalid", "espnId": "", "reason": "non_decimal" }
+    },
+    {
+      "label": "zero-string",
+      "input": "0",
+      "expected": { "status": "invalid", "espnId": "", "reason": "zero" }
+    },
+    {
+      "label": "string-ok",
+      "input": "3915511",
+      "expected": { "status": "ok", "espnId": "3915511", "reason": "" }
+    },
+    {
+      "label": "unsupported-object",
+      "input": { "a": 1 },
+      "expected": { "status": "invalid", "espnId": "", "reason": "unsupported_type" }
+    }
+  ],
+  "classifySourceId": [
+    {
+      "label": "team-marker",
+      "record": { "name": "Vikings D/ST", "position": "D/ST" },
+      "input": -16016,
+      "expected": { "status": "team_entity", "espnId": "", "reason": "explicit_team_marker" }
+    },
+    {
+      "label": "negative-not-team",
+      "record": { "name": "Mystery Runner", "position": "RB" },
+      "input": -12345,
+      "expected": { "status": "invalid", "espnId": "", "reason": "negative" }
+    },
+    {
+      "label": "personal-ok",
+      "record": { "name": "Joe Burrow", "position": "QB" },
+      "input": 3915511,
+      "expected": { "status": "ok", "espnId": "3915511", "reason": "" }
+    }
+  ],
+  "teamCompare": [
+    { "source": "LAR", "atlas": "LA", "expected": "alias" },
+    { "source": "WSH", "atlas": "WAS", "expected": "alias" },
+    { "source": "JAC", "atlas": "JAX", "expected": "alias" },
+    { "source": "LV", "atlas": "LVR", "expected": "alias" },
+    { "source": "cin", "atlas": "CIN", "expected": "same" },
+    { "source": "CIN", "atlas": "PIT", "expected": "changed" },
+    { "source": "", "atlas": "CIN", "expected": "missing" }
+  ],
+  "nameCompare": [
+    { "source": "A.J. Brown", "atlas": "AJ Brown", "expected": "same" },
+    { "source": "Derwin James Jr.", "atlas": "Derwin James", "expected": "variant" },
+    { "source": "De'Zhaun Stribling", "atlas": "DeZhaun Stribling", "expected": "same" },
+    { "source": "Joe Mixon", "atlas": "Joe Burrow", "expected": "mismatch" },
+    { "source": "", "atlas": "Joe Burrow", "expected": "missing" }
+  ],
+  "identityIndex": {
+    "roster": [
+      {
+        "id": "00-0000001",
+        "espnId": "1001",
+        "name": "Alpha One",
+        "pos": "QB",
+        "rawPos": "QB",
+        "team": "CIN"
+      },
+      {
+        "id": "00-0000002",
+        "espnId": "2002",
+        "name": "Shared Name",
+        "pos": "RB",
+        "rawPos": "RB",
+        "team": "DET"
+      },
+      {
+        "id": "00-0000003",
+        "espnId": "2002",
+        "name": "Shared Name",
+        "pos": "WR",
+        "rawPos": "WR",
+        "team": "DET"
+      },
+      {
+        "id": "00-0000004",
+        "espnId": "4004",
+        "name": "Byron Young",
+        "pos": "DL",
+        "rawPos": "DE",
+        "team": "LAR"
+      },
+      {
+        "id": "00-0000005",
+        "espnId": "5005",
+        "name": "Byron Young",
+        "pos": "LB",
+        "rawPos": "LB",
+        "team": "LAR"
+      },
+      {
+        "id": "00-0000006",
+        "espnId": "6006",
+        "name": "Alpha One",
+        "pos": "WR",
+        "rawPos": "WR",
+        "team": "CIN"
+      }
+    ],
+    "cases": [
+      {
+        "label": "resolved",
+        "method": "resolveEspnId",
+        "input": "1001",
+        "expected": { "status": "resolved", "atlasId": "00-0000001" }
+      },
+      {
+        "label": "conflict-shared-espn",
+        "method": "resolveEspnId",
+        "input": "2002",
+        "expected": { "status": "conflict", "candidateAtlasIds": ["00-0000002", "00-0000003"] }
+      },
+      {
+        "label": "not-found",
+        "method": "resolveEspnId",
+        "input": "9999",
+        "expected": { "status": "not_found" }
+      },
+      {
+        "label": "team-entity",
+        "method": "resolveEspnId",
+        "input": "-16016",
+        "record": { "name": "Vikings D/ST", "position": "D/ST" },
+        "expected": { "status": "team_entity" }
+      },
+      {
+        "label": "byron-dl",
+        "method": "resolveEspnId",
+        "input": "4004",
+        "record": { "name": "Byron Young", "team": "LAR" },
+        "expected": { "status": "resolved", "atlasId": "00-0000004" }
+      },
+      {
+        "label": "byron-lb",
+        "method": "resolveEspnId",
+        "input": "5005",
+        "expected": { "status": "resolved", "atlasId": "00-0000005" }
+      },
+      {
+        "label": "same-name-candidates",
+        "method": "findNameCandidates",
+        "input": "Byron Young",
+        "expected": { "atlasIds": ["00-0000004", "00-0000005"] }
+      },
+      {
+        "label": "same-name-alpha",
+        "method": "findNameCandidates",
+        "input": "Alpha",
+        "expected": { "atlasIds": ["00-0000001", "00-0000006"] }
+      },
+      {
+        "label": "resolve-atlas-id",
+        "method": "resolveAtlasId",
+        "input": "00-0000001",
+        "expected": { "status": "resolved", "espnId": "1001" }
+      },
+      {
+        "label": "resolve-atlas-conflict",
+        "method": "resolveAtlasId",
+        "input": "00-0000002",
+        "expected": { "status": "conflict" }
+      }
+    ]
+  },
+  "teamEntity": [
+    {
+      "label": "vikings-dst",
+      "record": { "id": -16016, "name": "Vikings D/ST", "position": "D/ST", "nflTeam": "MIN" },
+      "expected": {
+        "entityType": "team_entity",
+        "isDst": true,
+        "status": "ok",
+        "playerKey": "DST:MIN",
+        "teamCode": "MIN",
+        "originalEspnId": -16016
+      }
+    },
+    {
+      "label": "bengals-dst",
+      "record": { "id": -16004, "name": "Bengals D/ST", "position": "D/ST", "nflTeam": "CIN" },
+      "expected": {
+        "entityType": "team_entity",
+        "isDst": true,
+        "status": "ok",
+        "playerKey": "DST:CIN",
+        "teamCode": "CIN",
+        "originalEspnId": -16004
+      }
+    },
+    {
+      "label": "raiders-dst",
+      "record": { "id": -16013, "name": "Raiders D/ST", "position": "D/ST", "nflTeam": "LV" },
+      "expected": {
+        "entityType": "team_entity",
+        "isDst": true,
+        "status": "ok",
+        "playerKey": "DST:LV",
+        "teamCode": "LV",
+        "originalEspnId": -16013
+      }
+    },
+    {
+      "label": "rams-alias-code",
+      "record": { "id": -16014, "name": "Rams D/ST", "position": "D/ST", "nflTeam": "LA" },
+      "expected": {
+        "entityType": "team_entity",
+        "isDst": true,
+        "status": "ok",
+        "playerKey": "DST:LAR",
+        "teamCode": "LAR",
+        "originalEspnId": -16014
+      }
+    },
+    {
+      "label": "unknown-team-code",
+      "record": { "id": -99999, "name": "Mystery D/ST", "position": "D/ST", "nflTeam": "ZZZ" },
+      "expected": {
+        "entityType": "team_entity",
+        "isDst": true,
+        "status": "pending_review",
+        "playerKey": "",
+        "reason": "unknown_or_missing_team_code"
+      }
+    },
+    {
+      "label": "positive-dst-id",
+      "record": { "id": 12345, "name": "Fake D/ST", "position": "D/ST", "nflTeam": "MIN" },
+      "expected": {
+        "entityType": "team_entity",
+        "isDst": true,
+        "status": "pending_review",
+        "playerKey": "",
+        "reason": "team_id_not_negative_integer"
+      }
+    },
+    {
+      "label": "negative-non-team",
+      "record": { "id": -12345, "name": "Mystery Player", "position": "RB" },
+      "expected": {
+        "entityType": "not_team_entity",
+        "isDst": false,
+        "status": "not_team_entity",
+        "playerKey": ""
+      }
+    }
+  ],
+  "personalKey": [
+    {
+      "label": "gsis-and-espn",
+      "gsisId": "00-0036442",
+      "espnId": "3915511",
+      "expected": {
+        "status": "ok",
+        "keyKind": "gsis",
+        "playerKey": "00-0036442",
+        "aliases": ["espn:3915511"]
+      }
+    },
+    {
+      "label": "espn-only",
+      "gsisId": "",
+      "espnId": "3915511",
+      "expected": { "status": "ok", "keyKind": "espn", "playerKey": "espn:3915511", "aliases": [] }
+    },
+    {
+      "label": "missing-both",
+      "gsisId": "",
+      "espnId": null,
+      "expected": { "status": "pending", "keyKind": "pending", "playerKey": "", "aliases": [] }
+    },
+    {
+      "label": "invalid-placeholder-gsis",
+      "gsisId": "BEA416041",
+      "espnId": null,
+      "expected": { "status": "pending", "keyKind": "pending", "playerKey": "", "aliases": [] }
+    },
+    {
+      "label": "gsis-only",
+      "gsisId": "00-0033040",
+      "espnId": "",
+      "expected": { "status": "ok", "keyKind": "gsis", "playerKey": "00-0033040", "aliases": [] }
+    }
+  ],
+  "slotClassification": [
+    {
+      "label": "WR-typical",
+      "slots": [3, 4, 5, 7, 20, 21, 23],
+      "expected": {
+        "positions": ["WR"],
+        "positionGroups": ["WR"],
+        "teamEntitySlot": false,
+        "lineupOnlySlots": ["FLEX", "OP", "RB/WR", "WR/TE"],
+        "nonPositionSlots": ["BE", "IR"],
+        "unknownSlots": [],
+        "unknownCount": 0,
+        "multiPosition": false
+      }
+    },
+    {
+      "label": "dual-DE-LB",
+      "slots": [9, 10, 20, 21],
+      "expected": {
+        "positions": ["DE", "LB"],
+        "positionGroups": ["DL", "LB"],
+        "teamEntitySlot": false,
+        "lineupOnlySlots": [],
+        "nonPositionSlots": ["BE", "IR"],
+        "unknownSlots": [],
+        "unknownCount": 0,
+        "multiPosition": true
+      }
+    },
+    {
+      "label": "QB-superflex",
+      "slots": [0, 7, 20, 21],
+      "expected": {
+        "positions": ["QB"],
+        "positionGroups": ["QB"],
+        "teamEntitySlot": false,
+        "lineupOnlySlots": ["OP"],
+        "nonPositionSlots": ["BE", "IR"],
+        "unknownSlots": [],
+        "unknownCount": 0,
+        "multiPosition": false
+      }
+    },
+    {
+      "label": "DST-slots",
+      "slots": [16, 20, 21],
+      "expected": {
+        "positions": [],
+        "positionGroups": ["D/ST"],
+        "teamEntitySlot": true,
+        "lineupOnlySlots": [],
+        "nonPositionSlots": ["BE", "IR"],
+        "unknownSlots": [],
+        "unknownCount": 0,
+        "multiPosition": false
+      }
+    },
+    {
+      "label": "unknown-and-bad",
+      "slots": [4, 25, "99", "X", 23],
+      "expected": {
+        "positions": ["WR"],
+        "positionGroups": ["WR"],
+        "teamEntitySlot": false,
+        "lineupOnlySlots": ["FLEX"],
+        "nonPositionSlots": [],
+        "unknownSlots": ["25", "99", "X"],
+        "unknownCount": 3,
+        "multiPosition": false
+      }
+    },
+    {
+      "label": "many-slots-not-multi",
+      "slots": [4, 20, 21, 3, 5, 7, 23],
+      "expected": {
+        "positions": ["WR"],
+        "positionGroups": ["WR"],
+        "teamEntitySlot": false,
+        "lineupOnlySlots": ["FLEX", "OP", "RB/WR", "WR/TE"],
+        "nonPositionSlots": ["BE", "IR"],
+        "unknownSlots": [],
+        "unknownCount": 0,
+        "multiPosition": false
+      }
+    }
+  ],
+  "eligibilityFilter": {
+    "scope": {
+      "league": "elite",
+      "season": 2026,
+      "observedAt": "2026-12-16T07:30:08.227778+00:00"
+    },
+    "rows": [
+      {
+        "id": "syn-1",
+        "name": "Dual Edge",
+        "eligibility": {
+          "complete": true,
+          "scope": {
+            "league": "elite",
+            "season": 2026,
+            "observedAt": "2026-12-16T07:30:08.227778+00:00"
+          },
+          "positions": ["DE", "LB"]
+        }
+      },
+      {
+        "id": "syn-2",
+        "name": "Edge Only",
+        "eligibility": {
+          "complete": true,
+          "scope": {
+            "league": "elite",
+            "season": 2026,
+            "observedAt": "2026-12-16T07:30:08.227778+00:00"
+          },
+          "positions": ["DE"]
+        }
+      },
+      {
+        "id": "syn-3",
+        "name": "Other League",
+        "eligibility": {
+          "complete": true,
+          "scope": {
+            "league": "rookie",
+            "season": 2026,
+            "observedAt": "2026-12-16T07:30:11.859727+00:00"
+          },
+          "positions": ["LB"]
+        }
+      },
+      {
+        "id": "syn-4",
+        "name": "Incomplete",
+        "eligibility": {
+          "complete": false,
+          "scope": {
+            "league": "elite",
+            "season": 2026,
+            "observedAt": "2026-12-16T07:30:08.227778+00:00"
+          },
+          "positions": ["LB"]
+        }
+      }
+    ],
+    "cases": [
+      { "selected": ["DE"], "expectedIds": ["syn-1", "syn-2"] },
+      { "selected": ["LB"], "expectedIds": ["syn-1"] },
+      { "selected": ["DE", "LB"], "expectedIds": ["syn-1", "syn-2"] },
+      { "selected": [], "expectedIds": ["syn-1", "syn-2", "syn-3", "syn-4"] }
+    ]
+  }
+}

@@ -109,7 +109,182 @@
         <span class="pill">2026 常规赛</span><span>正在读取图鉴索引…</span>
       </div>
 
-      <section class="atlas-controls" aria-label="筛选与检索">
+      <section id="atlas-center" class="center-shell" aria-labelledby="center-title" hidden>
+        <div class="center-head">
+          <div class="eyebrow">JFFL · 2026 PLAYER DATA CENTER</div>
+          <h1 id="center-title">球员数据中心 · 基础列表</h1>
+          <p class="center-sub">
+            只读赛季得分排名 · 数据来自静态图鉴索引 · 点击球员姓名进入原图鉴查看雷达、专项面板与逐周明细
+          </p>
+        </div>
+
+        <div id="center-status" class="notice center-status" role="status" aria-live="polite">
+          正在读取图鉴索引…
+        </div>
+
+        <div class="center-controls" role="search" aria-label="筛选球员">
+          <label class="search center-search">
+            <span aria-hidden="true">⌕</span>
+            <input
+              id="center-search"
+              type="search"
+              placeholder="搜索姓名 / 球队 / 位置（多词用空格分隔）"
+              aria-label="搜索球员姓名、球队或位置"
+              autocomplete="off"
+            />
+          </label>
+          <select id="center-team" class="atlas-select center-team" aria-label="按球队筛选">
+            <option value="ALL">全部球队</option>
+          </select>
+          <button
+            type="button"
+            id="center-clear-search"
+            class="button ghost center-clear"
+            data-center-action="clear-search"
+          >
+            清空搜索
+          </button>
+          <button
+            type="button"
+            id="center-clear-all"
+            class="button ghost center-clear"
+            data-center-action="clear-all"
+          >
+            清空条件
+          </button>
+        </div>
+
+        <div
+          id="center-pos-tabs"
+          class="center-pos-tabs"
+          role="group"
+          aria-label="位置筛选（可多选）"
+        ></div>
+        <div id="center-subpos-pills" class="atlas-subpos-pills center-subpos" hidden></div>
+
+        <div class="center-meta">
+          <span id="center-summary">正在载入名录…</span>
+          <span id="center-highlight-note" class="center-highlight-note" hidden></span>
+        </div>
+
+        <div id="center-error" class="center-error" hidden></div>
+
+        <div class="center-table-wrap">
+          <table class="center-table" aria-label="球员数据中心基础列表：按赛季得分排名">
+            <thead>
+              <tr>
+                <th scope="col" class="c-rank" id="center-th-rank" aria-sort="none">
+                  <button
+                    type="button"
+                    class="center-sort"
+                    data-center-action="sort"
+                    data-center-sort-btn="rank"
+                    aria-label="按赛季得分排名排序"
+                  >
+                    <span class="sort-full">赛季得分排名</span
+                    ><span class="sort-short" aria-hidden="true">排名</span
+                    ><span class="center-arrow" id="center-arrow-rank" aria-hidden="true">↕</span>
+                  </button>
+                </th>
+                <th scope="col" class="c-name" id="center-th-name" aria-sort="none">
+                  <button
+                    type="button"
+                    class="center-sort"
+                    data-center-action="sort"
+                    data-center-sort-btn="name"
+                    aria-label="按球员姓名排序"
+                  >
+                    <span class="sort-full">球员</span
+                    ><span class="sort-short" aria-hidden="true">球员</span
+                    ><span class="center-arrow" id="center-arrow-name" aria-hidden="true">↕</span>
+                  </button>
+                </th>
+                <th scope="col" class="c-pos" id="center-th-pos" aria-sort="none">
+                  <button
+                    type="button"
+                    class="center-sort"
+                    data-center-action="sort"
+                    data-center-sort-btn="pos"
+                    aria-label="按位置排序"
+                  >
+                    <span class="sort-full">位置</span
+                    ><span class="sort-short" aria-hidden="true">位置</span
+                    ><span class="center-arrow" id="center-arrow-pos" aria-hidden="true">↕</span>
+                  </button>
+                </th>
+                <th scope="col" class="c-team" id="center-th-team" aria-sort="none">
+                  <button
+                    type="button"
+                    class="center-sort"
+                    data-center-action="sort"
+                    data-center-sort-btn="team"
+                    aria-label="按球队排序"
+                  >
+                    <span class="sort-full">球队</span
+                    ><span class="sort-short" aria-hidden="true">球队</span
+                    ><span class="center-arrow" id="center-arrow-team" aria-hidden="true">↕</span>
+                  </button>
+                </th>
+                <th scope="col" class="c-total" id="center-th-total" aria-sort="none">
+                  <button
+                    type="button"
+                    class="center-sort"
+                    data-center-action="sort"
+                    data-center-sort-btn="total"
+                    aria-label="按赛季总分排序"
+                  >
+                    <span class="sort-full">赛季总分</span
+                    ><span class="sort-short" aria-hidden="true">总分</span
+                    ><span class="center-arrow" id="center-arrow-total" aria-hidden="true">↕</span>
+                  </button>
+                </th>
+                <th scope="col" class="c-ppg" id="center-th-ppg" aria-sort="none">
+                  <button
+                    type="button"
+                    class="center-sort"
+                    data-center-action="sort"
+                    data-center-sort-btn="ppg"
+                    aria-label="按场均得分排序"
+                  >
+                    <span class="sort-full">场均</span
+                    ><span class="sort-short" aria-hidden="true">场均</span
+                    ><span class="center-arrow" id="center-arrow-ppg" aria-hidden="true">↕</span>
+                  </button>
+                </th>
+                <th scope="col" class="c-posrank" id="center-th-posRank" aria-sort="none">
+                  <button
+                    type="button"
+                    class="center-sort"
+                    data-center-action="sort"
+                    data-center-sort-btn="posRank"
+                    aria-label="按位置排名排序"
+                  >
+                    <span class="sort-full">位置排名</span
+                    ><span class="sort-short" aria-hidden="true">位置排名</span
+                    ><span class="center-arrow" id="center-arrow-posRank" aria-hidden="true">↕</span>
+                  </button>
+                </th>
+                <th scope="col" class="c-bye" id="center-th-bye" aria-sort="none">
+                  <button
+                    type="button"
+                    class="center-sort"
+                    data-center-action="sort"
+                    data-center-sort-btn="bye"
+                    aria-label="按轮空周排序"
+                  >
+                    <span class="sort-full">轮空周</span
+                    ><span class="sort-short" aria-hidden="true">轮空</span
+                    ><span class="center-arrow" id="center-arrow-bye" aria-hidden="true">↕</span>
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody id="center-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="atlas-controls" class="atlas-controls" aria-label="筛选与检索">
         <div id="atlas-pos-tabs" class="atlas-pos-tabs" role="group" aria-label="位置筛选"></div>
         <div id="atlas-subpos-pills" class="atlas-subpos-pills" hidden></div>
         <div class="atlas-toolbar">
@@ -133,7 +308,7 @@
         </div>
       </section>
 
-      <div class="atlas-workspace">
+      <div id="atlas-workspace" class="atlas-workspace">
         <section class="atlas-list-panel" aria-label="合格球员榜单">
           <div class="atlas-list-meta">
             <span id="atlas-match-count">正在载入名录…</span>

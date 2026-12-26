@@ -326,3 +326,63 @@ npm run check:all
 2. 访问 `https://jumangfantasyfootball.cn/api/data/elite/scoring`，确认返回包含 `sourceStats`（约 58 项）；三盟同理。
 3. 打开站点计分规则弹窗，确认「下载计分种子」可用、「如何运行种子」中的脚本链接可下载 `jffl-scoring.user.js`。
 4. 确认无生产数据回退：本次合并只新增代码与静态资源，不修改线上 `preview-fusion/data/` 运行数据。
+
+---
+
+## 8. 本次整合 PR 改动：球员数据中心 V1.1.1 基础能力
+
+> 对应 PR 标题：`feat(atlas): player data center V1.1.1 foundation`（源分支 `feat/atlas-player-center-v111` → 目标分支 `dev`，基线 `a507f0d`）。
+> 本节随本次 PR 新增，用于说明该 PR 相对最新 `dev` 的全部改动；README 与 CI 兼容修复均为增量追加，不回退远端已有内容。
+
+### 8.1 做了什么
+
+在**保留原球员图鉴 `/atlas/` 默认入口**的前提下，增加 `?center=1` 试验性球员数据中心，整合基础球员列表、身份映射、IDP／多位置资格兼容，以及 ESPN 历史归档的市场字段离线解析能力。
+
+1. **基础身份与基础名单（WB-03A）**
+   - 新增 `src/players/identity.py`、`registry.py`、`cli.py`：个人身份键按 GSIS 优先 → `espn:<id>` → 待核对派生，禁止按姓名合并；基础身份／联盟与市场快照／球员图鉴三层分离。
+   - 冻结图鉴 **890 人**的主位置、评级与收录门槛不变；未入图鉴 **20 人**仅获得 `base_identity_only` 基础身份，图鉴深链与排名均为空，不显示 0 分或假名次。
+2. **IDP、多位置资格与 D/ST 独立实体（WB-03B）**
+   - 新增 `preview-fusion/atlas/center-idp.js`，并调整 `center-list.js`：八位置、细位置、可用槽位、D/ST 团队实体与未知槽位策略；`eligibleSlots` 剔除 BE/IR，FLEX 仅视为阵容资格，不按槽位个数推算多位置资格。
+   - D/ST 先判类型再校验负 ID，按已验证 NFL 队码派生 `DST:<队码>`，保留原负 ID，不取绝对值；无独立数据源时不新增空 DST 导航或虚构 32 队。
+   - 仅在具备完整当前联盟／赛季／时点资格 scope 时启用资格筛选；切换联盟清空无效子位置与资格；默认列表、皮肤、规则查看器与旧直链（`player=00-0036442`）保持原状。
+3. **市场字段离线解析与验证（WB-03C）**
+   - 新增 `src/players/parse_market.py`、`lineup.py`：仅对本地已授权归档只读解析；保留来源／联盟／赛季／周次／观测时间／在册状态；`ownership.*`、四类 `draftRanksByRankType`、`percent*`、`stats` 四键分桶与三套伤病语义分别记录，不混用 STANDARD／PPR，不改写 JFFL 计分。
+   - W13 双重验收：16 队／371 在册／19 D/ST／352 个人；ADP 正数 371；平均拍卖价正数 258、零 113；四类 draftRanks 各 371 且 `published` 全为 false；STANDARD 与 PPR 差异 99/371。真实明细仅存内存与临时测试 SQLite（已清理），不入库、不进 `dist/`、不提交 Git。
+4. **跨端一致性与测试**：新增 63 条脱敏共享向量 `tests/fixtures/wb03_shared_vectors.json`，由 Python 与 JS 双端共同校验。
+
+### 8.2 改动文件清单（相对 `a507f0d` 共 24 个文件：6 修改 + 18 新增）
+
+| 层 | 文件 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| 前端入口 | `preview-fusion/entries/atlas.js` | 修改 | 新增 `import '../atlas/center-idp.js'` |
+| 前端数据中心 | `preview-fusion/atlas/app.js`、`atlas.css`、`index.html` | 修改 | 中心视图与容器，默认图鉴入口不变 |
+| 前端数据中心 | `preview-fusion/atlas/center-identity.js`、`center-idp.js`、`center-list.js` | 新增 | 身份索引、IDP／资格兼容、基础身份行渲染 |
+| 后端离线模块 | `src/players/__init__.py`、`identity.py`、`registry.py`、`lineup.py`、`parse_market.py`、`cli.py` | 新增 | 身份注册表、资格映射、市场离线解析与离线审计 CLI |
+| 前端测试 | `tests/frontend/atlas-center-identity.test.mjs`、`atlas-center-espn.test.mjs`、`atlas-center-idp.test.mjs`、`atlas-center-list.test.mjs` | 新增 | 62 项离线单测 |
+| 后端测试与夹具 | `tests/test_players_registry.py`、`test_players_market.py`、`tests/fixtures/wb03_shared_vectors.json`、`tests/fixtures/wb03_unmatched20_players.json` | 新增 | 33 项离线单测、63 条跨端共享向量与 20 人公开身份元数据子集夹具 |
+| 测试工具 | `tests/tools/wb02-center-audit.mjs`、`wb02-center-espn.mjs` | 新增 | 离线身份索引审计与 CSV 导出 |
+| 文档 | `README.md` | 修改 | 增量追加本节，说明本次 PR 改动 |
+
+> **CI 兼容说明**：`tests/test_players_registry.py` 优先使用本地 `_pbp_cache/players.parquet` 做全量 2,940 节点断言；当 CI 无该本地缓存时，自动以 `tests/fixtures/wb03_unmatched20_players.json`（20 条公开身份元数据、不含市场明细与私人信息）构造临时 parquet，保证 20 人身份、GSIS 与主位置差异断言在无缓存环境仍完整执行。
+
+### 8.3 明确不含项
+
+- 不新增 ESPN 网络请求、不使用私人登录凭据。
+- 不改正式数据库与 `SCHEMA_VERSION`（仍为 `1`），不执行 P0 迁移；不改计分规则、PBP 数据、调度器、全局工程配置、官网默认入口与页面布局。
+- 不回退远端已有功能（NFL 个人情报站、最新首页／导航、调度器 PBP 覆盖率门禁、Vite 配置与格式/检查配置均未改动）。
+- 不合并至 `prod`、不部署服务器；P0 入库与只读 API 留待后续授权（见 `WB-03_P0入库与接口建议.md`）。
+
+### 8.4 验收摘要与已知边界
+
+- 专项：前端 62/62、Python 玩家 33/33、三盟计分规则守卫 9/9、WB-02 身份审计 totals 与基线一致。
+- 全量：相对基线**无新增失败**；Linux／CI 等价 LF 副本 `test:js` 140/140、`unittest` 247/247（1 skipped）、`build-long --dry-run` 0。Windows 既有 U1～U4 与首页 390px 横向溢出（`#week-stats` / `.standings-table`）均非本次引入，独立修复建议见 `WB-03.1_正式环境部署与回退方案.md`。
+- 浏览器 390／768／1440：新列表 890 行，冷启动 `atlas-index.json` 1 次、`bye-weeks.json` 1 次、位置分片 0 次、外部 ESPN 请求 0 次；官网首页与 `<jffl-nfl-intel>` 挂载正常。
+- 数据边界：`eligibleSlots=25`（W13 归档 30 条）无可靠证据，保持未知且不参与资格筛选；W13 为精英盟单一历史归档，`published=false` 与 `percentChange` 窗口待业务确认。
+
+### 8.5 走查修订（PR #51 审阅反馈）
+
+1. **单测结构不变量化**：`tests/test_players_registry.py` 在本地完整 `players.parquet` 路径下不再硬编码上游实时行数（2,940 / 2,914 / 2,024 / 2），改为断言 `totalNodes = personalNodes + teamEntityNodes`、`baseOnlyNodes = personalNodes - hasAtlasNodes`、`teamEntityNodes = 26` 等结构不变量；无本地缓存时仍以 20 人公开身份元数据夹具构造临时 parquet。
+2. **复用 `src/common/` 基础设施**：`src/players/registry.py` 复用 `src.common.io.sha256_file()`，移除重复实现；通过 `src.common.config.list_configured_leagues()` / `resolve_league_context()` 按 `config/leagues/*.json` 动态发现联盟快照路径与 `defaultLeagueId`，不再硬编码三盟 ID 与路径。
+3. **试验性数据中心按需加载**：`preview-fusion/entries/atlas.js` 移除中心模块静态导入；`preview-fusion/atlas/app.js` 仅在 `?center=1` 时按序动态 `import()` `center-identity.js` / `center-idp.js` / `center-list.js`。默认 `/atlas/` 入口包 `dist/bundles/atlas-index-*.js` 由 87.82 kB（gzip 29.15 kB）降至 51.94 kB（gzip 18.09 kB），中心代码拆为独立按需 chunk。隐藏的 `#atlas-center` 壳层 HTML 仍在页面模板中（约 8 kB 原始 / 约 2.5 kB gzip），后续可按需再拆。
+4. **细节修复**：`center-list.js` 的 `dataSelector()` 对 CSS 属性选择器值转义反斜杠与引号；`app.js` 的 `onRetry` 同步强制重拉 `bye-weeks.json`。新增配置发现、选择器转义与重试回归测试。
+5. **保留项**：`registry.py` / `parse_market.py` / `identity.py` / `center-list.js` 单文件偏大属试验性离线底座的可维护性后续项，本 PR 不做结构拆分。

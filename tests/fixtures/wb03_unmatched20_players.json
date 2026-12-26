@@ -1,0 +1,237 @@
+{
+  "schema": "wb03-unmatched20-identity-fixture-1",
+  "source": "nflverse players.parquet (public identity metadata subset, derived for offline CI)",
+  "columns": [
+    "gsis_id",
+    "espn_id",
+    "display_name",
+    "position",
+    "position_group",
+    "ngs_position",
+    "latest_team",
+    "status",
+    "last_season"
+  ],
+  "rows": [
+    {
+      "gsis_id": "00-0033553",
+      "espn_id": "3045147",
+      "display_name": "James Conner",
+      "position": "RB",
+      "position_group": "RB",
+      "ngs_position": "",
+      "latest_team": "ARI",
+      "status": "RSR",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0033897",
+      "espn_id": "3116385",
+      "display_name": "Joe Mixon",
+      "position": "RB",
+      "position_group": "RB",
+      "ngs_position": "",
+      "latest_team": "SEA",
+      "status": "DEV",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0033040",
+      "espn_id": "3116406",
+      "display_name": "Tyreek Hill",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "WR",
+      "latest_team": "MIA",
+      "status": "RES",
+      "last_season": 2025
+    },
+    {
+      "gsis_id": "00-0034790",
+      "espn_id": "3691739",
+      "display_name": "Derwin James",
+      "position": "FS",
+      "position_group": "DB",
+      "ngs_position": "SLOT_CB",
+      "latest_team": "LAC",
+      "status": "RES",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0036259",
+      "espn_id": "3886598",
+      "display_name": "Jauan Jennings",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "SLOT_WR",
+      "latest_team": "MIN",
+      "status": "CUT",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0034796",
+      "espn_id": "3916387",
+      "display_name": "Lamar Jackson",
+      "position": "QB",
+      "position_group": "QB",
+      "ngs_position": "QB",
+      "latest_team": "BAL",
+      "status": "RES",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0036252",
+      "espn_id": "4035687",
+      "display_name": "Michael Pittman",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "WR",
+      "latest_team": "PIT",
+      "status": "ACT",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0037745",
+      "espn_id": "4035693",
+      "display_name": "Velus Jones Jr.",
+      "position": "RB",
+      "position_group": "RB",
+      "ngs_position": "RB",
+      "latest_team": "SEA",
+      "status": "ACT",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0035676",
+      "espn_id": "4047646",
+      "display_name": "A.J. Brown",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "WR",
+      "latest_team": "NE",
+      "status": "RES",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0037664",
+      "espn_id": "4360078",
+      "display_name": "Alec Pierce",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "WR",
+      "latest_team": "IND",
+      "status": "RES",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0036261",
+      "espn_id": "4360438",
+      "display_name": "Brandon Aiyuk",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "",
+      "latest_team": "WAS",
+      "status": "DEV",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0036646",
+      "espn_id": "4360739",
+      "display_name": "Simi Fehoko",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "WR",
+      "latest_team": "ARI",
+      "status": "ACT",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0036932",
+      "espn_id": "4361423",
+      "display_name": "Micah Parsons",
+      "position": "LB",
+      "position_group": "LB",
+      "ngs_position": "EDGE",
+      "latest_team": "GB",
+      "status": "ACT",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0037197",
+      "espn_id": "4361529",
+      "display_name": "Isiah Pacheco",
+      "position": "RB",
+      "position_group": "RB",
+      "ngs_position": "",
+      "latest_team": "DET",
+      "status": "RSR",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0039146",
+      "espn_id": "4362249",
+      "display_name": "Jayden Reed",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "SLOT_WR",
+      "latest_team": "GB",
+      "status": "RES",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0038619",
+      "espn_id": "4368003",
+      "display_name": "Andrei Iosivas",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "WR",
+      "latest_team": "CIN",
+      "status": "ACT",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0039164",
+      "espn_id": "4429084",
+      "display_name": "Anthony Richardson",
+      "position": "QB",
+      "position_group": "QB",
+      "ngs_position": "QB",
+      "latest_team": "IND",
+      "status": "ACT",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0039855",
+      "espn_id": "4430834",
+      "display_name": "Jalen McMillan",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "WR",
+      "latest_team": "TB",
+      "status": "ACT",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0040737",
+      "espn_id": "4570037",
+      "display_name": "Terrance Ferguson",
+      "position": "TE",
+      "position_group": "TE",
+      "ngs_position": "TE",
+      "latest_team": "LA",
+      "status": "RSR",
+      "last_season": 2026
+    },
+    {
+      "gsis_id": "00-0041035",
+      "espn_id": "4710714",
+      "display_name": "De'Zhaun Stribling",
+      "position": "WR",
+      "position_group": "WR",
+      "ngs_position": "WR",
+      "latest_team": "SF",
+      "status": "RES",
+      "last_season": 2026
+    }
+  ]
+}
