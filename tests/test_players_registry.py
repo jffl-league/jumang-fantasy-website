@@ -181,8 +181,9 @@ class TestRegistryAgainstFrozenData(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.parquet, cls.full_parquet = _find_players_parquet()
-        if cls.parquet is not None and not cls.full_parquet:
-            cls.addClassCleanup(lambda: cls.parquet.unlink(missing_ok=True))
+        fixture_path = cls.parquet
+        if fixture_path is not None and not cls.full_parquet:
+            cls.addClassCleanup(fixture_path.unlink, missing_ok=True)
         cls.registry = registry.build_registry(REPO_ROOT, players_parquet=cls.parquet)
         cls.summary = registry.summarize_registry(cls.registry)
         cls.audit = registry.audit_unmatched_players(cls.registry)
