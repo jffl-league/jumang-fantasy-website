@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -11,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from src.atlas.positions import normalize_atlas_position
+from src.common.config import list_configured_leagues, resolve_league_context
+from src.common.io import sha256_file
 from src.players.identity import (
     build_identity_index,
     classify_espn_id,
@@ -24,24 +25,23 @@ from src.players.identity import (
 )
 
 ATLAS_REL_PATH = Path("preview-fusion/atlas/data/atlas-index.json")
-SNAPSHOT_SOURCES: tuple[dict[str, Any], ...] = (
-    {"slug": "elite", "path": "preview-fusion/data/league.json", "leagueId": 1669256142},
-    {"slug": "rookie", "path": "preview-fusion/data/rookie/league.json", "leagueId": 474092901},
-    {
-        "slug": "salarycap",
-        "path": "preview-fusion/data/salarycap/league.json",
-        "leagueId": 1677762573,
-    },
-)
 THRESHOLD_UNVERIFIED_TEXT = "未入图鉴，具体门槛待核实"
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def discover_snapshot_sources(repo_root: Path) -> tuple[dict[str, Any], ...]:
+    """按 config/leagues/*.json 动态发现联盟快照路径与 leagueId，避免与配置漂移。"""
+    sources: list[dict[str, Any]] = []
+    resolved_root = repo_root.resolve()
+    for slug in list_configured_leagues(repo_root):
+        ctx = resolve_league_context(repo_root, league=slug)
+        league_file = ctx.data_dir / "league.json"
+        try:
+            rel_path = league_file.relative_to(resolved_root).as_posix()
+        except ValueError:
+            rel_path = league_file.as_posix()
+        league_id = ctx.config.get("defaultLeagueId", ctx.config.get("leagueId"))
+        sources.append({"slug": slug, "path": rel_path, "leagueId": league_id})
+    return tuple(sources)
 
 
 def _utc_iso(ts: float) -> str:
@@ -57,7 +57,7 @@ def load_atlas(repo_root: Path) -> dict[str, Any]:
     position_counts = Counter(str(row.get("pos", "")) for row in roster if isinstance(row, Mapping))
     return {
         "sourcePath": ATLAS_REL_PATH.as_posix(),
-        "sha256": _sha256_file(path),
+        "sha256": sha256_file(path),
         "bytes": path.stat().st_size,
         "season": raw.get("season"),
         "weeksReg": raw.get("weeksReg") or [],
@@ -144,14 +144,14 @@ def load_parquet_players(parquet_path: Path | None) -> dict[str, Any]:
 
 
 def load_snapshots(repo_root: Path) -> list[dict[str, Any]]:
-    """读取三盟 W15 派生快照；不返回联盟球队名、经理或任何账号字段。"""
+    """读取已配置联盟的派生快照；不返回联盟球队名、经理或任何账号字段。"""
     results: list[dict[str, Any]] = []
-    for spec in SNAPSHOT_SOURCES:
+    for spec in discover_snapshot_sources(repo_root):
         path = repo_root / str(spec["path"])
         base: dict[str, Any] = {
             "slug": spec["slug"],
             "path": spec["path"],
-            "expectedLeagueId": spec["leagueId"],
+            "expectedLeagueId": spec.get("leagueId"),
             "ok": False,
             "reason": "",
             "meta": {},

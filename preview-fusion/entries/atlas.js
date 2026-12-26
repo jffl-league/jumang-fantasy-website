@@ -5,9 +5,7 @@ import '../atlas/radar.js';
 import '../atlas/k-cards.js';
 import '../atlas/panels-offense.js';
 import '../atlas/panels-defense-k.js';
-import '../atlas/center-identity.js';
-import '../atlas/center-idp.js';
-import '../atlas/center-list.js';
+// 试验性数据中心模块由 app.js 在 ?center=1 时按需动态 import，默认图鉴不加载
 import '../scoring/archive.js';
 import '../scoring/store.js';
 import '../scoring/seed.js';

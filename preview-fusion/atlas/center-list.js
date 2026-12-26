@@ -873,13 +873,14 @@
 
     function dataSelector(node) {
       if (!node || typeof node.getAttribute !== 'function') return '';
+      const escAttr = (v) => String(v ?? '').replace(/[\\"]/g, (ch) => `\\${ch}`);
       const action = node.getAttribute('data-center-action');
       if (!action || action === 'player') return '';
       for (const attr of ['data-center-pos', 'data-center-subpos', 'data-center-sort-btn']) {
         const val = node.getAttribute(attr);
-        if (val) return `[data-center-action="${action}"][${attr}="${val}"]`;
+        if (val) return `[data-center-action="${escAttr(action)}"][${attr}="${escAttr(val)}"]`;
       }
-      return `[data-center-action="${action}"]`;
+      return `[data-center-action="${escAttr(action)}"]`;
     }
 
     function refocus(origin, selector) {

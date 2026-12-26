@@ -786,6 +786,20 @@ test('search input, clear-search and clear-all filter without rebinding listener
   assert.equal(harness.rootEl.listeners.click.length, 1);
 });
 
+test('dataSelector escapes attribute values when building CSS selector', () => {
+  const h = createCenterHarness();
+  const target = actionTarget({ 'data-center-action': 'pos', 'data-center-pos': 'QB"\\X' });
+  h.doc.activeElement = target;
+  const seen = [];
+  h.rootEl.querySelector = (selector) => {
+    seen.push(selector);
+    return null;
+  };
+  h.rootEl.dispatch('click', { target });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0], '[data-center-action="pos"][data-center-pos="QB\\"\\\\X"]');
+});
+
 test('rules states hide scores and ranks, keep identity rows and expose a single retry hook', () => {
   const harness = createCenterHarness({});
   const index = sampleIndex();
@@ -1446,10 +1460,14 @@ test('app center=1 surfaces rules error with working retry and keeps identity ro
   assert.match(h.el('center-body').innerHTML, /Joe Burrow/);
   assert.match(h.el('center-body').innerHTML, /—/);
 
+  const byeBefore = h.fetchCalls.filter((url) => url.includes('bye-weeks.json')).length;
+  assert.equal(byeBefore, 1);
+
   failRb = false;
   h.centerClick({ 'data-center-action': 'retry' });
   await flush(10);
   assert.equal(storeCalls, 2);
+  assert.equal(h.fetchCalls.filter((url) => url.includes('bye-weeks.json')).length, byeBefore + 1);
   assert.equal(h.el('center-error').hidden, true);
   assert.match(h.el('center-body').innerHTML, />280\.00</);
   assert.equal(h.el('atlas-center').listeners.click.length, 1);

@@ -26,9 +26,16 @@
   const defenseKMod =
     root.JFFLAtlasDefenseKPanels ||
     (typeof require === 'function' ? require('./panels-defense-k.js') : null);
-  const centerListMod =
-    root.JFFLAtlasCenterList ||
-    (typeof require === 'function' ? require('./center-list.js') : null);
+  let centerListMod = root.JFFLAtlasCenterList || null;
+
+  async function loadCenterModules() {
+    if (centerListMod && typeof centerListMod.createCenterList === 'function') return centerListMod;
+    await import('./center-identity.js');
+    await import('./center-idp.js');
+    await import('./center-list.js');
+    centerListMod = root.JFFLAtlasCenterList || centerListMod;
+    return centerListMod;
+  }
 
   const $ = (s) => (typeof document !== 'undefined' ? document.querySelector(s) : null);
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
@@ -208,10 +215,7 @@
       centerMode && root.history?.state && typeof root.history.state.jfflCenter === 'object'
         ? root.history.state.jfflCenter
         : null;
-    const initialCenterState =
-      centerMode && centerListMod?.parseCenterState
-        ? centerListMod.parseCenterState(root.location?.search || '')
-        : null;
+    let initialCenterState = null;
     let centerApi = null;
     let centerParams = {};
     let centerNavState = null;
@@ -514,8 +518,8 @@
       });
     }
 
-    function loadCenterByeWeeks() {
-      if (!centerMode || byeWeeksLoaded || byeWeeksLoading || !state.index) return;
+    function loadCenterByeWeeks(force = false) {
+      if (!centerMode || (!force && (byeWeeksLoaded || byeWeeksLoading)) || !state.index) return;
       byeWeeksLoading = true;
       const season = Number(state.index.season);
       fetch('../data/bye-weeks.json', { cache: 'no-cache' })
@@ -537,7 +541,11 @@
         });
     }
 
-    function activateCenterView() {
+    async function activateCenterView() {
+      await loadCenterModules();
+      if (!initialCenterState && centerListMod?.parseCenterState) {
+        initialCenterState = centerListMod.parseCenterState(root.location?.search || '');
+      }
       $('#atlas-app')?.classList?.add('is-center-mode');
       const section = $('#atlas-center');
       if (section) section.hidden = false;
@@ -566,7 +574,10 @@
         },
         onRetry: () => {
           if (!state.index) void boot();
-          else void loadRules(null, null, null, { force: true });
+          else {
+            void loadRules(null, null, null, { force: true });
+            void loadCenterByeWeeks(true);
+          }
         },
         onPlayerNavigate: (id) => {
           centerNavState = { scrollY: Math.max(0, Number(root.scrollY) || 0), focusId: id || '' };
@@ -808,7 +819,7 @@
           });
         }
         if (centerMode) {
-          activateCenterView();
+          await activateCenterView();
         } else {
           renderPositionTabs();
           renderSubPosPills();
