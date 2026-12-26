@@ -317,7 +317,7 @@ class TestAutoSyncScheduler(unittest.TestCase):
         self.assertEqual(POST_KICKOFF_MIN_HOURS, 3.5)
         self.assertEqual(POST_KICKOFF_MAX_HOURS, 4.5)
         self.assertEqual(RETRY_BACKOFF_RANGE_SECONDS, (20.0 * 60.0, 40.0 * 60.0))
-        self.assertEqual(MAX_PROBE_RETRIES, 8)
+        self.assertEqual(MAX_PROBE_RETRIES, 12)
         gday = date(2026, 12, 20)
         kickoff = datetime(2026, 12, 21, 1, 20)
         p1 = compute_probe_start_utc(gday, kickoff, season=2026)
