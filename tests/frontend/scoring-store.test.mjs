@@ -119,3 +119,11 @@ test('compatibility file labelled separately when database API is absent', async
   });
   assert.match((await s.get(leagues[0], 2026)).source, /兼容接口/);
 });
+test('structured sourceStats propagate to verified profile for seed export', async () => {
+  const sourceStats = [{ statId: '3', points: 0.08, pointsOverrides: {} }];
+  const s = store.createStore(async (path) =>
+    path === 'data/leagues.json' ? { leagues } : { ...archive.elite, sourceStats }
+  );
+  const profile = await s.get(leagues[0], 2026, './', { force: true });
+  assert.deepEqual(profile.sourceStats, sourceStats);
+});

@@ -11,6 +11,7 @@ export default [
       'venv/**',
       '_reference/**',
       'preview-fusion/assets/**',
+      'preview-fusion/userscripts/**',
       'preview-fusion/data/**',
       'preview-fusion/_build-history/**',
     ],

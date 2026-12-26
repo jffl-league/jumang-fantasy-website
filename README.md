@@ -29,7 +29,8 @@ JFFL-Fantasy-Web/
 │   │   └── salarycap/           工资帽盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
 │   ├── atlas/                   球员数据图鉴多页前端（index.html / atlas.css / scoring.js / radar.js / k-cards.js / panels-offense.js / panels-defense-k.js / app.js）
 │   │   └── data/                球员图鉴 2026 常规赛 8 位置分片与索引（atlas-index.json + players-*.json）
-│   ├── scoring/                 只读计分规则查看器与统一规则源（archive.js 离线归档 / store.js 数据库按需加载与缓存 / viewer.js + viewer.css 弹窗）
+│   ├── scoring/                 只读计分规则查看器、统一规则源与计分种子导出（archive.js 离线归档 / store.js 数据库按需加载与缓存 / viewer.js + viewer.css 弹窗 / seed.js 种子生成与下载 / seed-dictionary.json + seed-map.json 种子字典与映射）
+│   ├── userscripts/             站点静态托管的油猴脚本（jffl-scoring.user.js，当前 V0.6.5，随 Vite 构建复制到 dist/userscripts/）
 │   ├── ops/                     隐藏只读运维监控面板（index.html / ops.css / format.js / app.js，需 JFFL_OPS_TOKEN）
 │   ├── build-long.cjs           周报长图增量构建入口（支持 --league=<slug>）
 │   ├── longreport.cjs           长图 DOM 渲染模板
@@ -281,3 +282,47 @@ npm run check:all
 - [ ] **D/ST 范特西专项图鉴**
 - [ ] **周报阵容点击直达球员图鉴**
 - [ ] **跨赛季切换**（待 2027 新赛季开始后接入）
+
+---
+
+## 7. 本次发版变更：计分种子 V1 与油猴脚本 V0.6.5
+
+> 标记：`dev → prod` 待合并（功能已在 Dev 验收）。本节仅列出本次变更的**功能行为、具体修改文件与审核重点**，方便在 GitHub PR 的 Files changed 中逐项核对；不改变既有计分规则、同步链路与生产数据。
+
+### 7.1 功能概览
+
+- **网站下载计分种子**：精英盟 / 新人盟 / 工资帽盟的「联盟计分规则」弹窗新增「下载计分种子」按钮，基于当前已验证的 `scoring.json` 与 `sourceStats` 生成 `JFFL-<slug>-2026.seed.json`（`format: "JFFL-Seed"`、`version: 1`、`dictionaryVersion: "0.2.1"`）。每盟 **157 行**（78 项已确认映射 + 79 项未读取项补停用 0 分），统计为 **74 启用 / 83 停用**，`issues = 0`。
+- **来源可信校验**：仅当 `sourceStats` 为非空结构化来源且联盟 / 赛季身份匹配时允许导出；缺失或异常时按钮停用并提示「缺少结构化计分来源」，不输出猜测规则。
+- **种子内容校准**：零分项统一输出为停用；`dst.sk/tk`、`idp.sk/tk` 输出 `["1"]` 选项；D/ST 达阵 5 项（`statId 93/101/102/103/104`）同时输出 `misc.*` 与 `dst.*`（启用 6 分）；未读取键全部补停用 0，不再沿用模板默认值。
+- **下载油猴脚本与指引**：弹窗内「如何运行种子」四步指引提供 **下载油猴脚本 V0.6.5** 链接，指向站点静态托管的 `/userscripts/jffl-scoring.user.js`（首页 `./` 与图鉴 `/atlas/` 均按相对层级解析，不失效）。
+- **后端来源字段与自愈**：`scoring.json` 新增最小结构化 `sourceStats`（仅 `statId / points / pointsOverrides`，不含 Cookie、SWID 或令牌）；`NO_CHANGE` 构建立即幂等刷新旧 `scoring.json`，避免 schema 升级后旧文件永不更新。
+
+### 7.2 具体修改位置（按审核顺序）
+
+| 层 | 文件 | 改动内容 | 审核关注点 |
+| --- | --- | --- | --- |
+| 后端来源 | `src/scoring/rules.py` | `build_scoring_document()` 输出 `sourceStats`（58 项/盟），仅保留 `statId`、`points`、`pointsOverrides` | 不携带任何凭据或成员信息；原有 69 项规则结构不变 |
+| 后端构建 | `src/league/build_cli.py` | `NO_CHANGE` 分支始终调用幂等 `write_league_scoring()`；`BUILT` 时刷新 `leagues.json` 清单；`SYNC_RESULT` 增加 `scoring` 摘要字段 | `--dry-run` 不写盘；内容未变时保持 `NO_CHANGE` 零写入；不影响 `league.json` / 比分数据 |
+| 种子生成 | `preview-fusion/scoring/seed.js`（新增） | 种子构建、来源校验、下载（Blob UTF-8）、零分停用、未读取补 0、DST 达阵拆分、状态文案 | 不猜测规则；无结构化来源 fail-closed；仅浏览器本地下载 |
+| 种子字典与映射 | `preview-fusion/scoring/seed-dictionary.json`、`seed-map.json`（新增） | 148 键字典（v0.2.1）与映射表 v2（含 `optionsByKey`，仅四项踢球得分输出 `["1"]`） | 不引入旧 39 项默认模板；`rec.rec` 目标为启用 1 分、1 catch |
+| 规则存储 | `preview-fusion/scoring/store.js` | `update()` / `profile()` 透传 `sourceStats`；缓存键升级为 `jffl:scoring:v2:` | 旧缓存不会覆盖带来源的新配置；校验身份逻辑不变 |
+| 弹窗界面 | `preview-fusion/scoring/viewer.js`、`viewer.css` | 新增「下载计分种子」按钮、状态行、issues 二次确认、「如何运行种子」指引与 V0.6.5 链接；重复 `mount()` 幂等复用并刷新上下文 | 切盟后按钮与链接保持正确；无问题时清除旧告警；窄屏布局正常 |
+| 前端入口 | `preview-fusion/entries/main.js`、`preview-fusion/entries/atlas.js` | 引入 `seed.js`，使首页与图鉴弹窗均可导出种子 | 不影响原有页面加载与既有计分规则展示 |
+| 脚本托管 | `preview-fusion/userscripts/jffl-scoring.user.js`（新增） | 静态托管油猴脚本 V0.6.5（`@version 0.6.5`，172,876 字节，与原交付文件逐字节一致） | 页面仅提供下载链接，不执行脚本；脚本不代点 ESPN 保存、不读取 Cookie |
+| 构建与忽略 | `vite.config.mjs`、`eslint.config.mjs`、`.prettierignore` | Vite 复制 `scoring/` 与 `userscripts/` 到 `dist/`；用户脚本排除在前端 lint / format 之外 | 构建产物 `dist/userscripts/` 与源文件一致 |
+| 测试（前端） | `tests/frontend/scoring-seed.test.mjs`、`scoring-seed-match-c1.test.mjs`、`scoring-viewer-mount.test.mjs`、`scoring-store.test.mjs` | 覆盖种子生成与不变量、C.1 回归（157 行 / 74 启用 / `issues=0`）、弹窗挂载与链接路径、来源透传 | 新增用例与既有用例全部离线通过 |
+| 测试（后端） | `tests/test_scoring.py` | 新增 `test_build_no_change_refreshes_stale_scoring_json`：`--dry-run` 不写、正式运行补齐 `sourceStats`、再次运行幂等 | 只使用临时目录与样例 payload，零联网、零真实凭据 |
+| 测试工具与夹具 | `tests/tools/validate.mjs`、`dictionary.json`、`calibrate.mjs`；`tests/fixtures/*.seed.json` 等 | 将种子校验器 / 校准 CLI 与字典纳入仓库，补充 C.1 基线与迁移夹具 | 使 CI 自包含，不依赖本机 `output/` 目录 |
+
+### 7.3 已知边界（本次不处理）
+
+- `rec.rec`：脚本 V0.6.5 保留 REC 保护（目标停用时只给预览与「需先核对规则」提示，不自动勾选），待后续脚本版本放开自动勾选与改分。
+- Rushing 位置模式：种子为 `By Position`（RB / OTHER 共 18 行），目标 ESPN 若为 `Same for All Positions` 需人工切换并保存；脚本不会代替用户点击 ESPN 保存。
+- IDP / Punt 与停用项差异、部分启用项：脚本仅展示差异与预览，不承诺全部自动出现替换按钮。
+
+### 7.4 合并后的上线核对
+
+1. 合并 `dev → prod` 后执行一次正常同步（或 `sync-now.sh`），`build` 的 `NO_CHANGE` 分支会自动为线上 `scoring.json` 补齐 `sourceStats`；无需再手工重算。
+2. 访问 `https://jumangfantasyfootball.cn/api/data/elite/scoring`，确认返回包含 `sourceStats`（约 58 项）；三盟同理。
+3. 打开站点计分规则弹窗，确认「下载计分种子」可用、「如何运行种子」中的脚本链接可下载 `jffl-scoring.user.js`。
+4. 确认无生产数据回退：本次合并只新增代码与静态资源，不修改线上 `preview-fusion/data/` 运行数据。

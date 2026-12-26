@@ -1,0 +1,1102 @@
+{
+  "format": "JFFL-Seed",
+  "version": 1,
+  "dictionaryVersion": "0.2.1",
+  "source": "ESPN",
+  "sport": "NFL",
+  "coverage": "partial",
+  "hidden": 0,
+  "folds": 0,
+  "modes": [
+    {
+      "group": "Passing",
+      "value": "Same for All Positions"
+    },
+    {
+      "group": "Rushing",
+      "value": "By Position"
+    },
+    {
+      "group": "Receiving",
+      "value": "Same for All Positions"
+    }
+  ],
+  "rules": [
+    {
+      "key": "pass.py",
+      "group": "Passing",
+      "code": "PY",
+      "subject": "pass",
+      "scope": "ALL",
+      "unit": "yard",
+      "per": 1,
+      "condition": null,
+      "options": [
+        "1"
+      ],
+      "points": 0.08,
+      "enabled": true
+    },
+    {
+      "key": "pass.ptd",
+      "group": "Passing",
+      "code": "PTD",
+      "subject": "pass",
+      "scope": "ALL",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 6,
+      "enabled": true
+    },
+    {
+      "key": "pass.int",
+      "group": "Passing",
+      "code": "INT",
+      "subject": "pass",
+      "scope": "ALL",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": -3.5,
+      "enabled": true
+    },
+    {
+      "key": "pass.2pc",
+      "group": "Passing",
+      "code": "2PC",
+      "subject": "pass",
+      "scope": "ALL",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 4,
+      "enabled": true
+    },
+    {
+      "key": "pass.p400",
+      "group": "Passing",
+      "code": "P400",
+      "subject": "pass",
+      "scope": "ALL",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "pass_yards",
+        "period": "game",
+        "min": 400,
+        "max": null
+      },
+      "options": [],
+      "points": 5,
+      "enabled": true
+    },
+    {
+      "key": "pass.sk",
+      "group": "Passing",
+      "code": "SK",
+      "subject": "pass",
+      "scope": "ALL",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": -0.75,
+      "enabled": true
+    },
+    {
+      "key": "rush.ry",
+      "group": "Rushing",
+      "code": "RY",
+      "subject": "rush",
+      "scope": "OTHER",
+      "unit": "yard",
+      "per": 1,
+      "condition": null,
+      "options": [
+        "1"
+      ],
+      "points": 0.16,
+      "enabled": true
+    },
+    {
+      "key": "rush.ry",
+      "group": "Rushing",
+      "code": "RY",
+      "subject": "rush",
+      "scope": "RB",
+      "unit": "yard",
+      "per": 1,
+      "condition": null,
+      "options": [
+        "1"
+      ],
+      "points": 0.2,
+      "enabled": true
+    },
+    {
+      "key": "rush.rtd",
+      "group": "Rushing",
+      "code": "RTD",
+      "subject": "rush",
+      "scope": "OTHER",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 4,
+      "enabled": true
+    },
+    {
+      "key": "rush.rtd",
+      "group": "Rushing",
+      "code": "RTD",
+      "subject": "rush",
+      "scope": "RB",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 4,
+      "enabled": true
+    },
+    {
+      "key": "rush.2pr",
+      "group": "Rushing",
+      "code": "2PR",
+      "subject": "rush",
+      "scope": "OTHER",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 4,
+      "enabled": true
+    },
+    {
+      "key": "rush.2pr",
+      "group": "Rushing",
+      "code": "2PR",
+      "subject": "rush",
+      "scope": "RB",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 4,
+      "enabled": true
+    },
+    {
+      "key": "rec.rey",
+      "group": "Receiving",
+      "code": "REY",
+      "subject": "rec",
+      "scope": "ALL",
+      "unit": "yard",
+      "per": 1,
+      "condition": null,
+      "options": [
+        "1"
+      ],
+      "points": 0.18,
+      "enabled": true
+    },
+    {
+      "key": "rec.rec",
+      "group": "Receiving",
+      "code": "REC",
+      "subject": "rec",
+      "scope": "ALL",
+      "unit": "catch",
+      "per": 1,
+      "condition": null,
+      "options": [
+        "1"
+      ],
+      "points": 1,
+      "enabled": true
+    },
+    {
+      "key": "rec.retd",
+      "group": "Receiving",
+      "code": "RETD",
+      "subject": "rec",
+      "scope": "ALL",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 6,
+      "enabled": true
+    },
+    {
+      "key": "rec.2pre",
+      "group": "Receiving",
+      "code": "2PRE",
+      "subject": "rec",
+      "scope": "ALL",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 4,
+      "enabled": true
+    },
+    {
+      "key": "rec.rey200",
+      "group": "Receiving",
+      "code": "REY200",
+      "subject": "rec",
+      "scope": "ALL",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "rec_yards",
+        "period": "game",
+        "min": 200,
+        "max": null
+      },
+      "options": [],
+      "points": 5,
+      "enabled": true
+    },
+    {
+      "key": "kick.pat",
+      "group": "Kicking",
+      "code": "PAT",
+      "subject": "kick",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 1,
+      "enabled": true
+    },
+    {
+      "key": "kick.patm",
+      "group": "Kicking",
+      "code": "PATM",
+      "subject": "kick",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": -2,
+      "enabled": true
+    },
+    {
+      "key": "kick.fgm",
+      "group": "Kicking",
+      "code": "FGM",
+      "subject": "kick",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": -2,
+      "enabled": true
+    },
+    {
+      "key": "kick.fg0",
+      "group": "Kicking",
+      "code": "FG0",
+      "subject": "kick",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "kick_distance",
+        "period": "kick",
+        "min": 0,
+        "max": 39
+      },
+      "options": [],
+      "points": 3,
+      "enabled": true
+    },
+    {
+      "key": "kick.fg40",
+      "group": "Kicking",
+      "code": "FG40",
+      "subject": "kick",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "kick_distance",
+        "period": "kick",
+        "min": 40,
+        "max": 49
+      },
+      "options": [],
+      "points": 4,
+      "enabled": true
+    },
+    {
+      "key": "kick.fg50",
+      "group": "Kicking",
+      "code": "FG50",
+      "subject": "kick",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "kick_distance",
+        "period": "kick",
+        "min": 50,
+        "max": 59
+      },
+      "options": [],
+      "points": 5,
+      "enabled": true
+    },
+    {
+      "key": "kick.fg60",
+      "group": "Kicking",
+      "code": "FG60",
+      "subject": "kick",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "kick_distance",
+        "period": "kick",
+        "min": 60,
+        "max": null
+      },
+      "options": [],
+      "points": 10,
+      "enabled": true
+    },
+    {
+      "key": "dst.kr",
+      "group": "D/ST",
+      "code": "KR",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "yard",
+      "per": 1,
+      "condition": null,
+      "options": [
+        "1"
+      ],
+      "points": 0.1,
+      "enabled": true
+    },
+    {
+      "key": "dst.pr",
+      "group": "D/ST",
+      "code": "PR",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "yard",
+      "per": 1,
+      "condition": null,
+      "options": [
+        "1"
+      ],
+      "points": 0.05,
+      "enabled": true
+    },
+    {
+      "key": "dst.sk",
+      "group": "D/ST",
+      "code": "SK",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 1,
+      "enabled": true
+    },
+    {
+      "key": "dst.tk",
+      "group": "D/ST",
+      "code": "TK",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 0,
+      "enabled": true
+    },
+    {
+      "key": "dst.blkk",
+      "group": "D/ST",
+      "code": "BLKK",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 2,
+      "enabled": true
+    },
+    {
+      "key": "dst.int",
+      "group": "D/ST",
+      "code": "INT",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 2,
+      "enabled": true
+    },
+    {
+      "key": "dst.fr",
+      "group": "D/ST",
+      "code": "FR",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 2,
+      "enabled": true
+    },
+    {
+      "key": "dst.ff",
+      "group": "D/ST",
+      "code": "FF",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 1,
+      "enabled": true
+    },
+    {
+      "key": "dst.sf",
+      "group": "D/ST",
+      "code": "SF",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 2,
+      "enabled": true
+    },
+    {
+      "key": "dst.pd",
+      "group": "D/ST",
+      "code": "PD",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 0,
+      "enabled": true
+    },
+    {
+      "key": "dst.pa0",
+      "group": "D/ST",
+      "code": "PA0",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "points_allowed",
+        "period": "game",
+        "min": 0,
+        "max": 0
+      },
+      "options": [],
+      "points": 5,
+      "enabled": true
+    },
+    {
+      "key": "dst.pa1",
+      "group": "D/ST",
+      "code": "PA1",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "points_allowed",
+        "period": "game",
+        "min": 1,
+        "max": 6
+      },
+      "options": [],
+      "points": 4,
+      "enabled": true
+    },
+    {
+      "key": "dst.pa7",
+      "group": "D/ST",
+      "code": "PA7",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "points_allowed",
+        "period": "game",
+        "min": 7,
+        "max": 13
+      },
+      "options": [],
+      "points": 3,
+      "enabled": true
+    },
+    {
+      "key": "dst.pa14",
+      "group": "D/ST",
+      "code": "PA14",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "points_allowed",
+        "period": "game",
+        "min": 14,
+        "max": 17
+      },
+      "options": [],
+      "points": 1,
+      "enabled": true
+    },
+    {
+      "key": "dst.pa28",
+      "group": "D/ST",
+      "code": "PA28",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "points_allowed",
+        "period": "game",
+        "min": 28,
+        "max": 34
+      },
+      "options": [],
+      "points": -1,
+      "enabled": true
+    },
+    {
+      "key": "dst.pa35",
+      "group": "D/ST",
+      "code": "PA35",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "points_allowed",
+        "period": "game",
+        "min": 35,
+        "max": 45
+      },
+      "options": [],
+      "points": -3,
+      "enabled": true
+    },
+    {
+      "key": "dst.pa46",
+      "group": "D/ST",
+      "code": "PA46",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "points_allowed",
+        "period": "game",
+        "min": 46,
+        "max": null
+      },
+      "options": [],
+      "points": -5,
+      "enabled": true
+    },
+    {
+      "key": "dst.ya100",
+      "group": "D/ST",
+      "code": "YA100",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "yards_allowed",
+        "period": "game",
+        "min": null,
+        "max": 99
+      },
+      "options": [],
+      "points": 10,
+      "enabled": true
+    },
+    {
+      "key": "dst.ya199",
+      "group": "D/ST",
+      "code": "YA199",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "yards_allowed",
+        "period": "game",
+        "min": 100,
+        "max": 199
+      },
+      "options": [],
+      "points": 7,
+      "enabled": true
+    },
+    {
+      "key": "dst.ya299",
+      "group": "D/ST",
+      "code": "YA299",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "yards_allowed",
+        "period": "game",
+        "min": 200,
+        "max": 299
+      },
+      "options": [],
+      "points": 5,
+      "enabled": true
+    },
+    {
+      "key": "dst.ya399",
+      "group": "D/ST",
+      "code": "YA399",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "yards_allowed",
+        "period": "game",
+        "min": 350,
+        "max": 399
+      },
+      "options": [],
+      "points": -1,
+      "enabled": true
+    },
+    {
+      "key": "dst.ya449",
+      "group": "D/ST",
+      "code": "YA449",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "yards_allowed",
+        "period": "game",
+        "min": 400,
+        "max": 449
+      },
+      "options": [],
+      "points": -4,
+      "enabled": true
+    },
+    {
+      "key": "dst.ya499",
+      "group": "D/ST",
+      "code": "YA499",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "yards_allowed",
+        "period": "game",
+        "min": 450,
+        "max": 499
+      },
+      "options": [],
+      "points": -6,
+      "enabled": true
+    },
+    {
+      "key": "dst.ya549",
+      "group": "D/ST",
+      "code": "YA549",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "yards_allowed",
+        "period": "game",
+        "min": 500,
+        "max": 549
+      },
+      "options": [],
+      "points": -8,
+      "enabled": true
+    },
+    {
+      "key": "dst.ya550",
+      "group": "D/ST",
+      "code": "YA550",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "award",
+      "per": 1,
+      "condition": {
+        "metric": "yards_allowed",
+        "period": "game",
+        "min": 550,
+        "max": null
+      },
+      "options": [],
+      "points": -10,
+      "enabled": true
+    },
+    {
+      "key": "dst.2ptret",
+      "group": "D/ST",
+      "code": "2PTRET",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 4,
+      "enabled": true
+    },
+    {
+      "key": "dst.1psf",
+      "group": "D/ST",
+      "code": "1PSF",
+      "subject": "dst",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 6,
+      "enabled": true
+    },
+    {
+      "key": "misc.kr",
+      "group": "Miscellaneous",
+      "code": "KR",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "yard",
+      "per": 1,
+      "condition": null,
+      "options": [
+        "1"
+      ],
+      "points": 0,
+      "enabled": true
+    },
+    {
+      "key": "misc.pr",
+      "group": "Miscellaneous",
+      "code": "PR",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "yard",
+      "per": 1,
+      "condition": null,
+      "options": [
+        "1"
+      ],
+      "points": 0,
+      "enabled": true
+    },
+    {
+      "key": "misc.krtd",
+      "group": "Miscellaneous",
+      "code": "KRTD",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 6,
+      "enabled": true
+    },
+    {
+      "key": "misc.prtd",
+      "group": "Miscellaneous",
+      "code": "PRTD",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 6,
+      "enabled": true
+    },
+    {
+      "key": "misc.ftd",
+      "group": "Miscellaneous",
+      "code": "FTD",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 6,
+      "enabled": true
+    },
+    {
+      "key": "misc.fum",
+      "group": "Miscellaneous",
+      "code": "FUM",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": -2,
+      "enabled": true
+    },
+    {
+      "key": "misc.fuml",
+      "group": "Miscellaneous",
+      "code": "FUML",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": -2,
+      "enabled": true
+    },
+    {
+      "key": "misc.inttd",
+      "group": "Miscellaneous",
+      "code": "INTTD",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 6,
+      "enabled": true
+    },
+    {
+      "key": "misc.frtd",
+      "group": "Miscellaneous",
+      "code": "FRTD",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 6,
+      "enabled": true
+    },
+    {
+      "key": "misc.blkkrtd",
+      "group": "Miscellaneous",
+      "code": "BLKKRTD",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 6,
+      "enabled": true
+    },
+    {
+      "key": "misc.2ptret",
+      "group": "Miscellaneous",
+      "code": "2PTRET",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 2,
+      "enabled": true
+    },
+    {
+      "key": "misc.1psf",
+      "group": "Miscellaneous",
+      "code": "1PSF",
+      "subject": "misc",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 1,
+      "enabled": true
+    },
+    {
+      "key": "idp.sk",
+      "group": "Defensive Players",
+      "code": "SK",
+      "subject": "idp",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 5,
+      "enabled": true
+    },
+    {
+      "key": "idp.tk",
+      "group": "Defensive Players",
+      "code": "TK",
+      "subject": "idp",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 0.5,
+      "enabled": true
+    },
+    {
+      "key": "idp.blkk",
+      "group": "Defensive Players",
+      "code": "BLKK",
+      "subject": "idp",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 4,
+      "enabled": true
+    },
+    {
+      "key": "idp.int",
+      "group": "Defensive Players",
+      "code": "INT",
+      "subject": "idp",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 10,
+      "enabled": true
+    },
+    {
+      "key": "idp.fr",
+      "group": "Defensive Players",
+      "code": "FR",
+      "subject": "idp",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 8,
+      "enabled": true
+    },
+    {
+      "key": "idp.ff",
+      "group": "Defensive Players",
+      "code": "FF",
+      "subject": "idp",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 6,
+      "enabled": true
+    },
+    {
+      "key": "idp.sf",
+      "group": "Defensive Players",
+      "code": "SF",
+      "subject": "idp",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 8,
+      "enabled": true
+    },
+    {
+      "key": "idp.tka",
+      "group": "Defensive Players",
+      "code": "TKA",
+      "subject": "idp",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 0.55,
+      "enabled": true
+    },
+    {
+      "key": "idp.tks",
+      "group": "Defensive Players",
+      "code": "TKS",
+      "subject": "idp",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 1.5,
+      "enabled": true
+    },
+    {
+      "key": "idp.pd",
+      "group": "Defensive Players",
+      "code": "PD",
+      "subject": "idp",
+      "scope": "UNSPECIFIED",
+      "unit": "event",
+      "per": 1,
+      "condition": null,
+      "options": [],
+      "points": 3.5,
+      "enabled": true
+    }
+  ],
+  "meta": {
+    "name": "巨蟒橄榄球范特西精英盟 · 2026 计分规则",
+    "description": "JFFL 网站 69 项已核验规则导出；种子 73 行，待核对 3 项；仅覆盖已确认规则，非完整 ESPN 克隆，导入前请备份。"
+  }
+}

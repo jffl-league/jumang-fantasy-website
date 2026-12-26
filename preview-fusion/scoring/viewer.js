@@ -84,13 +84,35 @@
     }
     return out;
   }
-  function mount(current, season, base = '../', load = root.JFFLScoringStore.get) {
+  const USERSCRIPT_VERSION = '0.6.5';
+  const USERSCRIPT_PATH = 'userscripts/jffl-scoring.user.js';
+  function mount(
+    initialCurrent,
+    initialSeason,
+    initialBase = '../',
+    load = root.JFFLScoringStore.get
+  ) {
     if (!document.querySelector('#sr-view'))
       document.body.insertAdjacentHTML(
         'beforeend',
         `        <dialog id="sr-view" aria-labelledby="sr-title">
           <div class="sr-heading"><strong id="sr-title">计分规则</strong><button type="button" id="sr-close">关闭</button></div>
-          <p id="sr-source" role="status"></p>
+          <div class="sr-status-row">
+            <p id="sr-source" role="status"></p>
+            <button type="button" id="sr-seed-download" aria-label="下载计分种子" disabled>下载计分种子</button>
+          </div>
+          <details id="sr-seed-help">
+            <summary>如何运行种子</summary>
+            <ol class="sr-seed-steps">
+              <li>先安装浏览器油猴扩展 Tampermonkey，再<a id="sr-userscript-link" href="./${USERSCRIPT_PATH}" rel="noopener">下载油猴脚本 V${USERSCRIPT_VERSION}</a>；点击 .user.js 链接后按提示确认安装。</li>
+              <li>点击上方「下载计分种子」，保存 .seed.json 文件。</li>
+              <li>打开 ESPN 目标联盟的计分设置并展开各组；在 JFFL 计分迁移面板选择「导入」，打开刚下载的种子文件。</li>
+              <li>先备份并核对差异，再确认应用；脚本不会点击保存，需人工核对后点击 ESPN 保存。</li>
+            </ol>
+          </details>
+          <p id="sr-seed-status" role="status" hidden></p>
+          <div id="sr-seed-issues" hidden></div>
+          <button type="button" id="sr-seed-retry" hidden>重试加载规则</button>
           <div class="sr-controls">
             <input type="search" aria-label="搜索计分规则" placeholder="搜索中文或英文项目" />
             <button type="button" id="sr-toggle">全部展开</button>
@@ -105,8 +127,169 @@
     const list = dialog.querySelector('#sr-list');
     const search = dialog.querySelector('input');
     const toggle = dialog.querySelector('#sr-toggle');
+    const seedBtn = dialog.querySelector('#sr-seed-download');
+    const seedStatus = dialog.querySelector('#sr-seed-status');
+    const seedIssues = dialog.querySelector('#sr-seed-issues');
+    const seedRetry = dialog.querySelector('#sr-seed-retry');
+    const userscriptLink = dialog.querySelector('#sr-userscript-link');
+    if (dialog.dataset.mounted) {
+      dialog._jfflRuleViewerContext?.(initialCurrent, initialSeason, initialBase);
+      return;
+    }
+    dialog.dataset.mounted = 'true';
+    let current = initialCurrent;
+    let season = initialSeason;
+    let base = initialBase;
+    const seed = root.JFFLSeed;
+    function updateUserscriptLink() {
+      if (!userscriptLink) return;
+      try {
+        const url = new URL(base + USERSCRIPT_PATH, document.baseURI);
+        if (typeof location === 'undefined' || url.origin === location.origin)
+          userscriptLink.href = url.href;
+      } catch (_err) {
+        userscriptLink.href = USERSCRIPT_PATH;
+      }
+    }
+    updateUserscriptLink();
     let rules = {},
-      request;
+      request,
+      profile = null,
+      seedToken = 0,
+      mappingCache = null;
+    function seedContext(info) {
+      return {
+        slug: info.slug,
+        season,
+        name: info.name || info.shortName || info.slug,
+        leagueId: profile?.leagueId ?? info.leagueId,
+      };
+    }
+    function updateSeedButton() {
+      if (!seedBtn) return;
+      const ctx = seedContext(current());
+      const problem = seed?.sourceProblem(profile, ctx);
+      seedBtn.disabled = !!problem;
+      seedBtn.setAttribute('aria-label', '下载' + ctx.name + ' ' + season + ' 计分种子');
+      seedRetry.hidden = !problem || !dialog.open;
+      if (problem && !seedStatus.textContent.startsWith('已请求下载')) {
+        seedStatus.hidden = false;
+        seedStatus.textContent = problem + '，暂不可下载。';
+      } else if (!problem && seedStatus.textContent.endsWith('，暂不可下载。')) {
+        seedStatus.hidden = true;
+        seedStatus.textContent = '';
+      }
+    }
+    function loadMapping() {
+      if (mappingCache) return mappingCache;
+      const url = new URL(base + 'scoring/', document.baseURI);
+      if (url.origin !== location.origin) return Promise.reject(Error('Invalid path'));
+      mappingCache = Promise.all([
+        fetch(new URL('seed-dictionary.json', url), { cache: 'no-cache' }).then((r) => {
+          if (!r.ok) throw Error('结构字典加载失败');
+          return r.json();
+        }),
+        fetch(new URL('seed-map.json', url), { cache: 'no-cache' }).then((r) => {
+          if (!r.ok) throw Error('映射表加载失败');
+          return r.json();
+        }),
+      ])
+        .then(([dictionary, map]) => ({
+          dictionaryVersion: map.dictionaryVersion,
+          dictionary,
+          candidateMap: map.candidateMap,
+          statMapping: map.statMapping,
+          optionsByKey: map.optionsByKey,
+        }))
+        .catch((err) => {
+          mappingCache = null;
+          throw err;
+        });
+      return mappingCache;
+    }
+    function showIssues(result, ctx, token) {
+      seedIssues.replaceChildren();
+      seedIssues.hidden = false;
+      add(
+        seedIssues,
+        'strong',
+        result.stats.unresolvedSourceItems +
+          ' 个网站项目涉及 ' +
+          result.issues.length +
+          ' 行 ESPN 规则，源状态未确认，已排除：'
+      );
+      const ul = add(seedIssues, 'ul', '');
+      for (const issue of result.issues) {
+        const li = add(ul, 'li', '');
+        add(
+          li,
+          'b',
+          (issue.sourceKey || issue.key || '未知项') + (issue.key ? ' → ' + issue.key : '')
+        );
+        add(li, 'span', '原因：' + issue.reason + '；影响：' + issue.impact);
+      }
+      const confirm = add(
+        seedIssues,
+        'button',
+        '仅下载已确认项（' + result.stats.outputRows + ' 行 · -partial）'
+      );
+      confirm.type = 'button';
+      confirm.className = 'sr-seed-confirm';
+      confirm.onclick = () => {
+        if (token !== seedToken || !dialog.open || profile !== result.profile) return;
+        try {
+          seed.downloadSeed(result.seed, result.filename);
+          seedStatus.hidden = false;
+          seedStatus.textContent = seed.seedStatusMessage(ctx.name, ctx.season, result.stats);
+        } catch (err) {
+          seedStatus.hidden = false;
+          seedStatus.textContent = '下载失败：' + err.message;
+        }
+      };
+    }
+    async function handleSeedDownload() {
+      const ctx = seedContext(current());
+      const locked = profile;
+      const problem = seed?.sourceProblem(locked, ctx);
+      if (!seed || problem) {
+        seedStatus.hidden = false;
+        seedStatus.textContent = problem || '计分规则尚未加载';
+        return;
+      }
+      const token = ++seedToken;
+      seedBtn.disabled = true;
+      seedIssues.hidden = true;
+      seedIssues.replaceChildren();
+      seedStatus.hidden = false;
+      seedStatus.textContent = '正在生成计分种子…';
+      try {
+        const mapping = await loadMapping();
+        const stillValid = () =>
+          token === seedToken &&
+          dialog.open &&
+          current().slug === ctx.slug &&
+          season === ctx.season &&
+          profile === locked &&
+          seed.sourceProblem(locked, ctx) === null;
+        if (!stillValid()) return;
+        const result = seed.buildScoringSeed(ctx, locked, mapping);
+        if (!stillValid()) return;
+        result.profile = locked;
+        if (result.issues.length) {
+          seedStatus.textContent =
+            '发现 ' + result.issues.length + ' 项待核对，请确认后再下载已确认项。';
+          showIssues(result, ctx, token);
+          return;
+        }
+        seed.downloadSeed(result.seed, result.filename);
+        seedStatus.textContent = seed.seedStatusMessage(ctx.name, ctx.season, result.stats);
+      } catch (err) {
+        if (token !== seedToken) return;
+        seedStatus.textContent = '生成种子失败：' + err.message;
+      } finally {
+        if (token === seedToken) updateSeedButton();
+      }
+    }
     function add(parent, tag, text) {
       const node = document.createElement(tag);
       node.textContent = text;
@@ -139,10 +322,30 @@
       toggle.textContent = expand ? '全部收起' : '全部展开';
     };
     dialog.querySelector('#sr-close').onclick = () => dialog.close();
-    dialog.onclose = () => request?.abort();
+    dialog.onclose = () => {
+      request?.abort();
+      seedToken++;
+      profile = null;
+      seedIssues.hidden = true;
+      seedIssues.replaceChildren();
+      seedStatus.hidden = true;
+      seedStatus.textContent = '';
+      seedRetry.hidden = true;
+      updateSeedButton();
+    };
+    seedBtn.onclick = () => void handleSeedDownload();
+    seedRetry.onclick = () => {
+      seedStatus.hidden = true;
+      seedStatus.textContent = '';
+      void refresh(true);
+    };
     open.disabled = false;
     open.onclick = () => {
       search.value = '';
+      seedStatus.hidden = true;
+      seedStatus.textContent = '';
+      seedIssues.hidden = true;
+      seedIssues.replaceChildren();
       dialog.showModal();
       search.focus();
       void refresh();
@@ -154,6 +357,16 @@
       dialog.dataset.refreshBound = 'true';
     }
     dialog.refreshRules = refresh;
+    dialog._jfflRuleViewerContext = (nextCurrent, nextSeason, nextBase) => {
+      const changed = current().slug !== nextCurrent().slug || season !== nextSeason;
+      current = nextCurrent;
+      season = nextSeason;
+      base = nextBase;
+      updateUserscriptLink();
+      if (changed && dialog.open) void refresh(true);
+      else updateSeedButton();
+    };
+    updateSeedButton();
     async function refresh(force = false) {
       const info = current();
       dialog.querySelector('#sr-title').textContent =
@@ -161,7 +374,14 @@
       const controller = new AbortController();
       request = controller;
       rules = {};
+      profile = null;
+      seedToken++;
       list.replaceChildren();
+      seedIssues.hidden = true;
+      seedIssues.replaceChildren();
+      seedStatus.hidden = true;
+      seedStatus.textContent = '';
+      updateSeedButton();
       source.textContent = '正在读取本盟规则…';
       function show(selected) {
         if (
@@ -176,7 +396,9 @@
           Object.keys(rules).length === Object.keys(selected.rules).length &&
           Object.entries(rules).every(([k, v]) => selected.rules[k] === v);
         rules = selected.rules;
+        profile = selected;
         source.textContent = Object.keys(rules).length + ' 项 · ' + selected.source;
+        updateSeedButton();
         if (!same || !list.children.length) render();
       }
       show(await load(info, season, base, { preview: show, force }));

@@ -50,11 +50,103 @@
   min-width: 110px;
   width: 0;
 }
+.sr-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 #sr-source {
   font-size: 13px;
   color: #b9cde5;
   line-height: 1.6;
   margin: 10px 0 16px;
+}
+#sr-seed-download {
+  color: #62dfb0;
+  border-color: #2e7d63;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#sr-seed-download:hover:not(:disabled) {
+  border-color: #62dfb0;
+}
+#sr-seed-download:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+#sr-seed-help {
+  font-size: 13px;
+  color: #b9cde5;
+  background: var(--atlas-ring-odd, #152338);
+  border: 1px solid var(--atlas-card-border, #2b3850);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin: -6px 0 12px;
+}
+#sr-seed-help summary,
+#sr-seed-retry {
+  color: #91d6ff;
+  cursor: pointer;
+}
+#sr-seed-help summary {
+  font-weight: 700;
+}
+.sr-seed-steps {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+.sr-seed-steps li + li {
+  margin-top: 5px;
+}
+#sr-userscript-link {
+  color: #62dfb0;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+#sr-userscript-link:hover {
+  color: #8ff0cb;
+}
+#sr-seed-status {
+  font-size: 13px;
+  color: #62dfb0;
+  margin: 0 0 10px;
+}
+#sr-seed-issues {
+  font-size: 13px;
+  color: #ffd08a;
+  background: var(--atlas-ring-odd, #152338);
+  border: 1px solid #6b5835;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+}
+#sr-seed-issues ul {
+  margin: 8px 0;
+  padding-left: 20px;
+  max-height: 24dvh;
+  overflow: auto;
+}
+#sr-seed-issues li {
+  margin-bottom: 6px;
+  line-height: 1.5;
+}
+#sr-seed-issues li span {
+  display: block;
+  color: #b9cde5;
+}
+#sr-seed-issues .sr-seed-confirm,
+#sr-seed-retry {
+  color: #62dfb0;
+  border-color: #2e7d63;
+  margin-top: 6px;
+}
+#sr-seed-retry {
+  margin: 0 0 10px;
 }
 #sr-list {
   height: 55dvh;
@@ -108,5 +200,12 @@
   #sr-view {
     inset: 0 auto auto 0;
     margin: 2vw auto auto 2vw;
+  }
+  .sr-status-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #sr-source {
+    margin-bottom: 2px;
   }
 }

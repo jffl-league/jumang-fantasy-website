@@ -140,8 +140,9 @@
       }
       if (meta.unchanged && old) doc = old.doc;
       if (!matches(entry, doc)) throw Error('Invalid scoring');
-      const { leagueId, leagueSlug, season, rules } = doc;
+      const { leagueId, leagueSlug, season, rules, sourceStats } = doc;
       const clean = { leagueId, leagueSlug, season, rules };
+      if (Array.isArray(sourceStats)) clean.sourceStats = sourceStats;
       save(key, { time: now(), etag: meta.etag, doc: clean });
       return {
         doc: clean,
@@ -155,10 +156,12 @@
         const result = resolve(info, season, entry, doc, archive);
         if (label && doc && result.rules === doc.rules)
           result.source = result.source.replace('联盟配置 · scoring.json', label);
+        if (doc && result.rules === doc.rules && Array.isArray(doc.sourceStats))
+          result.sourceStats = doc.sourceStats;
         return { ...result, slug: info.slug, season };
       }
       if (!entry || entry.season !== season || entry.leagueId == null) return profile(null);
-      const key = 'jffl:scoring:v1:' + JSON.stringify([season, entry.slug, String(entry.leagueId)]);
+      const key = 'jffl:scoring:v2:' + JSON.stringify([season, entry.slug, String(entry.leagueId)]);
       const old = cached(key, entry);
       if (old && !pending.has(key) && !options.force && now() - old.time < 60000)
         return profile(

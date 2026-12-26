@@ -1,0 +1,1102 @@
+{
+  "version": 2,
+  "dictionaryVersion": "0.2.1",
+  "optionsByKey": {
+    "dst.sk": ["1"],
+    "dst.tk": ["1"],
+    "idp.sk": ["1"],
+    "idp.tk": ["1"]
+  },
+  "statMapping": {
+    "3": "Pass Yds",
+    "4": "Pass TD",
+    "18": "Pass 400+ Bonus",
+    "19": "Pass 2PT",
+    "20": "Pass INT",
+    "64": "QB Sacked",
+    "24": "Rush Yds",
+    "25": "Rush TD",
+    "26": "Rush 2PT",
+    "42": "Rec Yds",
+    "43": "Rec TD",
+    "44": "Rec 2PT",
+    "53": "Reception (PPR)",
+    "57": "Rec 200+ Bonus",
+    "63": "Fumble Rec TD",
+    "68": "Fumble",
+    "72": "Fumble Lost",
+    "86": "PAT Made",
+    "88": "PAT Missed",
+    "85": "FG Missed",
+    "80": "FG Made (0-39 yds)",
+    "77": "FG Made (40-49 yds)",
+    "198": "FG Made (50-59 yds)",
+    "201": "FG Made (60+ yds)",
+    "108": "Solo Tackles",
+    "107": "Assisted Tackles",
+    "109": "Total Tackles",
+    "99": "Sacks",
+    "113": "Passes Defended",
+    "95": "Def INT",
+    "106": "Forced Fumble",
+    "96": "Fumble Rec",
+    "98": "Safety",
+    "97": "Blocked Kick",
+    "103": "INT Return TD",
+    "104": "Fumble Return TD",
+    "93": "Blocked Kick Return TD",
+    "101": "KR TD",
+    "102": "PR TD",
+    "114": "Kickoff Return Yds",
+    "115": "Punt Return Yds",
+    "206": "Def 2PT Return",
+    "209": "Def 1PT Safety",
+    "89": "D/ST 0 Pts Allowed",
+    "90": "D/ST 1-6 Pts Allowed",
+    "91": "D/ST 7-13 Pts Allowed",
+    "92": "D/ST 14-17 Pts Allowed",
+    "122": "D/ST 18-27 Pts Allowed",
+    "123": "D/ST 28-34 Pts Allowed",
+    "124": "D/ST 35-45 Pts Allowed",
+    "125": "D/ST 46+ Pts Allowed",
+    "128": "D/ST <100 Yds Allowed",
+    "129": "D/ST 100-199 Yds Allowed",
+    "130": "D/ST 200-299 Yds Allowed",
+    "131": "D/ST 300-349 Yds Allowed",
+    "132": "D/ST 350-399 Yds Allowed",
+    "133": "D/ST 400-449 Yds Allowed",
+    "134": "D/ST 450-499 Yds Allowed",
+    "135": "D/ST 500-549 Yds Allowed",
+    "136": "D/ST 550+ Yds Allowed"
+  },
+  "candidateMap": {
+    "Pass Yds": [
+      {
+        "key": "pass.py",
+        "group": "Passing",
+        "code": "PY",
+        "subject": "pass",
+        "scope": "ALL",
+        "unit": "yard",
+        "per": 1,
+        "condition": null,
+        "options": ["1"]
+      }
+    ],
+    "Pass TD": [
+      {
+        "key": "pass.ptd",
+        "group": "Passing",
+        "code": "PTD",
+        "subject": "pass",
+        "scope": "ALL",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Pass 400+ Bonus": [
+      {
+        "key": "pass.p400",
+        "group": "Passing",
+        "code": "P400",
+        "subject": "pass",
+        "scope": "ALL",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "pass_yards",
+          "period": "game",
+          "min": 400,
+          "max": null
+        },
+        "options": []
+      }
+    ],
+    "Pass 2PT": [
+      {
+        "key": "pass.2pc",
+        "group": "Passing",
+        "code": "2PC",
+        "subject": "pass",
+        "scope": "ALL",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Pass INT": [
+      {
+        "key": "pass.int",
+        "group": "Passing",
+        "code": "INT",
+        "subject": "pass",
+        "scope": "ALL",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "QB Sacked": [
+      {
+        "key": "pass.sk",
+        "group": "Passing",
+        "code": "SK",
+        "subject": "pass",
+        "scope": "ALL",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Rush Yds (RB)": [
+      {
+        "key": "rush.ry",
+        "group": "Rushing",
+        "code": "RY",
+        "subject": "rush",
+        "scope": "RB",
+        "unit": "yard",
+        "per": 1,
+        "condition": null,
+        "options": ["1"]
+      }
+    ],
+    "Rush Yds (Other)": [
+      {
+        "key": "rush.ry",
+        "group": "Rushing",
+        "code": "RY",
+        "subject": "rush",
+        "scope": "OTHER",
+        "unit": "yard",
+        "per": 1,
+        "condition": null,
+        "options": ["1"]
+      }
+    ],
+    "Rush TD": [
+      {
+        "key": "rush.rtd",
+        "group": "Rushing",
+        "code": "RTD",
+        "subject": "rush",
+        "scope": "OTHER",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Rush 2PT": [
+      {
+        "key": "rush.2pr",
+        "group": "Rushing",
+        "code": "2PR",
+        "subject": "rush",
+        "scope": "OTHER",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Rec Yds": [
+      {
+        "key": "rec.rey",
+        "group": "Receiving",
+        "code": "REY",
+        "subject": "rec",
+        "scope": "ALL",
+        "unit": "yard",
+        "per": 1,
+        "condition": null,
+        "options": ["1"]
+      }
+    ],
+    "Rec TD": [
+      {
+        "key": "rec.retd",
+        "group": "Receiving",
+        "code": "RETD",
+        "subject": "rec",
+        "scope": "ALL",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Rec 2PT": [
+      {
+        "key": "rec.2pre",
+        "group": "Receiving",
+        "code": "2PRE",
+        "subject": "rec",
+        "scope": "ALL",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Reception (PPR)": [
+      {
+        "key": "rec.rec",
+        "group": "Receiving",
+        "code": "REC",
+        "subject": "rec",
+        "scope": "ALL",
+        "unit": "catch",
+        "per": 1,
+        "condition": null,
+        "options": ["1"]
+      }
+    ],
+    "Rec 200+ Bonus": [
+      {
+        "key": "rec.rey200",
+        "group": "Receiving",
+        "code": "REY200",
+        "subject": "rec",
+        "scope": "ALL",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "rec_yards",
+          "period": "game",
+          "min": 200,
+          "max": null
+        },
+        "options": []
+      }
+    ],
+    "Fumble Rec TD": [
+      {
+        "key": "misc.ftd",
+        "group": "Miscellaneous",
+        "code": "FTD",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Fumble": [
+      {
+        "key": "misc.fum",
+        "group": "Miscellaneous",
+        "code": "FUM",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Fumble Lost": [
+      {
+        "key": "misc.fuml",
+        "group": "Miscellaneous",
+        "code": "FUML",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "PAT Made": [
+      {
+        "key": "kick.pat",
+        "group": "Kicking",
+        "code": "PAT",
+        "subject": "kick",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "PAT Missed": [
+      {
+        "key": "kick.patm",
+        "group": "Kicking",
+        "code": "PATM",
+        "subject": "kick",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "FG Missed": [
+      {
+        "key": "kick.fgm",
+        "group": "Kicking",
+        "code": "FGM",
+        "subject": "kick",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "FG Made (0-39 yds)": [
+      {
+        "key": "kick.fg0",
+        "group": "Kicking",
+        "code": "FG0",
+        "subject": "kick",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "kick_distance",
+          "period": "kick",
+          "min": 0,
+          "max": 39
+        },
+        "options": []
+      }
+    ],
+    "FG Made (40-49 yds)": [
+      {
+        "key": "kick.fg40",
+        "group": "Kicking",
+        "code": "FG40",
+        "subject": "kick",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "kick_distance",
+          "period": "kick",
+          "min": 40,
+          "max": 49
+        },
+        "options": []
+      }
+    ],
+    "FG Made (50-59 yds)": [
+      {
+        "key": "kick.fg50",
+        "group": "Kicking",
+        "code": "FG50",
+        "subject": "kick",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "kick_distance",
+          "period": "kick",
+          "min": 50,
+          "max": 59
+        },
+        "options": []
+      }
+    ],
+    "FG Made (60+ yds)": [
+      {
+        "key": "kick.fg60",
+        "group": "Kicking",
+        "code": "FG60",
+        "subject": "kick",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "kick_distance",
+          "period": "kick",
+          "min": 60,
+          "max": null
+        },
+        "options": []
+      }
+    ],
+    "Solo Tackles": [
+      {
+        "key": "idp.tks",
+        "group": "Defensive Players",
+        "code": "TKS",
+        "subject": "idp",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Assisted Tackles": [
+      {
+        "key": "idp.tka",
+        "group": "Defensive Players",
+        "code": "TKA",
+        "subject": "idp",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Total Tackles": [
+      {
+        "key": "idp.tk",
+        "group": "Defensive Players",
+        "code": "TK",
+        "subject": "idp",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": ["1"]
+      }
+    ],
+    "Sacks": [
+      {
+        "key": "idp.sk",
+        "group": "Defensive Players",
+        "code": "SK",
+        "subject": "idp",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": ["1"]
+      }
+    ],
+    "Passes Defended": [
+      {
+        "key": "idp.pd",
+        "group": "Defensive Players",
+        "code": "PD",
+        "subject": "idp",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Def INT": [
+      {
+        "key": "idp.int",
+        "group": "Defensive Players",
+        "code": "INT",
+        "subject": "idp",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Forced Fumble": [
+      {
+        "key": "idp.ff",
+        "group": "Defensive Players",
+        "code": "FF",
+        "subject": "idp",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Fumble Rec": [
+      {
+        "key": "idp.fr",
+        "group": "Defensive Players",
+        "code": "FR",
+        "subject": "idp",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Safety": [
+      {
+        "key": "idp.sf",
+        "group": "Defensive Players",
+        "code": "SF",
+        "subject": "idp",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Blocked Kick": [
+      {
+        "key": "idp.blkk",
+        "group": "Defensive Players",
+        "code": "BLKK",
+        "subject": "idp",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "INT Return TD": [
+      {
+        "key": "misc.inttd",
+        "group": "Miscellaneous",
+        "code": "INTTD",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Fumble Return TD": [
+      {
+        "key": "misc.frtd",
+        "group": "Miscellaneous",
+        "code": "FRTD",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Def 2PT Return": [
+      {
+        "key": "misc.2ptret",
+        "group": "Miscellaneous",
+        "code": "2PTRET",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Def 1PT Safety": [
+      {
+        "key": "misc.1psf",
+        "group": "Miscellaneous",
+        "code": "1PSF",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "D/ST Sacks": [
+      {
+        "key": "dst.sk",
+        "group": "D/ST",
+        "code": "SK",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": ["1"]
+      }
+    ],
+    "D/ST Def INT": [
+      {
+        "key": "dst.int",
+        "group": "D/ST",
+        "code": "INT",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "D/ST Forced Fumble": [
+      {
+        "key": "dst.ff",
+        "group": "D/ST",
+        "code": "FF",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "D/ST Fumble Rec": [
+      {
+        "key": "dst.fr",
+        "group": "D/ST",
+        "code": "FR",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "D/ST Safety": [
+      {
+        "key": "dst.sf",
+        "group": "D/ST",
+        "code": "SF",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "D/ST Blocked Kick": [
+      {
+        "key": "dst.blkk",
+        "group": "D/ST",
+        "code": "BLKK",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Blocked Kick Return TD": [
+      {
+        "key": "misc.blkkrtd",
+        "group": "Miscellaneous",
+        "code": "BLKKRTD",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "KR TD": [
+      {
+        "key": "misc.krtd",
+        "group": "Miscellaneous",
+        "code": "KRTD",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "PR TD": [
+      {
+        "key": "misc.prtd",
+        "group": "Miscellaneous",
+        "code": "PRTD",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "Kickoff Return Yds": [
+      {
+        "key": "misc.kr",
+        "group": "Miscellaneous",
+        "code": "KR",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "yard",
+        "per": 1,
+        "condition": null,
+        "options": ["1"]
+      }
+    ],
+    "Punt Return Yds": [
+      {
+        "key": "misc.pr",
+        "group": "Miscellaneous",
+        "code": "PR",
+        "subject": "misc",
+        "scope": "UNSPECIFIED",
+        "unit": "yard",
+        "per": 1,
+        "condition": null,
+        "options": ["1"]
+      }
+    ],
+    "D/ST Def 2PT Return": [
+      {
+        "key": "dst.2ptret",
+        "group": "D/ST",
+        "code": "2PTRET",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "D/ST Def 1PT Safety": [
+      {
+        "key": "dst.1psf",
+        "group": "D/ST",
+        "code": "1PSF",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "event",
+        "per": 1,
+        "condition": null,
+        "options": []
+      }
+    ],
+    "D/ST 0 Pts Allowed": [
+      {
+        "key": "dst.pa0",
+        "group": "D/ST",
+        "code": "PA0",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "points_allowed",
+          "period": "game",
+          "min": 0,
+          "max": 0
+        },
+        "options": []
+      }
+    ],
+    "D/ST 1-6 Pts Allowed": [
+      {
+        "key": "dst.pa1",
+        "group": "D/ST",
+        "code": "PA1",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "points_allowed",
+          "period": "game",
+          "min": 1,
+          "max": 6
+        },
+        "options": []
+      }
+    ],
+    "D/ST 7-13 Pts Allowed": [
+      {
+        "key": "dst.pa7",
+        "group": "D/ST",
+        "code": "PA7",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "points_allowed",
+          "period": "game",
+          "min": 7,
+          "max": 13
+        },
+        "options": []
+      }
+    ],
+    "D/ST 14-17 Pts Allowed": [
+      {
+        "key": "dst.pa14",
+        "group": "D/ST",
+        "code": "PA14",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "points_allowed",
+          "period": "game",
+          "min": 14,
+          "max": 17
+        },
+        "options": []
+      }
+    ],
+    "D/ST 18-27 Pts Allowed": [
+      {
+        "key": "dst.pa18",
+        "group": "D/ST",
+        "code": "PA18",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "points_allowed",
+          "period": "game",
+          "min": 18,
+          "max": 21
+        },
+        "options": []
+      },
+      {
+        "key": "dst.pa22",
+        "group": "D/ST",
+        "code": "PA22",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "points_allowed",
+          "period": "game",
+          "min": 22,
+          "max": 27
+        },
+        "options": []
+      }
+    ],
+    "D/ST 28-34 Pts Allowed": [
+      {
+        "key": "dst.pa28",
+        "group": "D/ST",
+        "code": "PA28",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "points_allowed",
+          "period": "game",
+          "min": 28,
+          "max": 34
+        },
+        "options": []
+      }
+    ],
+    "D/ST 35-45 Pts Allowed": [
+      {
+        "key": "dst.pa35",
+        "group": "D/ST",
+        "code": "PA35",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "points_allowed",
+          "period": "game",
+          "min": 35,
+          "max": 45
+        },
+        "options": []
+      }
+    ],
+    "D/ST 46+ Pts Allowed": [
+      {
+        "key": "dst.pa46",
+        "group": "D/ST",
+        "code": "PA46",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "points_allowed",
+          "period": "game",
+          "min": 46,
+          "max": null
+        },
+        "options": []
+      }
+    ],
+    "D/ST <100 Yds Allowed": [
+      {
+        "key": "dst.ya100",
+        "group": "D/ST",
+        "code": "YA100",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "yards_allowed",
+          "period": "game",
+          "min": null,
+          "max": 99
+        },
+        "options": []
+      }
+    ],
+    "D/ST 100-199 Yds Allowed": [
+      {
+        "key": "dst.ya199",
+        "group": "D/ST",
+        "code": "YA199",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "yards_allowed",
+          "period": "game",
+          "min": 100,
+          "max": 199
+        },
+        "options": []
+      }
+    ],
+    "D/ST 200-299 Yds Allowed": [
+      {
+        "key": "dst.ya299",
+        "group": "D/ST",
+        "code": "YA299",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "yards_allowed",
+          "period": "game",
+          "min": 200,
+          "max": 299
+        },
+        "options": []
+      }
+    ],
+    "D/ST 300-349 Yds Allowed": [
+      {
+        "key": "dst.ya349",
+        "group": "D/ST",
+        "code": "YA349",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "yards_allowed",
+          "period": "game",
+          "min": 300,
+          "max": 349
+        },
+        "options": []
+      }
+    ],
+    "D/ST 350-399 Yds Allowed": [
+      {
+        "key": "dst.ya399",
+        "group": "D/ST",
+        "code": "YA399",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "yards_allowed",
+          "period": "game",
+          "min": 350,
+          "max": 399
+        },
+        "options": []
+      }
+    ],
+    "D/ST 400-449 Yds Allowed": [
+      {
+        "key": "dst.ya449",
+        "group": "D/ST",
+        "code": "YA449",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "yards_allowed",
+          "period": "game",
+          "min": 400,
+          "max": 449
+        },
+        "options": []
+      }
+    ],
+    "D/ST 450-499 Yds Allowed": [
+      {
+        "key": "dst.ya499",
+        "group": "D/ST",
+        "code": "YA499",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "yards_allowed",
+          "period": "game",
+          "min": 450,
+          "max": 499
+        },
+        "options": []
+      }
+    ],
+    "D/ST 500-549 Yds Allowed": [
+      {
+        "key": "dst.ya549",
+        "group": "D/ST",
+        "code": "YA549",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "yards_allowed",
+          "period": "game",
+          "min": 500,
+          "max": 549
+        },
+        "options": []
+      }
+    ],
+    "D/ST 550+ Yds Allowed": [
+      {
+        "key": "dst.ya550",
+        "group": "D/ST",
+        "code": "YA550",
+        "subject": "dst",
+        "scope": "UNSPECIFIED",
+        "unit": "award",
+        "per": 1,
+        "condition": {
+          "metric": "yards_allowed",
+          "period": "game",
+          "min": 550,
+          "max": null
+        },
+        "options": []
+      }
+    ]
+  }
+}
