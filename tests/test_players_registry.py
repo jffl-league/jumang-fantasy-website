@@ -30,7 +30,25 @@ def _assert_subset(actual: dict[str, Any], expected: dict[str, Any], label: str 
             raise AssertionError(f"{label}: key {key} expected {value!r}, got {actual[key]!r}")
 
 
-def _find_players_parquet() -> Path | None:
+UNMATCHED_FIXTURE = FIXTURES / "wb03_unmatched20_players.json"
+
+
+def _build_fixture_parquet() -> Path | None:
+    """CI 无本地 nflverse 缓存时，用 20 人公开身份元数据子集构造临时 parquet。"""
+    try:
+        import pyarrow as pa  # type: ignore[import-untyped]
+        import pyarrow.parquet as pq  # type: ignore[import-untyped]
+    except Exception:
+        return None
+    payload = json.loads(UNMATCHED_FIXTURE.read_text(encoding="utf-8"))
+    fd, path = tempfile.mkstemp(prefix="wb03_unmatched20_", suffix=".parquet")
+    os.close(fd)
+    pq.write_table(pa.Table.from_pylist(payload["rows"]), path)
+    return Path(path)
+
+
+def _find_players_parquet() -> tuple[Path | None, bool]:
+    """返回 (parquet 路径, 是否为完整本地缓存)。"""
     candidates = [
         os.environ.get("WB03_PLAYERS_PARQUET", ""),
         str(REPO_ROOT / "_pbp_cache" / "players.parquet"),
@@ -38,8 +56,8 @@ def _find_players_parquet() -> Path | None:
     ]
     for candidate in candidates:
         if candidate and Path(candidate).is_file():
-            return Path(candidate)
-    return None
+            return Path(candidate), True
+    return _build_fixture_parquet(), False
 
 
 class TestSharedIdentityVectors(unittest.TestCase):
@@ -162,7 +180,9 @@ class TestLineupSlotsAndEligibility(unittest.TestCase):
 class TestRegistryAgainstFrozenData(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.parquet = _find_players_parquet()
+        cls.parquet, cls.full_parquet = _find_players_parquet()
+        if cls.parquet is not None and not cls.full_parquet:
+            cls.addClassCleanup(lambda: cls.parquet.unlink(missing_ok=True))
         cls.registry = registry.build_registry(REPO_ROOT, players_parquet=cls.parquet)
         cls.summary = registry.summarize_registry(cls.registry)
         cls.audit = registry.audit_unmatched_players(cls.registry)
@@ -195,7 +215,7 @@ class TestRegistryAgainstFrozenData(unittest.TestCase):
                 )
             else:
                 self.assertTrue(node["playerKey"].startswith("DST:"), node["playerKey"])
-        if self.parquet is not None:
+        if self.full_parquet:
             self.assertEqual(self.summary["totalNodes"], 2940)
             self.assertEqual(self.summary["personalNodes"], 2914)
             self.assertEqual(self.summary["baseOnlyNodes"], 2024)

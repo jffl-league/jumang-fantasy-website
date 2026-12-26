@@ -332,7 +332,7 @@ npm run check:all
 ## 8. 本次整合 PR 改动：球员数据中心 V1.1.1 基础能力
 
 > 对应 PR 标题：`feat(atlas): player data center V1.1.1 foundation`（源分支 `feat/atlas-player-center-v111` → 目标分支 `dev`，基线 `a507f0d`）。
-> 本节随本次 PR 新增，用于说明该 PR 相对最新 `dev` 的全部改动；README 本身为本次 PR 的第 23 个改动文件（增量追加本节，不回退远端已有内容）。
+> 本节随本次 PR 新增，用于说明该 PR 相对最新 `dev` 的全部改动；README 与 CI 兼容修复均为增量追加，不回退远端已有内容。
 
 ### 8.1 做了什么
 
@@ -350,7 +350,7 @@ npm run check:all
    - W13 双重验收：16 队／371 在册／19 D/ST／352 个人；ADP 正数 371；平均拍卖价正数 258、零 113；四类 draftRanks 各 371 且 `published` 全为 false；STANDARD 与 PPR 差异 99/371。真实明细仅存内存与临时测试 SQLite（已清理），不入库、不进 `dist/`、不提交 Git。
 4. **跨端一致性与测试**：新增 63 条脱敏共享向量 `tests/fixtures/wb03_shared_vectors.json`，由 Python 与 JS 双端共同校验。
 
-### 8.2 改动文件清单（相对 `a507f0d` 共 23 个文件）
+### 8.2 改动文件清单（相对 `a507f0d` 共 25 个文件：6 修改 + 19 新增）
 
 | 层 | 文件 | 类型 | 说明 |
 | --- | --- | --- | --- |
@@ -359,9 +359,11 @@ npm run check:all
 | 前端数据中心 | `preview-fusion/atlas/center-identity.js`、`center-idp.js`、`center-list.js` | 新增 | 身份索引、IDP／资格兼容、基础身份行渲染 |
 | 后端离线模块 | `src/players/__init__.py`、`identity.py`、`registry.py`、`lineup.py`、`parse_market.py`、`cli.py` | 新增 | 身份注册表、资格映射、市场离线解析与离线审计 CLI |
 | 前端测试 | `tests/frontend/atlas-center-identity.test.mjs`、`atlas-center-espn.test.mjs`、`atlas-center-idp.test.mjs`、`atlas-center-list.test.mjs` | 新增 | 62 项离线单测 |
-| 后端测试与夹具 | `tests/test_players_registry.py`、`test_players_market.py`、`tests/fixtures/wb03_shared_vectors.json` | 新增 | 33 项离线单测与 63 条跨端共享向量 |
+| 后端测试与夹具 | `tests/test_players_registry.py`、`test_players_market.py`、`tests/fixtures/wb03_shared_vectors.json`、`tests/fixtures/wb03_unmatched20_players.json` | 新增 | 33 项离线单测、63 条跨端共享向量与 20 人公开身份元数据子集夹具 |
 | 测试工具 | `tests/tools/wb02-center-audit.mjs`、`wb02-center-espn.mjs` | 新增 | 离线身份索引审计与 CSV 导出 |
 | 文档 | `README.md` | 修改 | 增量追加本节，说明本次 PR 改动 |
+
+> **CI 兼容说明**：`tests/test_players_registry.py` 优先使用本地 `_pbp_cache/players.parquet` 做全量 2,940 节点断言；当 CI 无该本地缓存时，自动以 `tests/fixtures/wb03_unmatched20_players.json`（20 条公开身份元数据、不含市场明细与私人信息）构造临时 parquet，保证 20 人身份、GSIS 与主位置差异断言在无缓存环境仍完整执行。
 
 ### 8.3 明确不含项
 
