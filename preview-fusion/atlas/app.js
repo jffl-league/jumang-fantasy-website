@@ -26,6 +26,9 @@
   const defenseKMod =
     root.JFFLAtlasDefenseKPanels ||
     (typeof require === 'function' ? require('./panels-defense-k.js') : null);
+  const centerListMod =
+    root.JFFLAtlasCenterList ||
+    (typeof require === 'function' ? require('./center-list.js') : null);
 
   const $ = (s) => (typeof document !== 'undefined' ? document.querySelector(s) : null);
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
@@ -200,11 +203,43 @@
     const initLeague = qParams.get('league');
     const initPos = qParams.get('pos');
     const initPlayer = qParams.get('player');
+    const centerMode = qParams.get('center') === '1';
+    let pendingCenterRestore =
+      centerMode && root.history?.state && typeof root.history.state.jfflCenter === 'object'
+        ? root.history.state.jfflCenter
+        : null;
+    const initialCenterState =
+      centerMode && centerListMod?.parseCenterState
+        ? centerListMod.parseCenterState(root.location?.search || '')
+        : null;
+    let centerApi = null;
+    let centerParams = {};
+    let centerNavState = null;
+    let byeWeeksDoc = null;
+    let byeWeeksLoaded = false;
+    let byeWeeksLoading = false;
+    let bootListenersBound = false;
+    let oldControlsBound = false;
+    let centerPageShowBound = false;
 
     function syncUrl() {
       if (!root.history?.replaceState) return;
       const url = new URL(root.location.href);
       url.searchParams.set('league', state.activeLeague);
+      if (centerMode) {
+        for (const [key, value] of Object.entries(centerParams || {})) {
+          if (value === null || value === undefined || value === '') url.searchParams.delete(key);
+          else url.searchParams.set(key, String(value));
+        }
+        const prevState =
+          root.history.state && typeof root.history.state === 'object' ? root.history.state : {};
+        root.history.replaceState(
+          centerNavState ? { ...prevState, jfflCenter: centerNavState } : prevState,
+          '',
+          url.toString()
+        );
+        return;
+      }
       if (state.posFilter !== 'ALL') url.searchParams.set('pos', state.posFilter);
       else url.searchParams.delete('pos');
       if (state.selectedId) url.searchParams.set('player', state.selectedId);
@@ -456,7 +491,106 @@
       });
     }
 
+    function centerScoreFor(item) {
+      if (state.rulesState !== 'ready') return null;
+      const dynamic = state.rulesMode === 'dynamic';
+      const dynScore = dynamic ? tablePool?.[item.id]?.score : null;
+      const allowSnapshot = state.rulesMode === 'snapshot';
+      const sc = scoreForLeague(item, state.activeLeague, dynScore, allowSnapshot);
+      return validScore(sc) ? sc : null;
+    }
+
+    function renderCenter() {
+      if (!centerMode || !centerApi || !state.index) return;
+      const info = activeLeagueInfo();
+      centerApi.update({
+        index: state.index,
+        league: state.activeLeague,
+        leagueName: info?.shortName || info?.name || state.activeLeague,
+        rulesState: state.rulesState,
+        rulesMode: state.rulesMode,
+        byeWeeks: byeWeeksDoc,
+        getScore: centerScoreFor,
+      });
+    }
+
+    function loadCenterByeWeeks() {
+      if (!centerMode || byeWeeksLoaded || byeWeeksLoading || !state.index) return;
+      byeWeeksLoading = true;
+      const season = Number(state.index.season);
+      fetch('../data/bye-weeks.json', { cache: 'no-cache' })
+        .then((resp) => {
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return resp.json();
+        })
+        .then((doc) => {
+          byeWeeksLoaded = true;
+          byeWeeksDoc = doc && Number(doc.season) === season ? doc : null;
+        })
+        .catch(() => {
+          byeWeeksLoaded = true;
+          byeWeeksDoc = null;
+        })
+        .finally(() => {
+          byeWeeksLoading = false;
+          renderTable();
+        });
+    }
+
+    function activateCenterView() {
+      $('#atlas-app')?.classList?.add('is-center-mode');
+      const section = $('#atlas-center');
+      if (section) section.hidden = false;
+      const oldControls = $('#atlas-controls');
+      if (oldControls) oldControls.hidden = true;
+      const oldWorkspace = $('#atlas-workspace');
+      if (oldWorkspace) oldWorkspace.hidden = true;
+      if (centerApi || !section) return;
+      if (!centerListMod || typeof centerListMod.createCenterList !== 'function') {
+        section.innerHTML =
+          '<h1 id="center-title">球员数据中心 · 基础列表</h1>' +
+          `<p class="empty-state">基础列表组件未能加载。可<a href="./?league=${encodeURIComponent(state.activeLeague || '')}">返回原球员图鉴</a>继续浏览。</p>`;
+        return;
+      }
+      const highlight = initPlayer
+        ? state.index.roster.some((r) => r.id === initPlayer)
+          ? { id: initPlayer }
+          : { unknownId: initPlayer }
+        : null;
+      centerApi = centerListMod.createCenterList({
+        root: section,
+        initial: { ...(initialCenterState || {}), highlight },
+        onStateChange: (params) => {
+          centerParams = params || {};
+          syncUrl();
+        },
+        onRetry: () => {
+          if (!state.index) void boot();
+          else void loadRules(null, null, null, { force: true });
+        },
+        onPlayerNavigate: (id) => {
+          centerNavState = { scrollY: Math.max(0, Number(root.scrollY) || 0), focusId: id || '' };
+          syncUrl();
+        },
+      });
+      if (!centerPageShowBound) {
+        centerPageShowBound = true;
+        root.addEventListener('pageshow', (event) => {
+          if (!event?.persisted || !centerNavState) return;
+          const view = centerNavState;
+          const run = () => centerApi?.restore?.(view);
+          if (typeof root.requestAnimationFrame === 'function') root.requestAnimationFrame(run);
+          else run();
+        });
+      }
+      loadCenterByeWeeks();
+    }
+
     function renderTable() {
+      if (centerMode) {
+        renderCenter();
+        return;
+      }
       const tbody = $('#atlas-roster-body');
       const countEl = $('#atlas-match-count');
       const moreBtn = $('#atlas-show-more');
@@ -656,7 +790,7 @@
           initLeague && validLeagues.includes(initLeague)
             ? initLeague
             : state.index.defaultLeague || validLeagues[0] || 'elite';
-        if (initPos && POS_ORDER.includes(initPos.toUpperCase())) {
+        if (!centerMode && initPos && POS_ORDER.includes(initPos.toUpperCase())) {
           state.posFilter = initPos.toUpperCase();
         }
 
@@ -667,42 +801,69 @@
 
         renderLeagueBar();
         root.JFFLRuleViewer?.mount(indexInfo, state.index.season, '../', loadRules);
-        root.addEventListener('focus', () => {
-          if (!$('#sr-view')?.open) void loadRules(null, null, null, { force: true });
-        });
-        renderPositionTabs();
-        renderSubPosPills();
-        populateTeamFilter();
+        if (!bootListenersBound) {
+          bootListenersBound = true;
+          root.addEventListener('focus', () => {
+            if (!$('#sr-view')?.open) void loadRules(null, null, null, { force: true });
+          });
+        }
+        if (centerMode) {
+          activateCenterView();
+        } else {
+          renderPositionTabs();
+          renderSubPosPills();
+          populateTeamFilter();
+        }
         renderTable();
 
-        const searchEl = $('#atlas-search');
-        if (searchEl) {
-          searchEl.addEventListener(
-            'input',
-            debounce(() => {
-              state.query = searchEl.value || '';
-              state.showAllRows = false;
-              renderTable();
-            }, 120)
-          );
+        if (!centerMode && !oldControlsBound) {
+          oldControlsBound = true;
+          const searchEl = $('#atlas-search');
+          if (searchEl) {
+            searchEl.addEventListener(
+              'input',
+              debounce(() => {
+                state.query = searchEl.value || '';
+                state.showAllRows = false;
+                renderTable();
+              }, 120)
+            );
+          }
+          $('#atlas-sort')?.addEventListener('change', (e) => {
+            state.sortBy = e.target.value || 'total';
+            renderTable();
+          });
+          $('#atlas-show-more')?.addEventListener('click', () => {
+            state.showAllRows = true;
+            renderTable();
+          });
         }
-        $('#atlas-sort')?.addEventListener('change', (e) => {
-          state.sortBy = e.target.value || 'total';
-          renderTable();
-        });
-        $('#atlas-show-more')?.addEventListener('click', () => {
-          state.showAllRows = true;
-          renderTable();
-        });
 
-        const firstId =
-          (initPlayer && state.index.roster.some((r) => r.id === initPlayer) && initPlayer) ||
-          filterRoster(state.index.roster, { pos: state.posFilter })[0]?.id;
-        state.selectedId = firstId || '';
+        if (centerMode) {
+          state.selectedId = '';
+        } else {
+          const firstId =
+            (initPlayer && state.index.roster.some((r) => r.id === initPlayer) && initPlayer) ||
+            filterRoster(state.index.roster, { pos: state.posFilter })[0]?.id;
+          state.selectedId = firstId || '';
+        }
         await loadRules();
+        if (centerMode && pendingCenterRestore) {
+          const view = pendingCenterRestore;
+          pendingCenterRestore = null;
+          centerApi?.restore?.(view);
+        }
       } catch (_err) {
-        const banner = $('#atlas-status-banner');
-        if (banner) banner.textContent = '无法读取图鉴索引，请先运行 atlas build 或刷新重试。';
+        if (centerMode && centerApi) {
+          centerApi.showLoadError(
+            state.index
+              ? '计分规则加载失败，请点击重试。'
+              : '无法读取图鉴索引，请检查静态数据或点击重试。'
+          );
+        } else {
+          const banner = $('#atlas-status-banner');
+          if (banner) banner.textContent = '无法读取图鉴索引，请先运行 atlas build 或刷新重试。';
+        }
       }
     }
 
