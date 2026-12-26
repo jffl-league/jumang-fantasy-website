@@ -378,3 +378,11 @@ npm run check:all
 - 全量：相对基线**无新增失败**；Linux／CI 等价 LF 副本 `test:js` 140/140、`unittest` 247/247（1 skipped）、`build-long --dry-run` 0。Windows 既有 U1～U4 与首页 390px 横向溢出（`#week-stats` / `.standings-table`）均非本次引入，独立修复建议见 `WB-03.1_正式环境部署与回退方案.md`。
 - 浏览器 390／768／1440：新列表 890 行，冷启动 `atlas-index.json` 1 次、`bye-weeks.json` 1 次、位置分片 0 次、外部 ESPN 请求 0 次；官网首页与 `<jffl-nfl-intel>` 挂载正常。
 - 数据边界：`eligibleSlots=25`（W13 归档 30 条）无可靠证据，保持未知且不参与资格筛选；W13 为精英盟单一历史归档，`published=false` 与 `percentChange` 窗口待业务确认。
+
+### 8.5 走查修订（PR #51 审阅反馈）
+
+1. **单测结构不变量化**：`tests/test_players_registry.py` 在本地完整 `players.parquet` 路径下不再硬编码上游实时行数（2,940 / 2,914 / 2,024 / 2），改为断言 `totalNodes = personalNodes + teamEntityNodes`、`baseOnlyNodes = personalNodes - hasAtlasNodes`、`teamEntityNodes = 26` 等结构不变量；无本地缓存时仍以 20 人公开身份元数据夹具构造临时 parquet。
+2. **复用 `src/common/` 基础设施**：`src/players/registry.py` 复用 `src.common.io.sha256_file()`，移除重复实现；通过 `src.common.config.list_configured_leagues()` / `resolve_league_context()` 按 `config/leagues/*.json` 动态发现联盟快照路径与 `defaultLeagueId`，不再硬编码三盟 ID 与路径。
+3. **试验性数据中心按需加载**：`preview-fusion/entries/atlas.js` 移除中心模块静态导入；`preview-fusion/atlas/app.js` 仅在 `?center=1` 时按序动态 `import()` `center-identity.js` / `center-idp.js` / `center-list.js`。默认 `/atlas/` 入口包 `dist/bundles/atlas-index-*.js` 由 87.82 kB（gzip 29.15 kB）降至 51.94 kB（gzip 18.09 kB），中心代码拆为独立按需 chunk。隐藏的 `#atlas-center` 壳层 HTML 仍在页面模板中（约 8 kB 原始 / 约 2.5 kB gzip），后续可按需再拆。
+4. **细节修复**：`center-list.js` 的 `dataSelector()` 对 CSS 属性选择器值转义反斜杠与引号；`app.js` 的 `onRetry` 同步强制重拉 `bye-weeks.json`。新增配置发现、选择器转义与重试回归测试。
+5. **保留项**：`registry.py` / `parse_market.py` / `identity.py` / `center-list.js` 单文件偏大属试验性离线底座的可维护性后续项，本 PR 不做结构拆分。
