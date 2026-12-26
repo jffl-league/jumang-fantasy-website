@@ -56,6 +56,7 @@ function jfflCopyStaticAssets() {
       copyTreeFiltered(path.join(SITE_DIR, 'scoring'), path.join(DIST_DIR, 'scoring'));
       copyTreeFiltered(path.join(SITE_DIR, 'userscripts'), path.join(DIST_DIR, 'userscripts'));
       copyTreeFiltered(path.join(SITE_DIR, 'assets'), path.join(DIST_DIR, 'assets'));
+      copyTreeFiltered(path.join(SITE_DIR, 'modules'), path.join(DIST_DIR, 'modules'));
       copyTreeFiltered(path.join(SITE_DIR, 'data'), path.join(DIST_DIR, 'data'));
       copyTreeFiltered(path.join(SITE_DIR, 'atlas', 'data'), path.join(DIST_DIR, 'atlas', 'data'));
 

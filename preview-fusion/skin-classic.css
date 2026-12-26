@@ -14,7 +14,7 @@ body.skin-friend.skin-classic .fusion-emblem{display:flex;align-items:center;jus
 body.skin-friend.skin-classic .primary{background:#8ed2ef;border-color:#8ed2ef;color:#181e2e;border-radius:8px}
 body.skin-friend.skin-classic .ghost{background:#29394b;border-color:#3b4859;color:#e2e8f0;border-radius:8px}
 body.skin-friend.skin-classic :focus-visible{outline:2px solid #8ed2ef;outline-offset:4px}
-body.skin-friend.skin-classic .week-bar,body.skin-friend.skin-classic .standings-context,body.skin-friend.skin-classic .match-card,body.skin-friend.skin-classic .league-grid>article,body.skin-friend.skin-classic .bracket-scroll,body.skin-friend.skin-classic .model-details,body.skin-friend.skin-classic .seat-legend,body.skin-friend.skin-classic dialog{background:#222e3b;border-color:#39495c;border-radius:12px}
+body.skin-friend.skin-classic .week-bar,body.skin-friend.skin-classic .standings-context,body.skin-friend.skin-classic .match-card,body.skin-friend.skin-classic .league-grid>article,body.skin-friend.skin-classic .league-grid>.jffl-resource-stack>article,body.skin-friend.skin-classic .bracket-scroll,body.skin-friend.skin-classic .model-details,body.skin-friend.skin-classic .seat-legend,body.skin-friend.skin-classic dialog{background:#222e3b;border-color:#39495c;border-radius:12px}
 body.skin-friend.skin-classic .match-card:hover{border-color:#5b9fc4;background:#2c3d50}
 body.skin-friend.skin-classic .matrix-forecast{background:#29394b;border-color:#3b4859}
 body.skin-friend.skin-classic .standings-table th{background:#29394b;color:#e2e8f0}

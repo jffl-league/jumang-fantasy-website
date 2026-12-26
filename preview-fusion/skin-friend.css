@@ -23,7 +23,7 @@ body.skin-friend .primary{background:#fbbf24;border-color:#fbbf24;color:#080d18;
 body.skin-friend .ghost{background:#162036;border-color:#334155;color:#e2e8f0;border-radius:8px}
 body.skin-friend .button,body.skin-friend .filters button,body.skin-friend .standings-tab,body.skin-friend .dialog-top button,body.skin-friend summary{min-height:44px}
 body.skin-friend :focus-visible{outline:2px solid #fbbf24;outline-offset:4px}
-body.skin-friend .week-bar,body.skin-friend .standings-context,body.skin-friend .match-card,body.skin-friend .league-grid>article,body.skin-friend .bracket-scroll,body.skin-friend .model-details,body.skin-friend .seat-legend,body.skin-friend dialog{background:#0f172a;border-color:#2a364a;border-radius:12px}
+body.skin-friend .week-bar,body.skin-friend .standings-context,body.skin-friend .match-card,body.skin-friend .league-grid>article,body.skin-friend .league-grid>.jffl-resource-stack>article,body.skin-friend .bracket-scroll,body.skin-friend .model-details,body.skin-friend .seat-legend,body.skin-friend dialog{background:#0f172a;border-color:#2a364a;border-radius:12px}
 body.skin-friend .match-card{box-shadow:0 18px 42px rgba(2,6,23,.45)}
 body.skin-friend .match-card:hover{border-color:#b58634;background:#131e31}
 body.skin-friend .matrix-forecast{background:#162036;border-color:#334155}
