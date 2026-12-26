@@ -1,0 +1,2 @@
+# 独立静态资源模块要求逐字节原样分发（含 .md/.css/.js/.webp），禁止换行符转换
+preview-fusion/modules/nfl-intel/** -text

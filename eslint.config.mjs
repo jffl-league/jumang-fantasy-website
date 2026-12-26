@@ -14,6 +14,8 @@ export default [
       'preview-fusion/userscripts/**',
       'preview-fusion/data/**',
       'preview-fusion/_build-history/**',
+      // 原样复制的独立静态资源模块（不经 Vite 打包，浏览器原生加载 ESM），不适用站点源码规则
+      'preview-fusion/modules/**',
     ],
   },
   js.configs.recommended,
