@@ -539,6 +539,18 @@ def _cached_sha256(dest: Path, entry: dict[str, Any] | None) -> str:
     return sha256_file(dest)
 
 
+def local_cached_asset_sha256(cache_dir: Path, filename: str) -> str | None:
+    """读取本地 _pbp_cache 中指定文件的 sha256（优先命中 .nflverse-meta.json 缓存，不存在返回 None）。"""
+    dest = cache_dir / filename
+    if not dest.is_file():
+        return None
+    meta_cache = _load_meta_cache(cache_dir)
+    try:
+        return _cached_sha256(dest, meta_cache.get(filename))
+    except OSError:
+        return None
+
+
 def _update_file_meta(
     entry: dict[str, Any],
     dest: Path,

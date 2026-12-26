@@ -1463,6 +1463,233 @@ class TestAutoSyncScheduler(unittest.TestCase):
             persisted3 = json.loads(sched.state_file.read_text(encoding="utf-8"))
             self.assertEqual(persisted3["lastPbpEtag"], '"w16-tnf"')
 
+    def test_local_sha_precheck_skips_sync_and_advances_etag_when_gameday_uncovered(self) -> None:
+        import hashlib
+
+        from src.server.scheduler import _probe_etag_matches_local_sha256
+
+        fake_bytes = b"pre-downloaded-offpeak-pbp-parquet"
+        local_sha = hashlib.sha256(fake_bytes).hexdigest()
+        upstream_etag = f"sha256:{local_sha}"
+
+        self.assertTrue(_probe_etag_matches_local_sha256(upstream_etag, local_sha))
+        self.assertTrue(_probe_etag_matches_local_sha256(f"SHA256:{local_sha.upper()}", local_sha))
+        self.assertFalse(_probe_etag_matches_local_sha256('"abc"', local_sha))
+        self.assertFalse(_probe_etag_matches_local_sha256('W/"abc"', local_sha))
+        self.assertFalse(_probe_etag_matches_local_sha256(f"sha256:{'0' * 64}", local_sha))
+        self.assertFalse(_probe_etag_matches_local_sha256(upstream_etag, None))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            cache_dir = root / "_pbp_cache"
+            cache_dir.mkdir(parents=True)
+            (cache_dir / "play_by_play_2026.parquet").write_bytes(fake_bytes)
+
+            gday = date(2026, 12, 25)
+            kickoff = datetime(2026, 12, 26, 1, 15, 0)
+            probe_at = kickoff + timedelta(hours=5)
+
+            seen_prev_etags: list[str | None] = []
+            sync_calls = 0
+            cov_state: dict[str, Any] = {"val": (False, "尚缺 3/3 场 (2026_16_GB_CHI)")}
+
+            def fake_probe(_t: str, _n: str, prev_etag: str | None) -> dict[str, Any]:
+                seen_prev_etags.append(prev_etag)
+                if prev_etag == upstream_etag:
+                    return {"status": "not_modified", "etag": upstream_etag}
+                return {"status": "changed", "etag": upstream_etag}
+
+            def fake_sync() -> dict[str, Any]:
+                nonlocal sync_calls
+                sync_calls += 1
+                return {"status": "SYNCED", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=fake_probe,
+                sync_runner=fake_sync,
+                coverage_checker=lambda _p, _g, _s, _d: cov_state["val"],
+                rng=random.Random(9),
+            )
+
+            # 1) First probe sees changed sha256 matching local file which lacks gameday -> skips sync & persists etag
+            self.assertEqual(sched.run_once(now_utc=probe_at), "retry_scheduled")
+            self.assertEqual(sync_calls, 0)
+            self.assertEqual(seen_prev_etags, [None])
+            st1 = sched.get_runtime_state()
+            self.assertIsNone(st1.last_synced_gameday)
+            persisted = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted["lastPbpEtag"], upstream_etag)
+            self.assertIsNone(persisted["lastSyncedGameday"])
+
+            # 2) Next retry passes persisted etag -> not_modified, still zero sync calls
+            assert st1.next_check_at_utc is not None
+            next_dt = datetime.strptime(st1.next_check_at_utc, "%Y-%m-%dT%H:%M:%SZ")
+            self.assertEqual(sched.run_once(now_utc=next_dt), "retry_scheduled")
+            self.assertEqual(sync_calls, 0)
+            self.assertEqual(seen_prev_etags, [None, upstream_etag])
+
+            # 3) Matching local SHA with full coverage still triggers sync normally
+            cov_state["val"] = (True, "已覆盖 3/3 场")
+            sched_ok = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                state_file=root / "data" / "ok-state.json",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=fake_probe,
+                sync_runner=fake_sync,
+                coverage_checker=lambda _p, _g, _s, _d: cov_state["val"],
+                rng=random.Random(9),
+            )
+            self.assertEqual(sched_ok.run_once(now_utc=probe_at), "synced")
+            self.assertEqual(sync_calls, 1)
+
+    def test_staged_pipeline_skips_pbp_export_when_post_prefetch_coverage_incomplete(self) -> None:
+        from src.server.scheduler import run_prod_sync_pipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            prod_db = Path(tmp) / "data" / "prod.db"
+            dev_db = Path(tmp) / "data" / "dev.db"
+            events: list[str] = []
+
+            class _FakePopen:
+                def __init__(self, _cmd: list[str], **_kw: Any) -> None:
+                    events.append("prefetch:start")
+                    self.returncode: int | None = None
+
+                def communicate(self) -> tuple[str, str]:
+                    events.append("prefetch:wait")
+                    self.returncode = 0
+                    return 'SYNC_RESULT {"status":"SYNCED"}\n', ""
+
+                def poll(self) -> int | None:
+                    return self.returncode
+
+                def terminate(self) -> None:
+                    self.returncode = -15
+
+                def wait(self, timeout: float | None = None) -> int:
+                    return -15 if self.returncode is None else self.returncode
+
+            def _fake_panel_run(_cmd: list[str], **_kw: Any) -> Any:
+                events.append("panel:run")
+                return mock.Mock(
+                    returncode=0,
+                    stdout='SYNC_RESULT {"status":"SYNCED","exitCode":0,"changed":true}\n',
+                    stderr="",
+                )
+
+            with (
+                mock.patch("src.server.scheduler.subprocess.Popen", side_effect=_FakePopen),
+                mock.patch("src.server.scheduler.subprocess.run", side_effect=_fake_panel_run),
+                mock.patch(
+                    "src.server.scheduler.ingest_workspace",
+                    side_effect=lambda _r, db_path: events.append(f"ingest:{db_path.name}"),
+                ),
+                mock.patch("src.sync_pbp.run_all_pbp_refresh") as mock_pbp,
+                mock.patch("src.sync_long.render_all_long_reports") as mock_long,
+            ):
+                res = run_prod_sync_pipeline(
+                    root,
+                    prod_db,
+                    mirror_db_path=dev_db,
+                    skip_atlas=True,
+                    staged_panel_pbp=True,
+                    season=2026,
+                    target_gameday=date(2026, 12, 25),
+                    coverage_checker=lambda *_a: (False, "尚缺 1/3 场 (2026_16_LA_SEA)"),
+                )
+
+            self.assertEqual(res["exitCode"], 0)
+            self.assertEqual(res["status"], "PBP_INCOMPLETE")
+            self.assertTrue(res["pbpIncomplete"])
+            self.assertTrue(res["panelChanged"])
+            self.assertFalse(res["pbpChanged"])
+            self.assertEqual(
+                events,
+                ["prefetch:start", "panel:run", "ingest:prod.db", "ingest:dev.db", "prefetch:wait"],
+            )
+            mock_pbp.assert_not_called()
+            mock_long.assert_not_called()
+
+            # Scheduler handles pbpIncomplete=True by advancing lastPbpEtag & backing off
+            gday = date(2026, 12, 25)
+            kickoff = datetime(2026, 12, 26, 1, 15, 0)
+            probe_at = kickoff + timedelta(hours=5)
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=prod_db,
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"new-partial"'},
+                sync_runner=lambda: dict(res),
+                rng=random.Random(13),
+            )
+            self.assertEqual(sched.run_once(now_utc=probe_at), "retry_scheduled")
+            st = sched.get_runtime_state()
+            self.assertIsNone(st.last_synced_gameday)
+            persisted = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted["lastPbpEtag"], '"new-partial"')
+            self.assertIn("pbp coverage incomplete", sched.log_file.read_text(encoding="utf-8"))
+
+    def test_pbp_failed_with_incomplete_coverage_advances_etag_while_sync_failed_does_not(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            gday = date(2026, 12, 25)
+            kickoff = datetime(2026, 12, 26, 1, 15, 0)
+            probe_at = kickoff + timedelta(hours=5)
+
+            # 1) PBP_FAILED + incomplete coverage -> advances lastPbpEtag and backs off
+            s_pbp = AutoSyncScheduler(
+                root=root,
+                db_path=root / "pbp" / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": "sha256:" + "a" * 64},
+                sync_runner=lambda: {
+                    "status": "PBP_FAILED",
+                    "exitCode": 5,
+                    "detail": "missing PBP",
+                },
+                coverage_checker=lambda *_a: (False, "尚缺 3/3 场"),
+                rng=random.Random(3),
+            )
+            self.assertEqual(s_pbp.run_once(now_utc=probe_at), "retry_scheduled")
+            persisted_pbp = json.loads(s_pbp.state_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted_pbp["lastPbpEtag"], "sha256:" + "a" * 64)
+            self.assertIsNone(persisted_pbp["lastSyncedGameday"])
+
+            # 2) SYNC_FAILED + incomplete coverage -> does NOT advance lastPbpEtag
+            s_sync = AutoSyncScheduler(
+                root=root,
+                db_path=root / "sync" / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(gday, kickoff)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": "sha256:" + "b" * 64},
+                sync_runner=lambda: {
+                    "status": "SYNC_FAILED",
+                    "exitCode": 1,
+                    "detail": "espn timeout",
+                },
+                coverage_checker=lambda *_a: (False, "尚缺 3/3 场"),
+                rng=random.Random(3),
+            )
+            self.assertEqual(s_sync.run_once(now_utc=probe_at), "retry_scheduled")
+            self.assertFalse(s_sync.state_file.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

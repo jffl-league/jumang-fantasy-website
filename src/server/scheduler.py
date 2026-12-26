@@ -21,7 +21,13 @@ from src.common.io import atomic_write
 from src.common.logging import collect_runtime_secrets
 from src.common.protocol import redact
 from src.db.ingest import ingest_workspace
-from src.pbp.nflverse import ASSET_NAME, RELEASE_TAG, probe_release_etag, resolve_pbp_cache_dir
+from src.pbp.nflverse import (
+    ASSET_NAME,
+    RELEASE_TAG,
+    local_cached_asset_sha256,
+    probe_release_etag,
+    resolve_pbp_cache_dir,
+)
 
 try:
     import fcntl
@@ -436,6 +442,19 @@ def _ingest_db_and_mirror(
         ingest_workspace(root, db_path=mirror_db_path)
 
 
+def _probe_etag_matches_local_sha256(probe_etag: Any, local_sha: str | None) -> bool:
+    """判定上游探针返回的 sha256:<hex> 指纹是否与本地缓存文件哈希一致。"""
+    if not isinstance(probe_etag, str) or not isinstance(local_sha, str) or not local_sha:
+        return False
+    cleaned_etag = probe_etag.strip().lower()
+    if not cleaned_etag.startswith("sha256:"):
+        return False
+    digest = cleaned_etag[len("sha256:") :]
+    if len(digest) != 64 or not all(ch in "0123456789abcdef" for ch in digest):
+        return False
+    return digest == local_sha.strip().lower()
+
+
 def _run_staged_panel_pbp_pipeline(
     root: Path,
     db_path: Path,
@@ -444,6 +463,8 @@ def _run_staged_panel_pbp_pipeline(
     checkpoint: str | None,
     skip_long: bool,
     season: int | None,
+    target_gameday: date | None = None,
+    coverage_checker: Callable[[Path, Path, int, date], tuple[bool | None, str]] | None = None,
     child_env: dict[str, str],
 ) -> dict[str, Any]:
     """并行启动 core PBP 缓存拉取与 ESPN 面板快轨，面板先入库、PBP 后入库、长图最后渲染。"""
@@ -546,6 +567,24 @@ def _run_staged_panel_pbp_pipeline(
         prefetch_ok = prefetch_proc.returncode == 0
         prefetch_proc = None
 
+        if target_gameday is not None and season is not None:
+            cache_dir = resolve_pbp_cache_dir(root)
+            pbp_pq = cache_dir / ASSET_NAME["pbp"].format(season=int(season))
+            games_pq = cache_dir / ASSET_NAME["games"]
+            checker = coverage_checker or check_gameday_pbp_coverage
+            covered, cov_detail = checker(pbp_pq, games_pq, int(season), target_gameday)
+            if covered is False:
+                return {
+                    "status": "PBP_INCOMPLETE",
+                    "exitCode": 0,
+                    "changed": panel_changed,
+                    "panelChanged": panel_changed,
+                    "pbpChanged": False,
+                    "pbpIncomplete": True,
+                    "coverageDetail": cov_detail,
+                    "circuitTripped": False,
+                }
+
         from src.sync_pbp import run_all_pbp_refresh
 
         pbp_res = run_all_pbp_refresh(
@@ -611,6 +650,8 @@ def run_prod_sync_pipeline(
     skip_atlas: bool = False,
     staged_panel_pbp: bool = False,
     season: int | None = None,
+    target_gameday: date | None = None,
+    coverage_checker: Callable[[Path, Path, int, date], tuple[bool | None, str]] | None = None,
 ) -> dict[str, Any]:
     """在子进程内执行核心同步（跳过长图）→ 立即入库 → 按需后置渲染多盟周报长图。"""
     effective_lock = lock_path or (db_path.parent / "sync.lock")
@@ -627,6 +668,8 @@ def run_prod_sync_pipeline(
                 checkpoint=checkpoint,
                 skip_long=skip_long,
                 season=season,
+                target_gameday=target_gameday,
+                coverage_checker=coverage_checker,
                 child_env=child_env,
             )
 
@@ -1056,6 +1099,7 @@ class AutoSyncScheduler:
         skip_long: bool = False,
         skip_atlas: bool = False,
         staged_panel_pbp: bool = False,
+        target_gameday: date | None = None,
     ) -> dict[str, Any]:
         if self._custom_sync_runner is not None:
             return self._custom_sync_runner()
@@ -1070,6 +1114,8 @@ class AutoSyncScheduler:
             skip_atlas=skip_atlas,
             staged_panel_pbp=staged_panel_pbp,
             season=self.season,
+            target_gameday=target_gameday,
+            coverage_checker=self._coverage_checker,
         )
 
     def _invoke_atlas(self) -> dict[str, Any]:
@@ -1448,7 +1494,32 @@ class AutoSyncScheduler:
                     if p_status in ("not_modified", "not_found", "error"):
                         return self._schedule_backoff(now, gdate, f"nflverse 暂未就绪 ({p_status})")
 
-                    # Upstream PBP updated -> parallel core prefetch + panel-first sync
+                # 10ms local-SHA pre-check (outside lock): skip sync if local cache already
+                # matches upstream sha256 and still lacks games for this gameday.
+                cache_dir = resolve_pbp_cache_dir(self.root)
+                pbp_pq = cache_dir / pbp_asset
+                local_sha = local_cached_asset_sha256(cache_dir, pbp_asset)
+                if _probe_etag_matches_local_sha256(probe.get("etag"), local_sha):
+                    pre_cov, pre_detail = self._coverage_checker(
+                        pbp_pq, games_pq, self.season, gdate
+                    )
+                    if pre_cov is False:
+                        with self._lock:
+                            self._last_pbp_etag = str(probe["etag"])
+                            self._log(
+                                "INFO",
+                                f"pbp pre-check incomplete (local cache matches upstream etag): "
+                                f"gameday={iso_day} detail={pre_detail} etag={self._last_pbp_etag}",
+                                now=now,
+                            )
+                            res_state = self._schedule_backoff(
+                                now, gdate, f"nflverse 暂缺本日比赛 PBP ({pre_detail})"
+                            )
+                            self._save_state()
+                            return res_state
+
+                # Upstream PBP updated -> parallel core prefetch + panel-first sync
+                with self._lock:
                     self._phase = "syncing"
                     self._target_gameday = gdate
                     self._last_logged_wait_key = None
@@ -1460,6 +1531,7 @@ class AutoSyncScheduler:
                         checkpoint=None,
                         skip_atlas=True,
                         staged_panel_pbp=True,
+                        target_gameday=gdate,
                     )
                 except Exception:
                     with self._lock:
@@ -1480,8 +1552,29 @@ class AutoSyncScheduler:
                         self._last_run_status = sync_status
                         return self._schedule_backoff(done_now, gdate, "同步锁被占用 (BUSY_LOCKED)")
 
+                if sync_exit == 0 and res.get("pbpIncomplete"):
+                    cov_detail = str(res.get("coverageDetail") or "尚缺本日比赛 PBP")
+                    with self._lock:
+                        self._last_run_at = done_now
+                        self._last_run_status = sync_status
+                        if probe.get("etag"):
+                            self._last_pbp_etag = str(probe["etag"])
+                        self._log(
+                            "INFO",
+                            f"pbp coverage incomplete (panel synced, pbp skipped): "
+                            f"gameday={iso_day} status={sync_status} "
+                            f"detail={cov_detail} etag={self._last_pbp_etag}",
+                            now=done_now,
+                        )
+                        res_state = self._schedule_backoff(
+                            done_now,
+                            gdate,
+                            f"面板已更新，nflverse 暂缺本日比赛 PBP ({cov_detail})",
+                        )
+                        self._save_state()
+                        return res_state
+
                 if sync_exit == 0:
-                    pbp_pq = resolve_pbp_cache_dir(self.root) / pbp_asset
                     covered, cov_detail = self._coverage_checker(
                         pbp_pq, games_pq, self.season, gdate
                     )
@@ -1553,6 +1646,31 @@ class AutoSyncScheduler:
                         )
                         self._save_state()
                         return "synced"
+
+                if sync_status in ("PBP_FAILED", "PARTIAL_FAILED"):
+                    covered, cov_detail = self._coverage_checker(
+                        pbp_pq, games_pq, self.season, gdate
+                    )
+                    if covered is False:
+                        with self._lock:
+                            self._last_run_at = done_now
+                            self._last_run_status = sync_status
+                            if probe.get("etag"):
+                                self._last_pbp_etag = str(probe["etag"])
+                            fail_detail = str(res.get("detail") or "")
+                            self._log(
+                                "WARN",
+                                f"sync pipeline failed with incomplete pbp coverage: "
+                                f"gameday={iso_day} status={sync_status} "
+                                f"exitCode={res.get('exitCode')} coverage={cov_detail} "
+                                f"etag={self._last_pbp_etag} detail={fail_detail}",
+                                now=done_now,
+                            )
+                            res_state = self._schedule_backoff(
+                                done_now, gdate, f"nflverse 暂缺本日比赛 PBP ({cov_detail})"
+                            )
+                            self._save_state()
+                            return res_state
 
                 with self._lock:
                     self._last_run_at = done_now
