@@ -386,3 +386,105 @@ npm run check:all
 3. **试验性数据中心按需加载**：`preview-fusion/entries/atlas.js` 移除中心模块静态导入；`preview-fusion/atlas/app.js` 仅在 `?center=1` 时按序动态 `import()` `center-identity.js` / `center-idp.js` / `center-list.js`。默认 `/atlas/` 入口包 `dist/bundles/atlas-index-*.js` 由 87.82 kB（gzip 29.15 kB）降至 51.94 kB（gzip 18.09 kB），中心代码拆为独立按需 chunk。隐藏的 `#atlas-center` 壳层 HTML 仍在页面模板中（约 8 kB 原始 / 约 2.5 kB gzip），后续可按需再拆。
 4. **细节修复**：`center-list.js` 的 `dataSelector()` 对 CSS 属性选择器值转义反斜杠与引号；`app.js` 的 `onRetry` 同步强制重拉 `bye-weeks.json`。新增配置发现、选择器转义与重试回归测试。
 5. **保留项**：`registry.py` / `parse_market.py` / `identity.py` / `center-list.js` 单文件偏大属试验性离线底座的可维护性后续项，本 PR 不做结构拆分。
+
+---
+
+## 9. 本次改动：WB-04A 基础名单与数据来源（`dev` 工作区）
+
+> 对应任务书《WB-04A_V1.1.2_基础名单与数据来源_共享dev版.md》。直接在 `dev` 当前工作区开发，不新建分支；仅在 `?center=1` 试验入口增加「图鉴球员 / 基础名单」范围切换、来源与覆盖说明、无图鉴球员及 D/ST 的只读展示。默认 `/atlas/` 入口与现有页面行为不变。
+
+### 9.1 做了什么
+
+1. **脱敏基础名单导出（后端，离线）**
+   - 新增 `src/players/base_list.py`（schema `wb04a-base-list-1`）：由 `registry.py` 的已核实身份派生，含图鉴球员、仅基础资料球员与 D/ST 团队实体；每行 17 字段白名单，不含经理 / 范特西所属队 / 阵容槽位 / IR / 伤病 / 得分 / 预计分 / 市场字段。`dataVersion` 为剔除 `generatedAt` 与 `dataVersion` 后规范化 JSON 的 SHA-256 前 16 位，与生成时间无关。
+   - `src/players/cli.py` 新增 `--base-list-out`，输出路径必须位于仓库之外，否则退出码 2、不落盘。
+   - 当前 W15 实测：936 行（图鉴 890 / 仅基础资料 20 / D/ST 26）；缺位置 1、自由球员 2、缺球队 2；历史 parquet 未被图鉴或名册快照观测的 2004 人不并入；W13 市场归档不纳入。
+2. **本地只读预览服务**：新增 `src/players/preview_server.py`，仅允许绑定回环地址，固定路由 `/data/center/base-list.json`（`Cache-Control: no-store`），禁用目录列表与路径穿越；基础名单只从仓库外数据目录读取，不进 `dist/`、不进 Git。
+3. **前端（仅 `?center=1`）**
+   - 新增 `preview-fusion/atlas/center-base.js`：严格解析与校验（拒绝 HTML/404 响应体）、按「数据版本 + 联盟 + 赛季 + 范围」隔离缓存、8 秒超时、迟到响应丢弃、排序与筛选为纯函数。
+   - `center-list.js` 增加「图鉴球员 / 基础名单」范围切换、`全部 / 有图鉴 / 仅基础资料 / D/ST` 筛选、来源与覆盖面板、缺源降级与独立重试；`app.js` / `index.html` / `atlas.css` 配合按需加载与三视口样式。
+   - 默认 `/atlas/` 仍不加载中心分片；`?center=1` 首屏不请求基础名单，首次主动切换才请求，重复切换不重复抓取。
+4. **测试**：`tests/test_players_base_list.py`（17）、`tests/test_players_preview_server.py`（11）、`tests/frontend/atlas-center-base.test.mjs`（14）、`tests/frontend/atlas-center-list.test.mjs` 扩充至 36 项。
+
+### 9.2 改动文件清单（相对 `6195ae3` 共 13 个文件：7 修改 + 6 新增）
+
+| 层 | 文件 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| 后端 | `src/players/base_list.py` | 新增 | 脱敏基础名单生成、校验与 `dataVersion` |
+| 后端 | `src/players/cli.py` | 修改 | 新增 `--base-list-out`（仓库外校验） |
+| 后端 | `src/players/preview_server.py` | 新增 | 仅回环地址的本地只读预览服务 |
+| 前端 | `preview-fusion/atlas/center-base.js` | 新增 | 基础名单解析、校验、缓存、排序筛选 |
+| 前端 | `preview-fusion/atlas/center-list.js` | 修改 | 范围切换、基础名单视图、来源面板、降级重试 |
+| 前端 | `preview-fusion/atlas/app.js` | 修改 | 按需加载与基础名单适配、规则/名单重试分离 |
+| 前端 | `preview-fusion/atlas/index.html` | 修改 | 范围切换与来源面板容器 |
+| 前端 | `preview-fusion/atlas/atlas.css` | 修改 | 三视口样式与 ≤480px 列压缩 |
+| 测试 | `tests/test_players_base_list.py` | 新增 | 17 项离线单测 |
+| 测试 | `tests/test_players_preview_server.py` | 新增 | 11 项（路由、404、路径穿越、目录列表禁用） |
+| 测试 | `tests/frontend/atlas-center-base.test.mjs` | 新增 | 14 项 |
+| 测试 | `tests/frontend/atlas-center-list.test.mjs` | 修改 | 新增 6 项，共 36 项 |
+| 文档 | `README.md` | 修改 | 增量追加本节 |
+
+### 9.3 明确不含项
+
+- 不联网、不新增 ESPN 请求、不使用凭据、不改正式数据库与 `SCHEMA_VERSION`。
+- 不导出私人名单、经理、范特西所属队、阵容槽位、IR、伤病、得分，不把 W13 市场归档当作实时榜。
+- 不引入选秀设置、轮次或赛季模式；默认 `/atlas/` 入口、旧直链与规则查看器行为不变。
+- 未提交、未推送、未建 PR、未合并 `prod`、未部署。
+
+### 9.4 验收摘要与已知边界
+
+- 专项：Python 28 项（17 + 11）与 JS 50 项（14 + 36）全部通过；`ruff check`、`ruff format --check`、新增/修改 Python 文件 `pyright` 0 error、`tsc`、ESLint、本次 5 个 JS/MJS 文件 Prettier 全部通过；`src.cli check --self-test --all-leagues` 退出码 0。
+- 全量：`unittest discover` 279 项 1 项失败、`node --test tests/frontend/*.test.mjs` 161 项 2 项失败，均为 Windows/CRLF 基线问题（PBP manifest 哈希与 `build-long --dry-run`），与本次改动无关，需在 LF 环境复核；全仓 `pyright` 10 条 `fcntl` 亦为 Windows 基线。
+- 浏览器（127.0.0.1 只读预览，390/768/1440）：默认入口无中心分片、无基础名单请求、旧列表首批 60 行与 `player=00-0036442` 详情正常；`?center=1` 首屏 4 个中心分片、0 次基础名单请求；首次切基础名单 1 次、重复切换仍 1 次、切盟后 2 次；三视口无页面级溢出与表内横向滚动。
+- 缺源降级：未挂载基础名单时提示「基础名单暂未接入（只读数据源未提供），原图鉴仍可正常使用。」并提供重试，原图鉴不受影响。
+
+---
+
+## 10. 本次整合：WB-04S.2 基础名单统一供数、自动发布与读取合同（`dev` 工作区）
+
+> 将 WB-04A.5 的 13 个候选文件（源码 + 测试）、WB-04S.1 发布器/路由原型与本轮赛季适配、并发保护、缓存及异常回退统一落地；不新增影子原型，不修改原始冻结备份。**暂未 Commit / Push / PR / Merge / Deploy**。
+
+### 10.1 做了什么
+
+1. **赛季适配（去除现场赛季硬编码）**
+   - 目标赛季统一取 `config/league.json` 的 `defaultSeason`（当前 2026）；新增 `registry.resolve_target_season()`。`registry.py` 的图鉴来源标签动态为 `atlas-index-{season}`，`load_parquet_players(..., season=)` 按目标赛季筛选当前名录并返回 `season / lastSeasonRows`，历史行仅作身份映射；`lastSeason2026Rows` 仅在读取旧文档时作为兼容回退。
+   - `base_list.py` 与前端 `center-base.js` / `center-list.js` 去除「W15」文案：图鉴覆盖期按 `weeksReg` 动态显示，名册快照按实际 `week` 显示，周次标签由数据派生；历史 W13 市场归档说明保留。
+2. **独立运行目录（发布与读取共用）**
+   - 运行目录必须通过 `JFFL_BASE_LIST_DIR` 显式配置（不得位于仓库、站点目录内，拒绝软链接与越界路径）；未配置只返回 `failed/runtime_dir_not_configured`，不影响原站与其他同步步骤。开发/联调只使用临时目录，dev 自动同步保持关闭。
+   - 部署默认：PM2 `ecosystem.config.cjs` 以 `JFFL_BASE_LIST_ROOT`（默认 `/var/lib/jffl/base-list`）派生 `prod` 与 `dev` 两个独立目录并分别注入；`scripts/ops/sync-now.sh` 采用同一默认与透传规则。
+3. **批次守卫与发布器**（新增 `src/players/publish.py`）
+   - `check_input_batch()` 校验：目标赛季存在、已配置联盟快照齐全、`leagueId` 匹配、赛季一致、周次一致、时间可解析且不超前、图鉴赛季/非空/`weeksReg` 有效且 `max(weeksReg) <= 名册周`（否则 `atlas_ahead`）、`players.parquet` 存在；缺 `players.parquet` 明确报 `parquet_missing` 并保留同季上一有效版，不静默降级。
+   - 快照超过 168 小时（可用 `JFFL_BASE_LIST_MAX_AGE_HOURS` 或参数覆盖）仅记 `snapshot_stale_warning:<slug>` 告警，不拒绝发布。
+   - 跨进程互斥（`.base-list.lock`，锁等待默认 15 秒轮询重试）；**锁内**重新读取已有版本与输入并二次核对哈希，防止同周旧批次晚写（`stale_batch`）、跨周倒退（`stale_week`）与构建期间输入被改（`inputs_changed_during_build`）；相同版本不重写（`unchanged`）。
+   - 原子写盘并回读 JSON 校验；失败按季回退 `kept_previous`（同季有效旧版继续供应）或 `unavailable`（禁止跨季供应）。发布函数与钩子入口永不向主流程抛出异常。
+   - 结构化日志 `logs/base_list_publish.jsonl`（2 MB 轮转 `.1`）记录 `status`（`published / unchanged / kept_previous / unavailable / failed`）、`reason`、`targetSeason / targetWeek`、`servedSeason / servedWeek`、`dataVersion`、`lastSuccessAt`、`warnings`、`envName`，不写入名册或凭据。
+4. **同步触发点（三入口）**
+   - `scheduler.py`：`run_prod_sync_pipeline` 普通成功分支（长图之后）与 `_run_staged_panel_pbp_pipeline` 成功分支收尾调用 `_publish_base_list_nonblocking`；同步失败或熔断不调用；发布异常只回报状态，不改主同步退出码与 `SYNC_RESULT`。
+   - `sync_atlas.py`：`run_offpeak_atlas_pipeline` 入库（prod / dev/mirror）后调用 `publish_after_sync`，异常被吞掉不影响图鉴结果。
+   - `scripts/ops/sync-now.sh`：新增 `[3.5/4]` 步骤调用 `python -m src.players.publish --root "$live_root" --env-name prod`；即使失败仅输出 `[WARN]`，在 `set -euo pipefail` 下继续执行 `[4/4]` 并保持成功退出。
+5. **读取路由与共享合同**（`src/server/app.py`）
+   - 固定路由 `GET /data/center/base-list.json` 注册在 `/data/{slug}/{filename}` 通配路由之前；未配置、越界、软链接、缺失或校验失败一律 `404 {"detail":"Not found"}`，不回退静态目录副本。
+   - 读取与发布复用同一 `validate_candidate_document`（顶层键、17 字段白名单、实体状态、证据枚举、计数复算、`dataVersion`、目标赛季、周次标签、体积上限 5 MB、隐私名称泄漏）；**先校验后比较 ETag**，无效文件即使请求带旧 ETag 也返回 404 而非 304。
+   - 有效文件 `200` 返回原始 JSON 字节并带 `ETag`（SHA-256 前 16 位）与 `Cache-Control: no-cache`；`If-None-Match` 命中返回 `304`。
+6. **前端缓存与按需加载**
+   - `center-base.js` 的请求改为 `cache: 'no-cache'`：JS 内存缓存命中不发起 HTTP，`force` 刷新走浏览器 HTTP 重验证并取回新版本；默认 `/atlas/` 仍不加载任何 `center-*.js`，仅在 `?center=1` 且主动切换基础名单时按需加载与请求。
+   - `app.js` 图鉴状态横幅在赛季缺失时显示「赛季未提供」，不再回退硬编码年份。
+
+### 10.2 改动文件清单（相对 `6195ae3` 基线）
+
+- **A.5 修复/保留候选（13）**：`src/players/base_list.py`、`src/players/cli.py`、`src/players/preview_server.py`、`preview-fusion/atlas/center-base.js`、`center-list.js`、`app.js`、`index.html`、`atlas.css`、`tests/test_players_base_list.py`、`tests/test_players_preview_server.py`、`tests/frontend/atlas-center-base.test.mjs`、`tests/frontend/atlas-center-list.test.mjs`、`README.md`（本节及 §9 之后增量）。
+- **S.1 移植/改造（6）**：`src/players/registry.py`、`src/players/publish.py`（原型升格）、`src/server/app.py`、`src/server/scheduler.py`、`src/sync_atlas.py`、`scripts/ops/sync-now.sh`。
+- **S.2 新增/整合（7）**：`ecosystem.config.cjs`（PM2 独立运行目录）、`tests/players_publish_fixture.py`、`tests/test_players_publish.py`、`tests/test_players_publish_routes.py`、`tests/test_players_publish_triggers.py`、`tests/frontend/ecosystem-config.test.mjs`；另 `tests/frontend/atlas-center-base.test.mjs` 增补 3 项、`tests/frontend/atlas-center-list.test.mjs` 文案随赛季中文化。
+- 最终逐文件 SHA-256 / LF 哈希 / 字节数与变更类型见交付包 `manifest.json`。
+
+### 10.3 测试与验收边界
+
+- 新增/更新离线用例：`tests/test_players_publish.py`（批次守卫、校验、并发锁竞争与旧批次、跨季、日志与 CLI）、`tests/test_players_publish_routes.py`（路由、ETag/304、无效文件、隔离、静态回退）、`tests/test_players_publish_triggers.py`（调度器普通/分级流水线、图鉴管线、`sync-now.sh` 严格模式与配置透传）、`tests/players_publish_fixture.py`（合成三联盟 + 临时 parquet，不依赖真实名册或私人缓存）、`tests/frontend/ecosystem-config.test.mjs`。
+- 本地 Windows 已通过：上述名单相关专项（`test_players_publish` 30、`routes` 8、`triggers` 10、`test_players_base_list` + `test_players_registry` + `test_players_preview_server`）、`test_scheduler` / `test_sync_pbp_and_atlas` / `test_server` 回归（仅既有 CRLF `pbp-manifest` 哈希基线项失败）、前端新增用例。
+- **待验证（未宣称已通过）**：本轮未在 Linux 环境执行完整 `npm run check:all`（Windows 下 `.venv/bin/*`、`pyright` 的 `fcntl`、历史 Prettier 与 CRLF 哈希为既有基线差异）；**真实服务器配置、`players.parquet` 缓存存在性、真实周次数据与上线效果均待 Linux 验收与部署前核对**。
+- 明确未做：未 Commit / Push / 建 PR / 合并 / 部署；未登录或修改生产服务器；未执行真实数据同步；未修改原始 A.5 冻结包与 manifest。
+
+### 10.4 接入与回退
+
+- 接入：部署新代码后，在 PM2 配置设置 `JFFL_BASE_LIST_ROOT`（默认 `/var/lib/jffl/base-list`，确保 `prod` / `dev` 子目录由运行用户可写），重启 `jffl-prod` 与 `jffl-dev`；手动同步使用同一 `sync-now.sh` 即可自动派生 `prod` 目录。首次同步成功后 `logs/base_list_publish.jsonl` 应出现 `published` 记录，`/data/center/base-list.json` 返回 200 与 ETag。
+- 回退：若需停用，仅需从 PM2 与同步脚本环境中移除 `JFFL_BASE_LIST_DIR`（或设置指向仓库外不可写/空目录），页面路由将返回 404 并按既有降级逻辑回退原图鉴展示；旧静态副本不会被命中。整体回退时按 `dev → prod` 的 Revert 流程或恢复上一版本即可，运行目录中的 `base-list.json` 不进入 Git 与构建产物。

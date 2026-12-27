@@ -30,6 +30,7 @@
 
   async function loadCenterModules() {
     if (centerListMod && typeof centerListMod.createCenterList === 'function') return centerListMod;
+    await import('./center-base.js');
     await import('./center-identity.js');
     await import('./center-idp.js');
     await import('./center-list.js');
@@ -222,6 +223,9 @@
     let byeWeeksDoc = null;
     let byeWeeksLoaded = false;
     let byeWeeksLoading = false;
+    let baseStore = null;
+    let baseListState = { status: 'idle', doc: null, error: null, key: '' };
+    let baseRequestToken = 0;
     let bootListenersBound = false;
     let oldControlsBound = false;
     let centerPageShowBound = false;
@@ -426,6 +430,7 @@
             state.rulesState = 'loading';
             setSpotlight('正在更新联盟计分…');
             renderLeagueBar();
+            if (centerMode) ensureCenterBaseList();
             renderTable();
             void loadRules();
             syncUrl();
@@ -504,6 +509,41 @@
       return validScore(sc) ? sc : null;
     }
 
+    function centerBaseKey() {
+      return `base|${state.activeLeague}|${state.index?.season ?? ''}`;
+    }
+
+    function ensureCenterBaseList({ force = false } = {}) {
+      if (!centerMode || !state.index || !baseStore) return;
+      if (!centerParams || centerParams.centerScope !== 'base') return;
+      const key = centerBaseKey();
+      if (!force) {
+        if (
+          baseListState.key === key &&
+          ['ready', 'loading', 'error'].includes(baseListState.status)
+        ) {
+          return;
+        }
+      }
+      const token = ++baseRequestToken;
+      const keepDoc =
+        baseListState.key === key && baseListState.status === 'ready' ? baseListState.doc : null;
+      baseListState = { status: 'loading', doc: keepDoc, error: null, key };
+      renderCenter();
+      baseStore
+        .load({ league: state.activeLeague, season: state.index.season, force })
+        .then((doc) => {
+          if (token !== baseRequestToken || key !== centerBaseKey()) return;
+          baseListState = { status: 'ready', doc, error: null, key };
+          renderCenter();
+        })
+        .catch((err) => {
+          if (token !== baseRequestToken || key !== centerBaseKey()) return;
+          baseListState = { status: 'error', doc: null, error: err || null, key };
+          renderCenter();
+        });
+    }
+
     function renderCenter() {
       if (!centerMode || !centerApi || !state.index) return;
       const info = activeLeagueInfo();
@@ -515,6 +555,8 @@
         rulesMode: state.rulesMode,
         byeWeeks: byeWeeksDoc,
         getScore: centerScoreFor,
+        season: state.index.season,
+        baseList: baseListState,
       });
     }
 
@@ -565,12 +607,23 @@
           ? { id: initPlayer }
           : { unknownId: initPlayer }
         : null;
+      const centerBaseMod = root.JFFLAtlasCenterBase || null;
+      if (!baseStore && centerBaseMod && typeof centerBaseMod.createBaseListStore === 'function') {
+        baseStore = centerBaseMod.createBaseListStore({
+          url: centerBaseMod.BASE_LIST_URL,
+          fetchImpl: (url, opts) => fetch(url, opts),
+        });
+      }
       centerApi = centerListMod.createCenterList({
         root: section,
         initial: { ...(initialCenterState || {}), highlight },
         onStateChange: (params) => {
           centerParams = params || {};
           syncUrl();
+          ensureCenterBaseList();
+        },
+        onScopeChange: () => {
+          ensureCenterBaseList();
         },
         onRetry: () => {
           if (!state.index) void boot();
@@ -579,6 +632,7 @@
             void loadCenterByeWeeks(true);
           }
         },
+        onRetryBase: () => ensureCenterBaseList({ force: true }),
         onPlayerNavigate: (id) => {
           centerNavState = { scrollY: Math.max(0, Number(root.scrollY) || 0), focusId: id || '' };
           syncUrl();
@@ -895,7 +949,9 @@
   }
 
   function formatStatusBannerMarkup(indexDoc) {
-    const season = Number(indexDoc?.season) || 2026;
+    const parsedSeason = Number(indexDoc?.season);
+    const season =
+      Number.isFinite(parsedSeason) && parsedSeason > 0 ? String(parsedSeason) : '赛季未提供';
     const wks = Array.isArray(indexDoc?.weeksReg) ? indexDoc.weeksReg : [];
     const wkLabel = wks.length ? `W${wks[0]}–W${wks[wks.length - 1]}` : '常规赛';
     const rosterLen = Array.isArray(indexDoc?.roster) ? indexDoc.roster.length : 0;

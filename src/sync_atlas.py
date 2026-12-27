@@ -146,6 +146,13 @@ def run_offpeak_atlas_pipeline(
         ):
             ingest_workspace(work_root, db_path=mirror_db_path)
 
+        try:
+            from src.players.publish import publish_after_sync
+
+            publish_after_sync(work_root, db_path=db_path)
+        except Exception:  # noqa: BLE001 - 基础名单发布不阻断图鉴管线
+            pass
+
         return {
             "status": atlas_status,
             "exitCode": 0,

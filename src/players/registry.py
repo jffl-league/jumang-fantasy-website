@@ -28,6 +28,20 @@ ATLAS_REL_PATH = Path("preview-fusion/atlas/data/atlas-index.json")
 THRESHOLD_UNVERIFIED_TEXT = "未入图鉴，具体门槛待核实"
 
 
+def resolve_target_season(repo_root: Path, *, fallback: Any = None) -> int | None:
+    """从配置读取目标 NFL 赛季（不使用自然年份）；配置缺失时可回退到数据自带赛季。"""
+    try:
+        raw = json.loads((repo_root / "config" / "league.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    season = raw.get("defaultSeason") if isinstance(raw, Mapping) else None
+    if isinstance(season, int) and not isinstance(season, bool):
+        return season
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    return None
+
+
 def discover_snapshot_sources(repo_root: Path) -> tuple[dict[str, Any], ...]:
     """按 config/leagues/*.json 动态发现联盟快照路径与 leagueId，避免与配置漂移。"""
     sources: list[dict[str, Any]] = []
@@ -67,15 +81,16 @@ def load_atlas(repo_root: Path) -> dict[str, Any]:
     }
 
 
-def load_parquet_players(parquet_path: Path | None) -> dict[str, Any]:
-    """读取本地 players.parquet；仅作历史名录元数据，不代表当前 ESPN 市场。"""
+def load_parquet_players(parquet_path: Path | None, *, season: int | None = None) -> dict[str, Any]:
+    """读取本地 players.parquet；按目标赛季筛选当前名录，历史行仅作身份映射参考。"""
     if parquet_path is None or not parquet_path.is_file():
         return {
             "available": False,
             "reason": "missing_players_parquet",
             "path": parquet_path.as_posix() if parquet_path else "",
+            "season": season,
             "totalRows": 0,
-            "lastSeason2026Rows": 0,
+            "lastSeasonRows": 0,
             "mtime": "",
             "players": [],
         }
@@ -86,8 +101,9 @@ def load_parquet_players(parquet_path: Path | None) -> dict[str, Any]:
             "available": False,
             "reason": f"pyarrow_unavailable:{type(err).__name__}",
             "path": parquet_path.as_posix(),
+            "season": season,
             "totalRows": 0,
-            "lastSeason2026Rows": 0,
+            "lastSeasonRows": 0,
             "mtime": "",
             "players": [],
         }
@@ -107,9 +123,10 @@ def load_parquet_players(parquet_path: Path | None) -> dict[str, Any]:
     total_rows = table.num_rows
     players: list[dict[str, Any]] = []
     all_players: list[dict[str, Any]] = []
+    target_season = season
     for index in range(total_rows):
         row = {column: data[column][index] for column in columns if column in data}
-        season = row.get("last_season")
+        last_season = row.get("last_season")
         position = row.get("position")
         position_group = row.get("position_group")
         ngs_position = row.get("ngs_position")
@@ -124,10 +141,14 @@ def load_parquet_players(parquet_path: Path | None) -> dict[str, Any]:
             "normalizedAtlasPosition": normalized or "",
             "latestTeam": row.get("latest_team") or "",
             "status": row.get("status") or "",
-            "lastSeason": season,
+            "lastSeason": last_season,
         }
         all_players.append(record)
-        if season == 2026:
+        if (
+            isinstance(target_season, int)
+            and not isinstance(target_season, bool)
+            and last_season == target_season
+        ):
             players.append(record)
     players.sort(key=lambda item: str(item["gsisId"]))
     stat = parquet_path.stat()
@@ -135,8 +156,9 @@ def load_parquet_players(parquet_path: Path | None) -> dict[str, Any]:
         "available": True,
         "reason": "",
         "path": parquet_path.as_posix(),
+        "season": target_season,
         "totalRows": total_rows,
-        "lastSeason2026Rows": len(players),
+        "lastSeasonRows": len(players),
         "mtime": _utc_iso(stat.st_mtime),
         "players": players,
         "allPlayers": all_players,
@@ -346,10 +368,17 @@ def build_registry(
     repo_root: Path,
     *,
     players_parquet: Path | None = None,
+    season: int | None = None,
 ) -> dict[str, Any]:
     """构建统一基础球员注册表（内存结构，不写数据库、不联网）。"""
     atlas = load_atlas(repo_root)
-    parquet = load_parquet_players(players_parquet)
+    resolved_season = season if isinstance(season, int) and not isinstance(season, bool) else None
+    if resolved_season is None:
+        resolved_season = resolve_target_season(repo_root, fallback=atlas.get("season"))
+    atlas_source = (
+        f"atlas-index-{resolved_season}" if isinstance(resolved_season, int) else "atlas-index"
+    )
+    parquet = load_parquet_players(players_parquet, season=resolved_season)
     snapshots = load_snapshots(repo_root)
     index = build_identity_index(atlas["roster"])
 
@@ -384,14 +413,14 @@ def build_registry(
                 node["aliases"].append(alias)
         return node, "ok"
 
-    # 1) Atlas 主表（2026 冻结样本 890）
+    # 1) Atlas 主表（目标赛季图鉴名录）
     for row in atlas["roster"]:
         resolved = _resolve_pair(row.get("id"), row.get("espnId"), mapping)
         node, state = ensure_node(resolved)
         if node is None:
             pending.append(
                 {
-                    "source": "atlas-index-2026",
+                    "source": atlas_source,
                     "kind": "atlas_row",
                     "espnId": row.get("espnId"),
                     "name": row.get("name", ""),
@@ -406,7 +435,7 @@ def build_registry(
         _add_observation(
             node,
             {
-                "source": "atlas-index-2026",
+                "source": atlas_source,
                 "sourceType": "atlas_index",
                 "season": atlas.get("season"),
                 "week": None,
@@ -420,7 +449,7 @@ def build_registry(
             },
         )
 
-    # 2) nflverse players.parquet（last_season=2026 历史筛选 2,915）
+    # 2) nflverse players.parquet（按目标赛季筛选当前名录；其余仅作历史身份映射）
     for player in parquet["players"]:
         resolved = _resolve_pair(player["gsisId"], player["espnId"], mapping)
         node, state = ensure_node(resolved)
@@ -459,7 +488,7 @@ def build_registry(
             },
         )
 
-    # 3) 三盟 W15 派生快照（分别观测，不合并为同一时点在册名单）
+    # 3) 各联盟名册派生快照（分别观测，不合并为同一时点在册名单）
     for snapshot in snapshots:
         if not snapshot["ok"]:
             pending.append(
@@ -642,6 +671,7 @@ def build_registry(
             alias_index[alias] = key
     return {
         "schema": "wb03-registry-1",
+        "season": resolved_season,
         "atlas": {
             "sourcePath": atlas["sourcePath"],
             "sha256": atlas["sha256"],
@@ -790,6 +820,9 @@ def audit_unmatched_players(registry: Mapping[str, Any]) -> dict[str, Any]:
     unmatched_ids = sorted(
         {row["espnId"] for row in alignment["unmatchedRows"]}, key=lambda value: int(value)
     )
+    season_tag = (
+        str(registry.get("season")) if isinstance(registry.get("season"), int) else "current"
+    )
     for espn_id in unmatched_ids:
         rows = grouped.get(espn_id, [])
         node = nodes_by_espn.get(espn_id)
@@ -909,8 +942,8 @@ def audit_unmatched_players(registry: Mapping[str, Any]) -> dict[str, Any]:
                 "missingReasonEvidence": missing_reason,
                 "thresholdStatus": THRESHOLD_UNVERIFIED_TEXT,
                 "thresholdMissingData": [
-                    "stats_player_week_2026.parquet",
-                    "snap_counts_2026.parquet",
+                    f"stats_player_week_{season_tag}.parquet",
+                    f"snap_counts_{season_tag}.parquet",
                 ],
                 "evidenceLevel": "metadata_only_threshold_unverified",
                 "sourceDifferenceNote": source_difference_note,
@@ -934,7 +967,7 @@ def audit_unmatched_players(registry: Mapping[str, Any]) -> dict[str, Any]:
         "byEspnId": {record["espnId"]: record for record in records},
         "notes": [
             "未关联图鉴不等于缺少身份；20 人全部具备基础身份",
-            "hasAtlas 仅依据 2026 图鉴真实 890 名录关联，不从 GSIS 推断",
+            f"hasAtlas 仅依据 {season_tag} 图鉴名录关联，不从 GSIS 推断",
             "缺周度统计与 snap_counts：未入图鉴，具体门槛待核实",
         ],
     }

@@ -114,13 +114,21 @@
           <div class="eyebrow">JFFL · 2026 PLAYER DATA CENTER</div>
           <h1 id="center-title">球员数据中心 · 基础列表</h1>
           <p class="center-sub">
-            只读赛季得分排名 · 数据来自静态图鉴索引 · 点击球员姓名进入原图鉴查看雷达、专项面板与逐周明细
+            只读球员资料 · 图鉴球员按当前联盟赛季得分排名 · 基础名单仅展示已核实身份与资料状态 ·
+            不含 ADP、持有率、拍卖价或预计得分
           </p>
         </div>
 
         <div id="center-status" class="notice center-status" role="status" aria-live="polite">
           正在读取图鉴索引…
         </div>
+
+        <div
+          id="center-scope-tabs"
+          class="center-scope-tabs"
+          role="group"
+          aria-label="数据范围切换"
+        ></div>
 
         <div class="center-controls" role="search" aria-label="筛选球员">
           <label class="search center-search">
@@ -155,6 +163,14 @@
         </div>
 
         <div
+          id="center-base-filters"
+          class="center-base-filters"
+          role="group"
+          aria-label="基础名单资料状态筛选"
+          hidden
+        ></div>
+
+        <div
           id="center-pos-tabs"
           class="center-pos-tabs"
           role="group"
@@ -169,10 +185,15 @@
 
         <div id="center-error" class="center-error" hidden></div>
 
+        <details id="center-sources" class="center-sources" open>
+          <summary>数据来源、覆盖时间与资料状态说明</summary>
+          <div id="center-sources-body" class="center-sources-body"></div>
+        </details>
+
         <div class="center-table-wrap">
-          <table class="center-table" aria-label="球员数据中心基础列表：按赛季得分排名">
+          <table class="center-table" aria-label="球员数据中心：图鉴球员 / 基础名单只读列表">
             <thead>
-              <tr>
+              <tr id="center-head-row">
                 <th scope="col" class="c-rank" id="center-th-rank" aria-sort="none">
                   <button
                     type="button"

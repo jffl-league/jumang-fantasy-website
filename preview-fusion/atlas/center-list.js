@@ -19,6 +19,9 @@
     (typeof require === 'function' ? require('./center-identity.js') : null);
   const idp =
     root.JFFLAtlasCenterIdp || (typeof require === 'function' ? require('./center-idp.js') : null);
+  const baseMod =
+    root.JFFLAtlasCenterBase ||
+    (typeof require === 'function' ? require('./center-base.js') : null);
 
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
   const SALARYCAP_LEAGUE = 'salarycap';
@@ -60,6 +63,83 @@
   const COLUMN_KEYS = COLUMNS.map((col) => col.key);
   const COLUMN_DEFAULT_DIR = Object.fromEntries(COLUMNS.map((col) => [col.key, col.defaultDir]));
   const DEFAULT_SORT = { key: 'rank', dir: 'asc' };
+
+  const SCOPE_ATLAS = 'atlas';
+  const SCOPE_BASE = 'base';
+  const BASE_POS_ORDER = [...POS_ORDER, 'D/ST'];
+  const BASE_COLUMNS = [
+    {
+      key: 'rank',
+      label: '图鉴排名',
+      short: '图鉴排名',
+      className: 'c-rank',
+      defaultDir: 'asc',
+      hint: '仅在图鉴内有效，无图鉴显示 —',
+    },
+    { key: 'name', label: '球员', short: '球员', className: 'c-name', defaultDir: 'asc' },
+    { key: 'pos', label: '位置', short: '位置', className: 'c-pos', defaultDir: 'asc' },
+    { key: 'team', label: 'NFL 球队', short: '球队', className: 'c-team', defaultDir: 'asc' },
+    { key: 'status', label: '资料状态', short: '状态', className: 'c-status', defaultDir: 'asc' },
+    {
+      key: 'note',
+      label: '备注',
+      short: '备注',
+      className: 'c-note',
+      defaultDir: 'asc',
+      sortable: false,
+    },
+  ];
+  const BASE_SORT_KEYS = BASE_COLUMNS.filter((col) => col.sortable !== false).map((col) => col.key);
+  const BASE_COLUMN_DEFAULT_DIR = Object.fromEntries(
+    BASE_COLUMNS.map((col) => [col.key, col.defaultDir])
+  );
+  const BASE_DEFAULT_SORT = { key: 'name', dir: 'asc' };
+  const SORT_KEYS = [...new Set([...COLUMN_KEYS, ...BASE_SORT_KEYS])];
+
+  function normalizeScope(scope) {
+    return scope === SCOPE_BASE ? SCOPE_BASE : SCOPE_ATLAS;
+  }
+
+  function normalizeBaseFilter(value) {
+    return baseMod ? baseMod.normalizeBaseFilter(value) : 'all';
+  }
+
+  function columnsForScope(scope) {
+    return scope === SCOPE_BASE ? BASE_COLUMNS : COLUMNS;
+  }
+
+  function sortableKeysForScope(scope) {
+    return scope === SCOPE_BASE ? BASE_SORT_KEYS : COLUMN_KEYS;
+  }
+
+  function defaultSortForScope(scope) {
+    return scope === SCOPE_BASE ? BASE_DEFAULT_SORT : DEFAULT_SORT;
+  }
+
+  function defaultDirForScope(scope, key) {
+    return scope === SCOPE_BASE ? BASE_COLUMN_DEFAULT_DIR[key] : COLUMN_DEFAULT_DIR[key];
+  }
+
+  function normalizePositionsForScope(raw, scope) {
+    if (scope === SCOPE_BASE && baseMod) return baseMod.normalizeBasePositions(raw);
+    return normalizePositions(raw);
+  }
+
+  function baseHeadMarkup() {
+    return BASE_COLUMNS.map((col) => {
+      const hintAttr = col.hint ? ` title="${esc(col.hint)}"` : '';
+      if (col.sortable === false) {
+        return `<th scope="col" class="${col.className}" id="center-th-${col.key}"${hintAttr}>${esc(col.label)}</th>`;
+      }
+      return (
+        `<th scope="col" class="${col.className}" id="center-th-${col.key}" aria-sort="none"${hintAttr}>` +
+        `<button type="button" class="center-sort" data-center-action="sort" data-center-sort-btn="${col.key}" aria-label="按${esc(col.label)}排序">` +
+        `<span class="sort-full">${esc(col.label)}</span><span class="sort-short" aria-hidden="true">${esc(col.short)}</span>` +
+        `<span class="center-arrow" id="center-arrow-${col.key}" aria-hidden="true">↕</span>` +
+        '</button></th>'
+      );
+    }).join('');
+  }
 
   function normalizeText(value) {
     return String(value ?? '')
@@ -380,6 +460,8 @@
         return row.pos || null;
       case 'team':
         return row.team || null;
+      case 'status':
+        return row.statusLabel || row.status || null;
       default:
         return null;
     }
@@ -392,7 +474,7 @@
   }
 
   function sortCenterRows(rows, sort = {}) {
-    const key = COLUMN_KEYS.includes(sort.key) ? sort.key : DEFAULT_SORT.key;
+    const key = SORT_KEYS.includes(sort.key) ? sort.key : DEFAULT_SORT.key;
     const direction = sort.dir === 'desc' ? 'desc' : 'asc';
     const factor = direction === 'desc' ? -1 : 1;
     return (Array.isArray(rows) ? rows : []).slice().sort((a, b) => {
@@ -465,35 +547,45 @@
 
   function parseCenterState(search) {
     const params = typeof search === 'string' ? new URLSearchParams(search) : search;
-    const positions = normalizePositions(params?.get?.('centerPos'));
+    const scope = normalizeScope(params?.get?.('centerScope'));
+    const allowedPositions = scope === SCOPE_BASE ? BASE_POS_ORDER : POS_ORDER;
+    const positions = normalizePositionsForScope(params?.get?.('centerPos'), scope);
     let chosen = positions;
     if (!chosen.length) {
       const single = String(params?.get?.('pos') || '')
         .trim()
         .toUpperCase();
-      if (POS_ORDER.includes(single)) chosen = [single];
+      if (allowedPositions.includes(single)) chosen = [single];
     }
     const teamRaw = String(params?.get?.('centerTeam') || '')
       .trim()
       .toUpperCase();
+    const sortKeys = sortableKeysForScope(scope);
+    const fallbackSort = defaultSortForScope(scope);
     const sortKeyRaw = String(params?.get?.('centerSort') || '').trim();
-    const sortKey = COLUMN_KEYS.includes(sortKeyRaw) ? sortKeyRaw : DEFAULT_SORT.key;
+    const sortKey = sortKeys.includes(sortKeyRaw) ? sortKeyRaw : fallbackSort.key;
     const dirRaw = String(params?.get?.('centerDir') || '').trim();
-    const sortDir = dirRaw === 'asc' || dirRaw === 'desc' ? dirRaw : COLUMN_DEFAULT_DIR[sortKey];
+    const sortDir =
+      dirRaw === 'asc' || dirRaw === 'desc' ? dirRaw : defaultDirForScope(scope, sortKey);
     return {
+      scope,
       positions: chosen,
       team: /^[A-Z0-9]{2,4}$/.test(teamRaw) ? teamRaw : 'ALL',
       query: String(params?.get?.('q') || '').trim(),
       sortKey,
       sortDir,
       subPos: 'ALL',
-      eligibility: normalizeEligibilityCodes(params?.get?.('centerElig') || ''),
+      eligibility:
+        scope === SCOPE_BASE ? [] : normalizeEligibilityCodes(params?.get?.('centerElig') || ''),
+      baseFilter: normalizeBaseFilter(params?.get?.('centerBase')),
     };
   }
 
   function centerParamsFor(state) {
-    const positions = normalizePositions(state?.positions);
+    const scope = normalizeScope(state?.scope);
+    const positions = normalizePositionsForScope(state?.positions, scope);
     const query = String(state?.query ?? '').trim();
+    const baseFilter = scope === SCOPE_BASE ? normalizeBaseFilter(state?.baseFilter) : 'all';
     const params = {
       pos: positions.length === 1 ? positions[0] : '',
       centerPos: positions.length > 1 ? positions.join(',') : '',
@@ -501,14 +593,18 @@
       q: query,
       centerSort: '',
       centerDir: '',
+      centerScope: scope === SCOPE_BASE ? SCOPE_BASE : '',
+      centerBase: baseFilter !== 'all' ? baseFilter : '',
     };
-    const sortKey = COLUMN_KEYS.includes(state?.sortKey) ? state.sortKey : DEFAULT_SORT.key;
+    const sortKeys = sortableKeysForScope(scope);
+    const fallbackSort = defaultSortForScope(scope);
+    const sortKey = sortKeys.includes(state?.sortKey) ? state.sortKey : fallbackSort.key;
     const sortDir = state?.sortDir === 'desc' ? 'desc' : 'asc';
-    if (sortKey !== DEFAULT_SORT.key || sortDir !== DEFAULT_SORT.dir) {
+    if (sortKey !== fallbackSort.key || sortDir !== fallbackSort.dir) {
       params.centerSort = sortKey;
       params.centerDir = sortDir;
     }
-    const eligibility = normalizeEligibilityCodes(state?.eligibility);
+    const eligibility = scope === SCOPE_BASE ? [] : normalizeEligibilityCodes(state?.eligibility);
     if (eligibility.length) params.centerElig = eligibility.join(',');
     return params;
   }
@@ -523,6 +619,127 @@
       if (resolved?.identity?.atlasId) return resolved.identity.atlasId;
     }
     return String(rowId ?? '').trim();
+  }
+
+  function renderBaseRowMarkup(row, opts = {}) {
+    const highlighted = opts.highlighted ? ' is-highlighted' : '';
+    const isAtlas = row.status === 'atlas' && row.hasAtlas;
+    const rank = isAtlas && row.atlasRank != null ? String(row.atlasRank) : '—';
+    const initial = String(row.name || '?')
+      .slice(0, 1)
+      .toUpperCase();
+    let nameCell = `<span class="center-player-static" aria-disabled="true" title="${esc(row.statusLabel)}">${esc(row.name || '（未知球员）')}</span>`;
+    if (isAtlas) {
+      const atlasId = row.atlasId || resolveOfficialAtlasId(row.playerKey, opts.identityIndex);
+      const league = encodeURIComponent(String(opts.league || ''));
+      const href = `./?league=${league}&player=${encodeURIComponent(atlasId)}`;
+      nameCell = `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.playerKey)}">${esc(row.name || '（未知球员）')}</a>`;
+    }
+    const teamTag =
+      row.status === 'team_entity'
+        ? '<span class="center-status-tag center-team-tag" data-center-row-state="球队防守组">D/ST 团队</span>'
+        : '';
+    const entityFlag = row.status === 'team_entity' ? ' data-center-entity="team_entity"' : '';
+    const posTitle = row.positionMissing ? ` title="${esc(row.positionNote || '位置缺失')}"` : '';
+    return (
+      `<tr class="center-row center-row-base center-row-${esc(row.status)}${highlighted}" data-center-row-id="${esc(row.playerKey)}" data-center-row-status="${esc(row.status)}"${entityFlag}>` +
+      `<td class="c-rank">${esc(rank)}</td>` +
+      `<td class="c-name"><div class="center-player-cell"><span class="avatar" aria-hidden="true"><span>${esc(initial)}</span></span>${nameCell}${teamTag}</div></td>` +
+      `<td class="c-pos"><span class="atlas-pos-badge${row.positionMissing ? ' is-missing' : ''}"${posTitle}>${esc(row.pos || '—')}</span></td>` +
+      `<td class="c-team">${esc(row.teamLabel || row.team || '—')}</td>` +
+      `<td class="c-status"><span class="center-status-tag" data-center-row-state="${esc(row.statusLabel)}">${esc(row.statusLabel)}</span></td>` +
+      `<td class="c-note">${esc(row.note || '—')}</td>` +
+      '</tr>'
+    );
+  }
+
+  function sourceLineMarkup(info) {
+    return (
+      `<li data-source-id="${esc(info.id)}">` +
+      `<b>${esc(info.label)}</b>` +
+      `<span>来源类型：${esc(info.typeLabel)}</span>` +
+      `<span>适用联盟：${esc(info.appliesTo)}</span>` +
+      `<span>赛季：${esc(info.season)}</span>` +
+      `<span>覆盖：${esc(info.coverage)}</span>` +
+      `<span>观测时间：${esc(info.observedAt)}</span>` +
+      (info.note ? `<em>${esc(info.note)}</em>` : '') +
+      '</li>'
+    );
+  }
+
+  function renderAtlasSourcesMarkup(model) {
+    const entries = Object.values(model?.index?.scoringByLeague || {});
+    const leagueNames = entries
+      .map((entry) => entry?.shortName || entry?.name || entry?.slug)
+      .filter(Boolean);
+    const coverage = `覆盖 ${weeksLabel(model?.weeksReg)}`;
+    const info = {
+      id: 'atlas_index',
+      label: '球员图鉴索引（atlas-index.json）',
+      typeLabel: '图鉴索引',
+      appliesTo: leagueNames.join(' / ') || '—',
+      season: String(model?.season ?? '—'),
+      coverage,
+      observedAt: '时间未提供',
+      note: '图鉴球员沿用原索引的入选门槛、位置与赛季得分排名；基础名单仅在主动切换后按需加载。',
+    };
+    const marketNote = baseMod
+      ? baseMod.MARKET_ARCHIVE_NOTE
+      : 'W13 市场归档不进入当前图鉴计分，也不得标注为今日更新。';
+    return (
+      `<ul class="center-source-list">${sourceLineMarkup(info)}</ul>` +
+      `<p class="center-source-note" data-source="market">${esc(marketNote)}</p>`
+    );
+  }
+
+  function renderBaseSourcesMarkup(baseModel) {
+    if (!baseModel) {
+      return `<p class="center-source-note" data-source="status">${esc('基础名单数据尚未就绪，获取成功后在此显示来源、覆盖时间与资料状态。')}</p>`;
+    }
+    const meta = baseModel.meta || {};
+    const sources = Array.isArray(meta.sources) ? meta.sources : [];
+    const items = sources
+      .map((source) => (baseMod && baseMod.formatSource ? baseMod.formatSource(source) : null))
+      .filter(Boolean)
+      .map(sourceLineMarkup)
+      .join('');
+    const counts = meta.counts || {};
+    const exclusions = meta.exclusions || {};
+    const parts = [
+      `<ul class="center-source-list">${items || '<li><b>来源未提供</b><span>观测时间：时间未提供</span></li>'}</ul>`,
+    ];
+    const statusLine =
+      `资料状态：图鉴可用 ${counts.atlas ?? '—'} · 仅基础资料 ${counts.baseOnly ?? '—'} · D/ST 团队 ${counts.dst ?? '—'} · 总计 ${counts.all ?? baseModel.rows.length}` +
+      (meta.dataVersion ? ` · 数据版本 ${meta.dataVersion}` : '');
+    parts.push(`<p class="center-source-note" data-source="status">${esc(statusLine)}</p>`);
+    if (counts.missingPosition != null) {
+      const extras = [
+        `缺位置 ${counts.missingPosition}`,
+        counts.freeAgentTeam != null ? `自由球员（FA） ${counts.freeAgentTeam}` : null,
+        counts.missingTeam != null ? `球队未提供 ${counts.missingTeam}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      if (extras) {
+        parts.push(
+          `<p class="center-source-note" data-source="quality">${esc(`缺项：${extras}`)}</p>`
+        );
+      }
+    }
+    if (exclusions.marketArchive) {
+      parts.push(
+        `<p class="center-source-note" data-source="market">${esc(exclusions.marketArchive)}</p>`
+      );
+    }
+    if (exclusions.parquetOnlyNotListed != null) {
+      parts.push(
+        `<p class="center-source-note" data-source="excluded">${esc(`未并入：${exclusions.parquetOnlyNotListed} 条历史名录未被图鉴或当前名册快照观测，不把历史数据当作实时榜。`)}</p>`
+      );
+    }
+    parts.push(
+      `<p class="center-source-note" data-source="privacy">${esc('已脱敏：不展示经理、范特西所属队、阵容槽位、IR 归属、预计得分与原始归档。')}</p>`
+    );
+    return parts.join('');
   }
 
   function renderNonAtlasRowMarkup(row, opts = {}, status) {
@@ -598,6 +815,10 @@
       team: el('center-team'),
       clearSearch: el('center-clear-search'),
       clearAll: el('center-clear-all'),
+      scopeTabs: el('center-scope-tabs'),
+      baseFilters: el('center-base-filters'),
+      sources: el('center-sources-body'),
+      headRow: el('center-head-row'),
       posTabs: el('center-pos-tabs'),
       subPos: el('center-subpos-pills'),
       highlightNote: el('center-highlight-note'),
@@ -610,25 +831,37 @@
       refs.th[col.key] = el(`center-th-${col.key}`);
       refs.arrow[col.key] = el(`center-arrow-${col.key}`);
     }
+    const atlasHeadMarkup = refs.headRow ? refs.headRow.innerHTML : '';
+    let baseHeadApplied = false;
 
     const initial = options.initial || {};
-    const initialKey = COLUMN_KEYS.includes(initial.sortKey) ? initial.sortKey : DEFAULT_SORT.key;
+    const initialScope = normalizeScope(initial.scope);
+    const initialSortKeys = sortableKeysForScope(initialScope);
+    const initialKey = initialSortKeys.includes(initial.sortKey)
+      ? initial.sortKey
+      : defaultSortForScope(initialScope).key;
     const uiState = {
-      positions: normalizePositions(initial.positions),
+      scope: initialScope,
+      positions: normalizePositionsForScope(initial.positions, initialScope),
       team: String(initial.team || 'ALL').toUpperCase(),
       query: String(initial.query ?? ''),
       subPos: 'ALL',
-      eligibility: normalizeEligibilityCodes(initial.eligibility),
+      eligibility:
+        initialScope === SCOPE_BASE ? [] : normalizeEligibilityCodes(initial.eligibility),
       sortKey: initialKey,
       sortDir:
         initial.sortDir === 'asc' || initial.sortDir === 'desc'
           ? initial.sortDir
-          : COLUMN_DEFAULT_DIR[initialKey],
+          : defaultDirForScope(initialScope, initialKey),
+      baseFilter: normalizeBaseFilter(initial.baseFilter),
       highlight:
         initial.highlight && typeof initial.highlight === 'object' ? initial.highlight : null,
     };
 
     let latestModel = null;
+    let latestBase = { status: 'idle', doc: null, error: null };
+    let baseModel = null;
+    let baseDocRef = null;
     let loadError = '';
     let byeCacheDoc = null;
     let byeCacheMap = {};
@@ -643,10 +876,10 @@
       }
     }
 
-    function syncTeamOptions(model) {
+    function syncTeamOptions(rows) {
       const select = refs.team;
       if (!select) return;
-      const teams = [...new Set(model.rows.map((row) => row.team).filter(Boolean))].sort();
+      const teams = [...new Set(rows.map((row) => row.team).filter(Boolean))].sort();
       const sig = teams.join('|');
       if (sig !== teamSignature) {
         teamSignature = sig;
@@ -658,19 +891,67 @@
       if (select.value !== uiState.team) select.value = uiState.team;
     }
 
-    function renderPosTabs(model) {
+    function renderScopeTabs() {
+      const host = refs.scopeTabs;
+      if (!host) return;
+      const tabs = [
+        { value: SCOPE_ATLAS, label: '图鉴球员', hint: '按当前联盟赛季得分排名的图鉴名录' },
+        {
+          value: SCOPE_BASE,
+          label: '基础名单',
+          hint: '已核实身份、资料状态与图鉴排名（仅在图鉴内有效，只读）',
+        },
+      ];
+      host.innerHTML = tabs
+        .map((tab) => {
+          const active = uiState.scope === tab.value ? 'true' : 'false';
+          return `<button type="button" class="atlas-pos-tab center-scope-tab" data-center-action="scope" data-center-scope="${tab.value}" aria-pressed="${active}" title="${esc(tab.hint)}">${esc(tab.label)}</button>`;
+        })
+        .join('');
+    }
+
+    function renderBaseFilters() {
+      const host = refs.baseFilters;
+      if (!host) return;
+      if (uiState.scope !== SCOPE_BASE || !baseModel) {
+        host.hidden = true;
+        host.innerHTML = '';
+        return;
+      }
+      host.hidden = false;
+      const counts = baseModel?.meta?.counts || {};
+      const defs = baseMod ? baseMod.BASE_FILTERS : [{ value: 'all', label: '全部' }];
+      const countFor = (value) => {
+        if (value === 'all') return counts.all ?? 0;
+        if (value === 'atlas') return counts.atlas ?? 0;
+        if (value === 'base') return counts.baseOnly ?? 0;
+        return counts.dst ?? 0;
+      };
+      host.innerHTML =
+        '<span class="center-filter-label">资料筛选：</span>' +
+        defs
+          .map((def) => {
+            const active = uiState.baseFilter === def.value ? 'true' : 'false';
+            return `<button type="button" class="atlas-sub-pill center-base-filter" data-center-action="base-filter" data-center-base-filter="${esc(def.value)}" aria-pressed="${active}">${esc(def.label)} <span>${countFor(def.value)}</span></button>`;
+          })
+          .join('');
+    }
+
+    function renderPosTabs(rows, posCounts) {
       const host = refs.posTabs;
       if (!host) return;
+      const order = uiState.scope === SCOPE_BASE ? BASE_POS_ORDER : POS_ORDER;
+      const index = latestModel?.index;
       const allActive = uiState.positions.length === 0 ? 'true' : 'false';
       const buttons = [
-        `<button type="button" class="atlas-pos-tab center-pos-tab" data-center-action="pos" data-center-pos="ALL" aria-pressed="${allActive}">全部 <span>${model.rows.length}</span></button>`,
+        `<button type="button" class="atlas-pos-tab center-pos-tab" data-center-action="pos" data-center-pos="ALL" aria-pressed="${allActive}">全部 <span>${rows.length}</span></button>`,
       ];
-      for (const pos of POS_ORDER) {
+      for (const pos of order) {
         const active = uiState.positions.includes(pos) ? 'true' : 'false';
-        const label = String(model.index?.positions?.[pos]?.label || '');
-        const count = model.posCounts[pos] || 0;
+        const label = pos === 'D/ST' ? '团队防守' : String(index?.positions?.[pos]?.label || '');
+        const count = posCounts[pos] || 0;
         buttons.push(
-          `<button type="button" class="atlas-pos-tab center-pos-tab" data-center-action="pos" data-center-pos="${pos}" aria-pressed="${active}">${pos}${label ? ` <small>${esc(label)}</small>` : ''} <span>${count}</span></button>`
+          `<button type="button" class="atlas-pos-tab center-pos-tab" data-center-action="pos" data-center-pos="${esc(pos)}" aria-pressed="${active}">${esc(pos)}${label ? ` <small>${esc(label)}</small>` : ''} <span>${count}</span></button>`
         );
       }
       host.innerHTML = buttons.join('');
@@ -679,7 +960,8 @@
     function renderSubPosPills(model) {
       const host = refs.subPos;
       if (!host) return;
-      const applicable = subPosApplicable(model.league, uiState.positions);
+      const applicable =
+        uiState.scope === SCOPE_ATLAS && subPosApplicable(model.league, uiState.positions);
       host.hidden = !applicable;
       if (!applicable) {
         host.innerHTML = '';
@@ -695,10 +977,26 @@
           .join('');
     }
 
+    function applyHeadForScope() {
+      const row = refs.headRow;
+      if (!row) return;
+      if (uiState.scope === SCOPE_BASE) {
+        if (!baseHeadApplied) {
+          row.innerHTML = baseHeadMarkup();
+          baseHeadApplied = true;
+        }
+      } else if (baseHeadApplied) {
+        row.innerHTML = atlasHeadMarkup;
+        baseHeadApplied = false;
+      }
+    }
+
     function renderSortState() {
-      for (const col of COLUMNS) {
-        const th = refs.th[col.key];
-        const arrow = refs.arrow[col.key];
+      for (const col of columnsForScope(uiState.scope)) {
+        if (col.sortable === false) continue;
+        const th = uiState.scope === SCOPE_BASE ? el(`center-th-${col.key}`) : refs.th[col.key];
+        const arrow =
+          uiState.scope === SCOPE_BASE ? el(`center-arrow-${col.key}`) : refs.arrow[col.key];
         const active = uiState.sortKey === col.key;
         if (th) {
           th.setAttribute(
@@ -710,7 +1008,17 @@
       }
     }
 
-    function renderHighlightNote(model) {
+    function renderSources() {
+      const host = refs.sources;
+      if (!host) return;
+      if (uiState.scope === SCOPE_BASE) {
+        host.innerHTML = renderBaseSourcesMarkup(baseModel);
+        return;
+      }
+      host.innerHTML = renderAtlasSourcesMarkup(latestModel);
+    }
+
+    function renderHighlightNote(rows) {
       const host = refs.highlightNote;
       if (!host) return;
       const hi = uiState.highlight || {};
@@ -719,19 +1027,40 @@
         host.textContent = `链接中的球员 ID「${String(hi.unknownId)}」不在当前名录，未自动选中任何球员。`;
         return;
       }
-      const row = hi.id ? model.rows.find((item) => item.id === hi.id) : null;
+      const row = hi.id ? rows.find((item) => item.id === hi.id) : null;
       if (!row) {
         host.hidden = true;
         host.textContent = '';
         return;
       }
       host.hidden = false;
+      if (uiState.scope === SCOPE_BASE) {
+        const tail =
+          row.status === 'atlas'
+            ? '点击姓名进入原图鉴；列表不会自动打开详情。'
+            : '该条目仅有基础资料或为团队实体，不提供图鉴详情链接，也不会自动打开详情。';
+        host.textContent = `已高亮链接指定的基础名单条目：${row.name}（${row.pos || '—'} · ${row.teamLabel || row.team || 'FA'}）。${tail}`;
+        return;
+      }
       host.textContent = `已高亮链接指定的球员：${row.name}（${row.pos || '—'} · ${row.team || 'FA'}）。点击姓名进入原图鉴；列表不会自动打开详情。`;
     }
 
     function renderErrorBlock(model) {
       const host = refs.error;
       if (!host) return;
+      if (uiState.scope === SCOPE_BASE) {
+        if (latestBase.status === 'error') {
+          const message = baseMod
+            ? baseMod.errorMessage(latestBase.error)
+            : '基础名单读取失败，原图鉴仍可正常使用。';
+          host.hidden = false;
+          host.innerHTML = `<span>${esc(message)}</span><button type="button" class="button ghost center-retry" data-center-action="retry-base">重试基础名单</button>`;
+          return;
+        }
+        host.hidden = true;
+        host.innerHTML = '';
+        return;
+      }
       const state = model.rulesState;
       if (state !== 'error' && state !== 'unavailable') {
         host.hidden = true;
@@ -790,51 +1119,60 @@
       if (next && typeof next.focus === 'function') next.focus({ preventScroll: true });
     }
 
-    function renderRows(model, sortedRows, matchedRows) {
+    function baseStatusText() {
+      const meta = baseModel?.meta || {};
+      const parts = [`基础名单已加载：${baseModel.rows.length} 条`];
+      if (meta.dataVersion) parts.push(`数据版本 ${meta.dataVersion}`);
+      if (meta.weekLabel) parts.push(`覆盖 ${meta.weekLabel}`);
+      parts.push('只读脱敏身份与资料状态');
+      return parts.join(' · ');
+    }
+
+    function baseSummaryText(model, matchedRows) {
+      const meta = baseModel?.meta || {};
+      const counts = meta.counts || {};
+      const season = meta.season ?? model.season ?? '—';
+      let text = `${leagueDisplayName(model)} · ${season} 常规赛 · 基础名单 ${baseModel.rows.length} 条（图鉴 ${counts.atlas ?? '—'} · 仅基础资料 ${counts.baseOnly ?? '—'} · D/ST ${counts.dst ?? '—'}）· 命中 ${matchedRows.length} 条`;
+      if (meta.weekLabel) text += ` · 覆盖 ${meta.weekLabel}`;
+      if (meta.dataVersion) text += ` · 数据版本 ${meta.dataVersion}`;
+      if (baseModel.anomalies.length)
+        text += ` · 异常 ${baseModel.anomalies.length} 条（重复键未列入）`;
+      return text;
+    }
+
+    function renderRows(model, sortedRows, matchedRows, scope) {
       const body = refs.body;
       if (!body) return;
+      const base = scope === SCOPE_BASE;
+      const colspan = base ? 6 : 8;
       const keepFocus = captureBodyFocus();
       if (!matchedRows.length) {
-        const emptyText = model.rows.length
-          ? '没有找到符合条件的球员。可调整筛选，或点击「清空条件」恢复完整名录。'
-          : '名录为空：当前索引暂无球员记录。';
-        body.innerHTML = `<tr><td colspan="8" class="empty-state center-empty">${emptyText}</td></tr>`;
+        const emptyText = base
+          ? model.rows.length
+            ? '没有符合条件的基础名单条目。可调整筛选，或点击「清空条件」恢复完整基础名单。'
+            : '基础名单为空：当前只读数据源没有可展示条目。'
+          : model.rows.length
+            ? '没有找到符合条件的球员。可调整筛选，或点击「清空条件」恢复完整名录。'
+            : '名录为空：当前索引暂无球员记录。';
+        body.innerHTML = `<tr><td colspan="${colspan}" class="empty-state center-empty">${esc(emptyText)}</td></tr>`;
         restoreBodyFocus(keepFocus);
         return;
       }
       const highlightId = uiState.highlight?.id || '';
       body.innerHTML = sortedRows
-        .map((row) =>
-          renderRowMarkup(row, {
+        .map((row) => {
+          const opts = {
             league: model.league,
             highlighted: row.id === highlightId,
             identityIndex: model.identityIndex,
-          })
-        )
+          };
+          return base ? renderBaseRowMarkup(row, opts) : renderRowMarkup(row, opts);
+        })
         .join('');
       restoreBodyFocus(keepFocus);
     }
 
-    function render() {
-      const model = latestModel;
-      if (!model) return;
-      if (uiState.subPos !== 'ALL' && !subPosApplicable(model.league, uiState.positions)) {
-        uiState.subPos = 'ALL';
-      }
-      const matched = filterCenterRows(model.rows, uiState, {
-        league: model.league,
-        eligibilityScope: model.eligibilityScope,
-      });
-      const sorted = sortCenterRows(matched, { key: uiState.sortKey, dir: uiState.sortDir });
-      if (refs.status) refs.status.textContent = rulesStatusText(model);
-      if (refs.search && refs.search.value !== uiState.query) refs.search.value = uiState.query;
-      renderPosTabs(model);
-      renderSubPosPills(model);
-      renderSortState();
-      if (refs.summary) refs.summary.textContent = summaryText(model, matched);
-      renderHighlightNote(model);
-      renderErrorBlock(model);
-      renderRows(model, sorted, matched);
+    function updateClearButtons(scope) {
       if (refs.clearSearch) refs.clearSearch.disabled = !uiState.query;
       if (refs.clearAll) {
         refs.clearAll.disabled = !(
@@ -842,9 +1180,111 @@
           uiState.positions.length ||
           uiState.team !== 'ALL' ||
           uiState.subPos !== 'ALL' ||
-          uiState.eligibility.length
+          uiState.eligibility.length ||
+          (scope === SCOPE_BASE && uiState.baseFilter !== 'all')
         );
       }
+    }
+
+    function render() {
+      const model = latestModel;
+      if (!model) return;
+      const scope = uiState.scope;
+      if (uiState.subPos !== 'ALL' && !subPosApplicable(model.league, uiState.positions)) {
+        uiState.subPos = 'ALL';
+      }
+      let activeModel = model;
+      let scopeRows = [];
+      let matched = [];
+      const posCounts = {};
+      const baseReady = scope === SCOPE_BASE && latestBase.status === 'ready' && Boolean(baseModel);
+      if (scope === SCOPE_BASE) {
+        if (baseReady) {
+          scopeRows = baseModel.rows;
+          activeModel = {
+            ...model,
+            rows: scopeRows,
+            season: baseModel.meta.season ?? model.season,
+          };
+        } else {
+          activeModel = { ...model, rows: [] };
+        }
+      } else {
+        scopeRows = model.rows;
+      }
+      if (scope === SCOPE_ATLAS || baseReady) syncTeamOptions(scopeRows);
+      if (scope === SCOPE_BASE) {
+        if (baseReady) {
+          matched = baseMod.filterBaseRows(scopeRows, {
+            positions: uiState.positions,
+            team: uiState.team,
+            query: uiState.query,
+            baseFilter: uiState.baseFilter,
+          });
+          for (const row of scopeRows) posCounts[row.pos] = (posCounts[row.pos] || 0) + 1;
+        }
+      } else {
+        matched = filterCenterRows(model.rows, uiState, {
+          league: model.league,
+          eligibilityScope: model.eligibilityScope,
+        });
+        for (const row of model.rows) posCounts[row.pos] = (posCounts[row.pos] || 0) + 1;
+      }
+      const sorted = sortCenterRows(matched, { key: uiState.sortKey, dir: uiState.sortDir });
+
+      renderScopeTabs();
+      if (rootEl.classList) {
+        if (uiState.scope === SCOPE_BASE) rootEl.classList.add('is-base-scope');
+        else if (typeof rootEl.classList.remove === 'function')
+          rootEl.classList.remove('is-base-scope');
+      }
+      if (refs.search && refs.search.value !== uiState.query) refs.search.value = uiState.query;
+      applyHeadForScope();
+      renderSortState();
+      renderSubPosPills(model);
+      renderErrorBlock(model);
+      renderSources();
+
+      if (scope === SCOPE_BASE && !baseReady) {
+        const pendingText =
+          latestBase.status === 'error'
+            ? baseMod
+              ? baseMod.errorMessage(latestBase.error)
+              : '基础名单读取失败，原图鉴仍可正常使用。'
+            : latestBase.status === 'loading'
+              ? '正在读取基础名单（只读脱敏数据）…'
+              : '基础名单尚未加载。';
+        if (refs.status) {
+          refs.status.textContent =
+            latestBase.status === 'error'
+              ? '基础名单暂未接入或读取失败'
+              : latestBase.status === 'loading'
+                ? '正在读取基础名单（只读脱敏数据）…'
+                : '基础名单尚未加载';
+        }
+        if (refs.summary) refs.summary.textContent = '基础名单尚未就绪，可重试或切回图鉴球员';
+        renderBaseFilters();
+        if (refs.posTabs) refs.posTabs.innerHTML = '';
+        renderHighlightNote([]);
+        if (refs.body) {
+          refs.body.innerHTML = `<tr><td colspan="6" class="empty-state center-empty">${esc(pendingText)}</td></tr>`;
+        }
+        updateClearButtons(scope);
+        return;
+      }
+
+      if (scope === SCOPE_BASE) {
+        if (refs.status) refs.status.textContent = baseStatusText();
+        if (refs.summary) refs.summary.textContent = baseSummaryText(model, matched);
+      } else {
+        if (refs.status) refs.status.textContent = rulesStatusText(model);
+        if (refs.summary) refs.summary.textContent = summaryText(model, matched);
+      }
+      renderBaseFilters();
+      renderPosTabs(activeModel.rows, posCounts);
+      renderHighlightNote(activeModel.rows);
+      renderRows(activeModel, sorted, matched, scope);
+      updateClearButtons(scope);
     }
 
     function renderLoadError() {
@@ -876,7 +1316,13 @@
       const escAttr = (v) => String(v ?? '').replace(/[\\"]/g, (ch) => `\\${ch}`);
       const action = node.getAttribute('data-center-action');
       if (!action || action === 'player') return '';
-      for (const attr of ['data-center-pos', 'data-center-subpos', 'data-center-sort-btn']) {
+      for (const attr of [
+        'data-center-pos',
+        'data-center-subpos',
+        'data-center-sort-btn',
+        'data-center-scope',
+        'data-center-base-filter',
+      ]) {
         const val = node.getAttribute(attr);
         if (val) return `[data-center-action="${escAttr(action)}"][${attr}="${escAttr(val)}"]`;
       }
@@ -907,12 +1353,33 @@
       const selector = dataSelector(hit);
       if (action === 'sort') {
         const key = hit.getAttribute('data-center-sort-btn');
-        if (!COLUMN_KEYS.includes(key)) return;
+        if (!sortableKeysForScope(uiState.scope).includes(key)) return;
         if (uiState.sortKey === key) uiState.sortDir = uiState.sortDir === 'asc' ? 'desc' : 'asc';
         else {
           uiState.sortKey = key;
-          uiState.sortDir = COLUMN_DEFAULT_DIR[key] || 'asc';
+          uiState.sortDir = defaultDirForScope(uiState.scope, key) || 'asc';
         }
+        emit();
+        render();
+        refocus(hit, selector);
+        return;
+      }
+      if (action === 'scope') {
+        const next = normalizeScope(hit.getAttribute('data-center-scope'));
+        if (next === uiState.scope) return;
+        applyScopeChange(next);
+        emit();
+        render();
+        if (next === SCOPE_BASE && typeof options.onScopeChange === 'function') {
+          options.onScopeChange(next);
+        }
+        refocus(hit, selector);
+        return;
+      }
+      if (action === 'base-filter') {
+        const next = normalizeBaseFilter(hit.getAttribute('data-center-base-filter'));
+        if (next === uiState.baseFilter) return;
+        uiState.baseFilter = next;
         emit();
         render();
         refocus(hit, selector);
@@ -923,7 +1390,11 @@
         if (pos === 'ALL') uiState.positions = [];
         else if (uiState.positions.includes(pos))
           uiState.positions = uiState.positions.filter((item) => item !== pos);
-        else uiState.positions = normalizePositions([...uiState.positions, pos]);
+        else
+          uiState.positions = normalizePositionsForScope(
+            [...uiState.positions, pos],
+            uiState.scope
+          );
         uiState.subPos = 'ALL';
         emit();
         render();
@@ -951,6 +1422,7 @@
         uiState.eligibility = [];
         uiState.team = 'ALL';
         uiState.query = '';
+        uiState.baseFilter = 'all';
         if (refs.search) refs.search.value = '';
         if (refs.team) refs.team.value = 'ALL';
         emit();
@@ -959,7 +1431,24 @@
       }
       if (action === 'retry') {
         if (typeof options.onRetry === 'function') options.onRetry();
+        return;
       }
+      if (action === 'retry-base') {
+        if (typeof options.onRetryBase === 'function') options.onRetryBase();
+      }
+    }
+
+    function applyScopeChange(next) {
+      uiState.scope = normalizeScope(next);
+      const sortKeys = sortableKeysForScope(uiState.scope);
+      if (!sortKeys.includes(uiState.sortKey)) {
+        const fallback = defaultSortForScope(uiState.scope);
+        uiState.sortKey = fallback.key;
+        uiState.sortDir = fallback.dir;
+      }
+      uiState.positions = normalizePositionsForScope(uiState.positions, uiState.scope);
+      uiState.subPos = 'ALL';
+      if (uiState.scope !== SCOPE_BASE) uiState.baseFilter = 'all';
     }
 
     function onInput(event) {
@@ -998,6 +1487,39 @@
         uiState.subPos = 'ALL';
       }
       lastLeague = league;
+
+      const baseInput =
+        input.baseList && typeof input.baseList === 'object' ? input.baseList : null;
+      if (baseInput) {
+        latestBase = {
+          status: baseInput.status || (baseInput.doc ? 'ready' : 'idle'),
+          doc: baseInput.doc || null,
+          error: baseInput.error || null,
+        };
+      } else if (!latestBase || latestBase.status === 'idle') {
+        latestBase = { status: 'idle', doc: null, error: null };
+      }
+      const baseDoc = latestBase.status === 'ready' ? latestBase.doc : null;
+      if (baseDoc !== baseDocRef) {
+        baseDocRef = baseDoc;
+        baseModel = null;
+        if (baseDoc && baseMod) {
+          try {
+            baseModel = baseMod.buildBaseRows(baseDoc);
+          } catch (_err) {
+            baseModel = null;
+          }
+        }
+        teamSignature = '';
+      }
+      if (latestBase.status === 'ready' && !baseModel) {
+        latestBase = {
+          status: 'error',
+          doc: null,
+          error: baseMod ? baseMod.makeError('schema', '基础名单解析失败') : new Error('schema'),
+        };
+      }
+
       const entry = index?.scoringByLeague?.[league];
       const leagueName = input.leagueName || entry?.shortName || entry?.name || league;
       const byeWeeks = input.byeWeeks && typeof input.byeWeeks === 'object' ? input.byeWeeks : null;
@@ -1035,7 +1557,6 @@
             : null,
       };
       loadError = '';
-      syncTeamOptions(latestModel);
       render();
     }
 
@@ -1067,9 +1588,17 @@
     SUBPOS_ORDER,
     COLUMNS,
     DEFAULT_SORT,
+    SCOPE_ATLAS,
+    SCOPE_BASE,
+    BASE_POS_ORDER,
+    BASE_COLUMNS,
+    BASE_DEFAULT_SORT,
     normalizeText,
     normalizePositions,
     normalizeEligibilityCodes,
+    normalizeScope,
+    normalizeBaseFilter,
+    normalizePositionsForScope,
     entityStatus,
     entityStateLabel,
     parseCenterState,
@@ -1084,6 +1613,7 @@
     rulesStatusText,
     summaryText,
     renderRowMarkup,
+    renderBaseRowMarkup,
     createCenterList,
   };
   root.JFFLAtlasCenterList = api;

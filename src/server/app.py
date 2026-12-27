@@ -55,6 +55,7 @@ class ServerConfig:
     mirror_db_path: Path | None = None
     pause_file: Path | None = None
     ops_token: str | None = None
+    base_list_dir: Path | None = None
 
 
 def _resolve_site_dir(root: Path, site_dir: Path | None) -> Path:
@@ -113,6 +114,8 @@ def resolve_server_config(
         if ops_token is not None
         else (os.environ.get("JFFL_OPS_TOKEN", "").strip() or None)
     )
+    raw_base_list_dir = os.environ.get("JFFL_BASE_LIST_DIR", "").strip()
+    base_list_dir = Path(raw_base_list_dir).expanduser() if raw_base_list_dir else None
     return ServerConfig(
         root=work_root,
         db_path=resolved_db,
@@ -123,6 +126,7 @@ def resolve_server_config(
         mirror_db_path=mirror_db,
         pause_file=pause_file,
         ops_token=resolved_ops_token,
+        base_list_dir=base_list_dir,
     )
 
 
@@ -501,6 +505,24 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
             return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
         raise HTTPException(status_code=404, detail="Not found")
 
+    @app.get("/data/center/base-list.json")
+    def center_base_list_compat(request: Request) -> Response:
+        target = _resolve_base_list_file(config)
+        if target is None:
+            raise HTTPException(status_code=404, detail="Not found")
+        from src.players import publish, registry
+
+        target_season = registry.resolve_target_season(config.root)
+        if target_season is None:
+            raise HTTPException(status_code=404, detail="Not found")
+        raw_text, doc, errors = publish.load_valid_published(
+            target, root=config.root, target_season=target_season
+        )
+        if raw_text is None or doc is None or errors:
+            raise HTTPException(status_code=404, detail="Not found")
+        digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+        return _raw_json_response(raw_text, digest, request)
+
     @app.get("/data/{slug}/{filename}")
     def data_league_compat(slug: str, filename: str, request: Request) -> Response:
         if not _is_safe_segment(slug) or not _is_safe_segment(filename):
@@ -554,6 +576,27 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
         if fallback is not None:
             return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
         raise HTTPException(status_code=404, detail="Not found")
+
+
+def _resolve_base_list_file(config: ServerConfig) -> Path | None:
+    """解析独立运行目录中的基础名单文件；未配置、越界、软链接或缺失时返回 None。"""
+    if config.base_list_dir is None:
+        return None
+    from src.players import publish
+
+    try:
+        runtime_dir = publish.resolve_runtime_dir(
+            config.root, runtime_dir=config.base_list_dir, site_dir=config.site_dir
+        )
+        target = publish.active_file_path(runtime_dir)
+        if target.is_symlink() or not target.is_file():
+            return None
+        resolved_target = target.resolve()
+        if not resolved_target.is_relative_to(runtime_dir):
+            return None
+        return resolved_target
+    except (OSError, ValueError):
+        return None
 
 
 def create_app(config: ServerConfig) -> FastAPI:

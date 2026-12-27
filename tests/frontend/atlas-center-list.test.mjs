@@ -115,6 +115,11 @@ const centerKeys = [
   'center-team',
   'center-clear-search',
   'center-clear-all',
+  'center-scope-tabs',
+  'center-base-filters',
+  'center-sources',
+  'center-sources-body',
+  'center-head-row',
   'center-pos-tabs',
   'center-subpos-pills',
   'center-highlight-note',
@@ -346,6 +351,8 @@ test('centerParamsFor uses pos for a single position, centerPos for multi, and d
     q: '',
     centerSort: '',
     centerDir: '',
+    centerScope: '',
+    centerBase: '',
   });
 
   const multi = Center.centerParamsFor({
@@ -775,6 +782,8 @@ test('search input, clear-search and clear-all filter without rebinding listener
     q: '',
     centerSort: '',
     centerDir: '',
+    centerScope: '',
+    centerBase: '',
   });
   assert.equal(harness.el('center-team').value, 'ALL');
   ids = [...harness.el('center-body').innerHTML.matchAll(/data-center-row-id="([^"]+)"/g)].map(
@@ -1178,6 +1187,13 @@ function createAppHarness(options = {}) {
   } = options;
   const doc = setupCenterDom();
   doc.readyState = 'complete';
+  // seed the atlas table header from the real index.html so scope switches can be verified
+  const atlasHtml = fs.readFileSync(
+    path.join(REPO_ROOT, 'preview-fusion', 'atlas', 'index.html'),
+    'utf8'
+  );
+  const atlasHead = /<tr id="center-head-row">([\s\S]*?)<\/tr>/.exec(atlasHtml);
+  doc.getElementById('center-head-row').innerHTML = atlasHead ? atlasHead[1] : '';
   globalThis.document = doc;
 
   const baseHref = `http://127.0.0.1:8765/atlas/${search}`;
@@ -1551,4 +1567,620 @@ test('legacy entry without center=1 keeps original atlas behavior and hides the 
   assert.match(h.el('atlas-spotlight').innerHTML, /Joe Burrow/);
   assert.equal(h.fetchCalls.filter((url) => url.includes('bye-weeks.json')).length, 0);
   assert.equal(h.el('center-body').innerHTML, '');
+});
+
+// ---------------------------------------------------------------------------
+// WB-04A base list scope (center=1 trial)
+// ---------------------------------------------------------------------------
+
+function baseFixtureRows() {
+  const row = (extra) => ({
+    entityType: 'player',
+    status: 'base_only',
+    hasAtlas: false,
+    position: 'WR',
+    rawPosition: 'WR',
+    positionMissing: false,
+    positionNote: null,
+    team: '',
+    teamState: 'active',
+    teamNote: null,
+    espnId: '1',
+    gsisId: null,
+    atlasId: null,
+    atlasRank: null,
+    evidence: ['league_roster_snapshot'],
+    ...extra,
+  });
+  return [
+    row({
+      playerKey: 'DST:SF',
+      entityType: 'team_entity',
+      status: 'team_entity',
+      name: '49ers D/ST',
+      position: 'D/ST',
+      rawPosition: 'D/ST',
+      team: 'SF',
+      espnId: '-16025',
+    }),
+    row({
+      playerKey: '00-0036442',
+      status: 'atlas',
+      hasAtlas: true,
+      name: 'Joe Burrow',
+      position: 'QB',
+      rawPosition: 'QB',
+      team: 'CIN',
+      espnId: '3915511',
+      atlasId: '00-0036442',
+      atlasRank: 4,
+    }),
+    row({
+      playerKey: '00-0039139',
+      status: 'atlas',
+      hasAtlas: true,
+      name: 'Jahmyr Gibbs',
+      position: 'RB',
+      rawPosition: 'RB',
+      team: 'DET',
+      atlasId: '00-0039139',
+      atlasRank: 2,
+    }),
+    row({
+      playerKey: '00-0038542',
+      status: 'atlas',
+      hasAtlas: true,
+      name: 'Bijan Robinson',
+      position: 'RB',
+      rawPosition: 'RB',
+      team: 'ATL',
+      atlasId: '00-0038542',
+      atlasRank: 7,
+    }),
+    row({
+      playerKey: '00-0039075',
+      status: 'atlas',
+      hasAtlas: true,
+      name: 'Puka Nacua',
+      position: 'WR',
+      rawPosition: 'WR',
+      team: 'LA',
+      atlasId: '00-0039075',
+      atlasRank: 11,
+    }),
+    row({
+      playerKey: '00-0034796',
+      name: 'Lamar Jackson',
+      position: 'QB',
+      rawPosition: 'QB',
+      team: 'BAL',
+    }),
+    row({
+      playerKey: '00-0035676',
+      name: 'A.J. Brown',
+      position: 'WR',
+      rawPosition: 'WR',
+      team: 'NE',
+    }),
+    row({
+      playerKey: '00-0034790',
+      name: 'Derwin James Jr.',
+      position: '',
+      rawPosition: 'FS',
+      positionMissing: true,
+      positionNote: 'nflverse 位置：FS',
+      team: 'LAC',
+    }),
+    row({
+      playerKey: '00-0033040',
+      name: 'Tyreek Hill',
+      position: 'WR',
+      rawPosition: 'WR',
+      team: '',
+      teamState: 'free_agent',
+      teamNote: 'nflverse 历史名录：MIA',
+    }),
+    row({
+      playerKey: '00-0039137',
+      name: 'Byron Young',
+      position: 'DL',
+      rawPosition: 'EDGE',
+      team: 'LAR',
+    }),
+    row({
+      playerKey: '00-0038978',
+      name: 'Byron Young',
+      position: 'DL',
+      rawPosition: 'DL',
+      team: 'PHI',
+    }),
+  ];
+}
+
+function baseListFixture(overrides = {}) {
+  const rows = overrides.rows || baseFixtureRows();
+  const counts = {
+    all: rows.length,
+    atlas: rows.filter((row) => row.status === 'atlas').length,
+    baseOnly: rows.filter((row) => row.status === 'base_only').length,
+    dst: rows.filter((row) => row.status === 'team_entity').length,
+    missingPosition: rows.filter((row) => row.positionMissing).length,
+    freeAgentTeam: rows.filter((row) => row.teamState === 'free_agent').length,
+    missingTeam: rows.filter((row) => row.teamState === 'missing').length,
+  };
+  return {
+    schema: 'wb04a-base-list-1',
+    generatedAt: '2026-12-26T10:00:00Z',
+    season: 2026,
+    week: 15,
+    weekLabel: 'W15',
+    scope: 'verified_identity',
+    dataVersion: 'dv-elite-1',
+    counts,
+    sources: [
+      {
+        id: 'atlas_index',
+        type: 'atlas_index',
+        label: '球员图鉴索引（atlas-index.json）',
+        appliesTo: ['elite', 'rookie', 'salarycap'],
+        appliesToLabel: '精英盟 / 新人盟 / 工资帽盟',
+        season: 2026,
+        weeks: [1, 2, 3, 4, 5],
+        observedAt: null,
+        timeNote: '时间未提供',
+        note: '图鉴球员沿用原索引',
+      },
+      {
+        id: 'snapshot:elite',
+        type: 'league_roster_snapshot',
+        label: '精英盟 W15 名册快照',
+        appliesTo: ['elite'],
+        appliesToLabel: '精英盟',
+        season: 2026,
+        week: 15,
+        coverage: 'W15 · 名册快照 40 行',
+        observedAt: '2026-12-16T07:30:08.227778+00:00',
+        note: '仅确认身份、位置与 D/ST 团队实体',
+      },
+    ],
+    exclusions: {
+      parquetOnlyNotListed: 12,
+      conflictRecords: 0,
+      pendingRecords: 1,
+      marketArchive:
+        'W13 ESPN 市场归档未纳入基础名单：不展示 ADP、持有率、拍卖价或预计得分，也不参与当前图鉴计分，不得标注为今日更新。',
+    },
+    rows,
+    ...Object.fromEntries(
+      Object.entries(overrides).filter(([key]) => key !== 'rows' && key !== 'counts')
+    ),
+  };
+}
+
+function baseResponse(body, status = 200) {
+  const isString = typeof body === 'string';
+  const text = isString ? body : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {},
+    text: async () => text,
+    json: async () => (isString ? JSON.parse(text) : body),
+  };
+}
+
+function rowHtml(body, id) {
+  const match = new RegExp(
+    `<tr[^>]*data-center-row-id="${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[\\s\\S]*?<\\/tr>`
+  ).exec(body);
+  return match ? match[0] : '';
+}
+
+function bodyIds(html) {
+  return [...html.matchAll(/data-center-row-id="([^"]+)"/g)].map((match) => match[1]);
+}
+
+test('parseCenterState / centerParamsFor support base scope, filters and base-only sort keys', () => {
+  const baseState = Center.parseCenterState(
+    '?center=1&centerScope=base&centerBase=dst&pos=D%2FST&centerSort=status&centerDir=desc'
+  );
+  assert.equal(baseState.scope, 'base');
+  assert.deepEqual(baseState.positions, ['D/ST']);
+  assert.equal(baseState.baseFilter, 'dst');
+  assert.equal(baseState.sortKey, 'status');
+  assert.equal(baseState.sortDir, 'desc');
+
+  const baseDefault = Center.parseCenterState('?center=1&centerScope=base');
+  assert.equal(baseDefault.scope, 'base');
+  assert.equal(baseDefault.sortKey, 'name');
+  assert.equal(baseDefault.sortDir, 'asc');
+  assert.equal(baseDefault.baseFilter, 'all');
+  assert.deepEqual(baseDefault.positions, []);
+
+  const invalid = Center.parseCenterState(
+    '?centerScope=weird&centerBase=weird&centerSort=nope&pos=D%2FST'
+  );
+  assert.equal(invalid.scope, 'atlas');
+  assert.equal(invalid.sortKey, 'rank');
+  assert.equal(invalid.baseFilter, 'all');
+  assert.deepEqual(invalid.positions, []);
+
+  const params = Center.centerParamsFor({
+    scope: 'base',
+    baseFilter: 'base',
+    positions: ['D/ST'],
+    team: 'ALL',
+    query: 'byron',
+    sortKey: 'total',
+    sortDir: 'asc',
+  });
+  assert.deepEqual(params, {
+    pos: 'D/ST',
+    centerPos: '',
+    centerTeam: '',
+    q: 'byron',
+    centerSort: '',
+    centerDir: '',
+    centerScope: 'base',
+    centerBase: 'base',
+  });
+
+  const atlasParams = Center.centerParamsFor({
+    scope: 'base',
+    baseFilter: 'dst',
+    positions: [],
+    query: '',
+    sortKey: 'name',
+    sortDir: 'asc',
+  });
+  assert.equal(atlasParams.centerScope, 'base');
+  assert.equal(atlasParams.centerBase, 'dst');
+  assert.equal(atlasParams.centerSort, '');
+
+  const backToAtlas = Center.centerParamsFor({
+    scope: 'atlas',
+    baseFilter: 'dst',
+    positions: ['RB'],
+    query: '',
+    sortKey: 'name',
+    sortDir: 'desc',
+  });
+  assert.equal(backToAtlas.centerScope, '');
+  assert.equal(backToAtlas.centerBase, '');
+  assert.equal(backToAtlas.centerSort, 'name');
+  assert.equal(backToAtlas.centerDir, 'desc');
+});
+
+test('app center=1 base scope loads on first switch only and renders read-only rows with sources', async () => {
+  const doc = baseListFixture();
+  let baseCalls = 0;
+  const h = createAppHarness({
+    search: '?center=1&league=elite',
+    fetchHook: async (url) => {
+      if (!url.includes('center/base-list.json')) return null;
+      baseCalls += 1;
+      return baseResponse(doc);
+    },
+  });
+  await h.flush();
+  assert.equal(baseCalls, 0, 'atlas first paint must not request the base list');
+  assert.equal(h.fetchCalls.filter((url) => url.includes('center/base-list.json')).length, 0);
+  assert.match(
+    h.el('center-scope-tabs').innerHTML,
+    /data-center-scope="atlas" aria-pressed="true"/
+  );
+  assert.match(
+    h.el('center-scope-tabs').innerHTML,
+    /data-center-scope="base" aria-pressed="false"/
+  );
+  assert.equal(h.el('center-base-filters').hidden, true);
+
+  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'base' });
+  await h.flush();
+  assert.equal(baseCalls, 1);
+  assert.equal(h.el('center-base-filters').hidden, false);
+  assert.match(h.el('center-scope-tabs').innerHTML, /data-center-scope="base" aria-pressed="true"/);
+  assert.match(h.location.search, /centerScope=base/);
+  const head = h.el('center-head-row').innerHTML;
+  assert.match(head, /图鉴排名/);
+  assert.doesNotMatch(head, /图鉴内排名/);
+  assert.match(head, /仅在图鉴内有效/);
+  assert.match(head, /资料状态/);
+  assert.doesNotMatch(head, /赛季总分/);
+  assert.match(h.el('center-status').textContent, /基础名单已加载：11 条/);
+  assert.match(h.el('center-status').textContent, /数据版本 dv-elite-1/);
+  assert.match(
+    h.el('center-summary').textContent,
+    /基础名单 11 条（图鉴 4 · 仅基础资料 6 · D\/ST 1）· 命中 11 条/
+  );
+  const body = h.el('center-body').innerHTML;
+  const burrowRow = rowHtml(body, '00-0036442');
+  assert.match(burrowRow, /<td class="c-rank">4<\/td>/);
+  assert.match(burrowRow, /href="\.\/\?league=elite&amp;player=00-0036442"/);
+  assert.match(burrowRow, /图鉴可用/);
+
+  const lamarRow = rowHtml(body, '00-0034796');
+  assert.match(lamarRow, /<td class="c-rank">—<\/td>/);
+  assert.match(lamarRow, /仅基础资料/);
+  assert.doesNotMatch(lamarRow, /data-center-action="player"/);
+  assert.doesNotMatch(lamarRow, /<td class="c-total">/);
+
+  const dstRow = rowHtml(body, 'DST:SF');
+  assert.match(dstRow, /data-center-entity="team_entity"/);
+  assert.match(dstRow, /<td class="c-rank">—<\/td>/);
+  assert.match(dstRow, /49ers D\/ST/);
+  assert.match(dstRow, /D\/ST 团队/);
+  assert.match(dstRow, /<td class="c-pos"><span class="atlas-pos-badge">D\/ST<\/span><\/td>/);
+  assert.doesNotMatch(dstRow, /data-center-action="player"/);
+
+  const derwinRow = rowHtml(body, '00-0034790');
+  assert.match(derwinRow, /位置缺失（nflverse 位置：FS）/);
+  const tyreekRow = rowHtml(body, '00-0033040');
+  assert.match(tyreekRow, />FA</);
+  assert.match(tyreekRow, /自由球员；nflverse 历史名录：MIA/);
+
+  // both Byron Young rows are independent and unlinked (base_only in fixture)
+  assert.ok(rowHtml(body, '00-0039137'));
+  assert.ok(rowHtml(body, '00-0038978'));
+  assert.doesNotMatch(body, /data-center-player-id="00-0039137"/);
+  assert.doesNotMatch(body, /data-center-player-id="00-0038978"/);
+
+  const sources = h.el('center-sources-body').innerHTML;
+  assert.match(sources, /来源类型：图鉴索引/);
+  assert.match(sources, /适用联盟：精英盟 \/ 新人盟 \/ 工资帽盟/);
+  assert.match(sources, /观测时间：时间未提供/);
+  assert.match(sources, /2026-12-16 07:30:08 UTC/);
+  assert.match(sources, /W13 ESPN 市场归档未纳入/);
+  assert.match(sources, /资料状态：图鉴可用 4 · 仅基础资料 6 · D\/ST 团队 1 · 总计 11/);
+  assert.match(sources, /未并入：12 条历史名录/);
+  // privacy guard: fantasy team names and manager names from league.json never enter the base list UI
+  const leagueCfg = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, 'preview-fusion', 'data', 'league.json'), 'utf8')
+  );
+  const privateNames = (leagueCfg.teams || []).flatMap((team) => [
+    team?.name,
+    ...(team?.managers || []).map((manager) => manager?.name),
+  ]);
+  for (const name of privateNames.filter(Boolean)) {
+    assert.equal(sources.includes(name), false, `base sources must not leak ${name}`);
+    assert.equal(body.includes(name), false, `base rows must not leak ${name}`);
+  }
+
+  // switching back restores the atlas view and clears base-only URL params
+  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'atlas' });
+  assert.match(h.el('center-body').innerHTML, /Joe Burrow/);
+  assert.match(h.el('center-body').innerHTML, /href="\.\/\?league=elite&amp;player=00-0036442"/);
+  assert.equal(h.el('center-base-filters').hidden, true);
+  assert.match(h.el('center-head-row').innerHTML, /赛季得分排名/);
+  assert.doesNotMatch(h.el('center-head-row').innerHTML, /图鉴排名/);
+  assert.doesNotMatch(h.location.search, /centerScope=base/);
+  assert.doesNotMatch(h.location.search, /centerBase=/);
+  // repeat switch reuses the cached base document
+  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'base' });
+  await h.flush();
+  assert.equal(baseCalls, 1);
+});
+
+test('app center=1 base scope filters, search, team and D/ST tabs stay deterministic', async () => {
+  let baseCalls = 0;
+  const h = createAppHarness({
+    search: '?center=1&league=elite&centerScope=base',
+    fetchHook: async (url) => {
+      if (!url.includes('center/base-list.json')) return null;
+      baseCalls += 1;
+      return baseResponse(baseListFixture());
+    },
+  });
+  await h.flush();
+  assert.equal(baseCalls, 1);
+  // default name sort with deterministic id tie-break for the two Byron Young rows
+  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), [
+    'DST:SF',
+    '00-0035676',
+    '00-0038542',
+    '00-0038978',
+    '00-0039137',
+    '00-0034790',
+    '00-0039139',
+    '00-0036442',
+    '00-0034796',
+    '00-0039075',
+    '00-0033040',
+  ]);
+
+  h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': 'dst' });
+  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), ['DST:SF']);
+  assert.match(h.el('center-summary').textContent, /命中 1 条/);
+  assert.match(h.location.search, /centerBase=dst/);
+  assert.doesNotMatch(h.el('center-body').innerHTML, /data-center-action="player"/);
+
+  h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': 'base' });
+  assert.equal(bodyIds(h.el('center-body').innerHTML).length, 6);
+  assert.doesNotMatch(h.el('center-body').innerHTML, /data-center-action="player"/);
+  assert.match(h.el('center-body').innerHTML, /位置缺失（nflverse 位置：FS）/);
+
+  h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': 'atlas' });
+  assert.equal(bodyIds(h.el('center-body').innerHTML).length, 4);
+  assert.equal(
+    [...h.el('center-body').innerHTML.matchAll(/data-center-action="player"/g)].length,
+    4
+  );
+
+  // search + clear-all reset base filter and query
+  await h.searchCenter('byron');
+  h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': 'base' });
+  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), ['00-0038978', '00-0039137']);
+  h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': 'atlas' });
+  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), []);
+  assert.match(h.el('center-body').innerHTML, /没有符合条件的基础名单条目/);
+  h.centerClick({ 'data-center-action': 'clear-all' });
+  assert.equal(bodyIds(h.el('center-body').innerHTML).length, 11);
+  assert.doesNotMatch(h.location.search, /centerBase=/);
+  assert.doesNotMatch(h.location.search, /[?&]q=/);
+
+  // team filter in base scope
+  const teamSelect = h.el('center-team');
+  teamSelect.value = 'PHI';
+  h.el('atlas-center').dispatch('change', { target: teamSelect });
+  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), ['00-0038978']);
+  h.centerClick({ 'data-center-action': 'clear-all' });
+
+  // D/ST position tab works in base scope, and switching to atlas clears the invalid position
+  h.centerClick({ 'data-center-action': 'pos', 'data-center-pos': 'D/ST' });
+  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), ['DST:SF']);
+  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'atlas' });
+  await h.flush();
+  assert.deepEqual(bodyIds(h.el('center-body').innerHTML).sort(), [
+    '00-0036442',
+    '00-0038542',
+    '00-0039075',
+    '00-0039139',
+  ]);
+  assert.doesNotMatch(h.el('center-body').innerHTML, /data-center-row-status="team_entity"/);
+  assert.equal(baseCalls, 1);
+});
+
+test('app center=1 base failure modes degrade without breaking atlas and retry recovers', async () => {
+  let mode = '404';
+  let baseCalls = 0;
+  const doc = baseListFixture();
+  const h = createAppHarness({
+    search: '?center=1&league=elite',
+    fetchHook: async (url) => {
+      if (!url.includes('center/base-list.json')) return null;
+      baseCalls += 1;
+      if (mode === '404') return baseResponse('base list not provisioned\n', 404);
+      if (mode === 'html') return baseResponse('<html><body>not json</body></html>');
+      if (mode === 'schema') return baseResponse({ schema: 'wrong', season: 2026, rows: [] });
+      return baseResponse(doc);
+    },
+  });
+  await h.flush();
+  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'base' });
+  await h.flush();
+  assert.equal(baseCalls, 1);
+  assert.equal(h.el('center-error').hidden, false);
+  assert.match(h.el('center-error').innerHTML, /基础名单暂未接入/);
+  assert.match(h.el('center-error').innerHTML, /data-center-action="retry-base"/);
+  assert.match(h.el('center-body').innerHTML, /基础名单暂未接入/);
+  assert.match(h.el('center-summary').textContent, /基础名单尚未就绪/);
+  assert.equal(h.el('center-base-filters').hidden, true);
+
+  // returning to atlas stays fully functional
+  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'atlas' });
+  await h.flush();
+  assert.equal(h.el('center-error').hidden, true);
+  assert.match(h.el('center-body').innerHTML, /Joe Burrow/);
+  assert.doesNotMatch(h.el('center-body').innerHTML, /基础名单/);
+
+  // switching back keeps the error (no automatic retry loop)
+  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'base' });
+  await h.flush();
+  assert.equal(baseCalls, 1);
+
+  // HTML and schema errors are rejected instead of being parsed as data
+  mode = 'html';
+  h.centerClick({ 'data-center-action': 'retry-base' });
+  await h.flush();
+  assert.equal(baseCalls, 2);
+  assert.match(h.el('center-error').innerHTML, /数据格式异常/);
+  assert.match(h.el('center-body').innerHTML, /数据格式异常/);
+  assert.equal(h.el('center-error').hidden, false);
+
+  mode = 'schema';
+  h.centerClick({ 'data-center-action': 'retry-base' });
+  await h.flush();
+  assert.equal(baseCalls, 3);
+  assert.match(h.el('center-error').innerHTML, /字段不符合约定/);
+
+  mode = 'ok';
+  h.centerClick({ 'data-center-action': 'retry-base' });
+  await h.flush();
+  assert.equal(baseCalls, 4);
+  assert.equal(h.el('center-error').hidden, true);
+  assert.equal(h.el('center-base-filters').hidden, false);
+  assert.match(h.el('center-body').innerHTML, /Lamar Jackson/);
+  assert.match(h.el('center-status').textContent, /基础名单已加载：11 条/);
+});
+
+test('app center=1 base scope league switch isolates data and drops stale responses', async () => {
+  const rookieRows = [
+    {
+      playerKey: '00-0099999',
+      entityType: 'player',
+      status: 'base_only',
+      hasAtlas: false,
+      name: 'Rookie Only',
+      position: 'QB',
+      rawPosition: 'QB',
+      team: 'NYJ',
+      teamState: 'active',
+      espnId: '999',
+    },
+  ];
+  let baseCalls = 0;
+  let releaseElite = null;
+  const h = createAppHarness({
+    search: '?center=1&league=elite&centerScope=base',
+    fetchHook: (url) => {
+      if (!url.includes('center/base-list.json')) return null;
+      baseCalls += 1;
+      if (baseCalls === 1) {
+        return new Promise((resolve) => {
+          releaseElite = () =>
+            resolve(baseResponse(baseListFixture({ dataVersion: 'dv-elite-1' })));
+        });
+      }
+      return Promise.resolve(
+        baseResponse(baseListFixture({ dataVersion: 'dv-rookie-1', rows: rookieRows }))
+      );
+    },
+  });
+  await h.flush();
+  assert.equal(baseCalls, 1);
+  assert.match(h.el('center-body').innerHTML, /正在读取基础名单/);
+
+  await h.clickLeague('rookie');
+  assert.equal(baseCalls, 2);
+  assert.match(h.el('center-body').innerHTML, /Rookie Only/);
+  assert.match(h.el('center-status').textContent, /数据版本 dv-rookie-1/);
+  assert.match(h.location.search, /league=rookie/);
+  assert.match(h.location.search, /centerScope=base/);
+
+  // late elite response must not overwrite the rookie view
+  assert.equal(typeof releaseElite, 'function');
+  releaseElite();
+  await h.flush();
+  await flush(10);
+  assert.match(h.el('center-body').innerHTML, /Rookie Only/);
+  assert.doesNotMatch(h.el('center-body').innerHTML, /Lamar Jackson/);
+  assert.match(h.el('center-status').textContent, /数据版本 dv-rookie-1/);
+  assert.match(h.location.search, /league=rookie/);
+});
+
+test('app center=1 base scope keeps rules retry separate from base retry', async () => {
+  const index = makeAppIndex();
+  const doc = baseListFixture();
+  let failBase = true;
+  let baseCalls = 0;
+  const h = createAppHarness({
+    search: '?center=1&league=elite&centerScope=base',
+    index,
+    fetchHook: async (url) => {
+      if (!url.includes('center/base-list.json')) return null;
+      baseCalls += 1;
+      if (failBase) return baseResponse('down', 500);
+      return baseResponse(doc);
+    },
+  });
+  await h.flush();
+  assert.equal(baseCalls, 1);
+  assert.match(h.el('center-error').innerHTML, /基础名单读取失败/);
+  assert.doesNotMatch(h.el('center-error').innerHTML, /data-center-action="retry"/);
+  failBase = false;
+  h.centerClick({ 'data-center-action': 'retry-base' });
+  await h.flush();
+  assert.equal(baseCalls, 2);
+  assert.equal(h.el('center-error').hidden, true);
+  assert.match(h.el('center-body').innerHTML, /Joe Burrow/);
 });

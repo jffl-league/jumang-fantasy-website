@@ -5,6 +5,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JFFL_ROOT="${JFFL_ROOT:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 JFFL_USER="${JFFL_USER:-jffl}"
 JFFL_PYTHON="${JFFL_PYTHON:-$JFFL_ROOT/.venv/bin/python}"
+JFFL_BASE_LIST_ROOT="${JFFL_BASE_LIST_ROOT:-/var/lib/jffl/base-list}"
+JFFL_BASE_LIST_DIR="${JFFL_BASE_LIST_DIR:-$JFFL_BASE_LIST_ROOT/prod}"
+export JFFL_BASE_LIST_ROOT JFFL_BASE_LIST_DIR
 
 run_inner() {
   local root="$1"
@@ -100,6 +103,11 @@ print(f"    [STATE] 已刷新调度器状态: status={status} ({state_file})")
     echo "==> [3/4] 跳过周报长图渲染（无变更或指定 --skip-long/--dry-run）"
   fi
 
+  echo "==> [3.5/4] 刷新球员数据中心基础名单（独立运行目录，失败不影响主同步）"
+  if ! "$py" -m src.players.publish --root "$live_root" --env-name prod; then
+    echo "[WARN] 基础名单发布步骤异常，已忽略，不影响主同步结果" >&2
+  fi
+
   echo "==> [4/4] 同步后状态摘要"
   ls -lh "$live_root/_pbp_cache/" 2>/dev/null || true
   echo "--- prod.db status ---"
@@ -113,6 +121,8 @@ if [ "$(id -u)" -eq 0 ]; then
   sudo -u "$JFFL_USER" -H env \
     JFFL_ROOT="$JFFL_ROOT" \
     JFFL_PYTHON="$JFFL_PYTHON" \
+    JFFL_BASE_LIST_ROOT="$JFFL_BASE_LIST_ROOT" \
+    JFFL_BASE_LIST_DIR="$JFFL_BASE_LIST_DIR" \
     bash -euo pipefail -c "$(declare -f run_inner); run_inner \"\$JFFL_ROOT\" \"\$JFFL_PYTHON\" \"\$@\"" -- "$@"
 elif [ "$(id -un)" = "$JFFL_USER" ]; then
   run_inner "$JFFL_ROOT" "$JFFL_PYTHON" "$@"

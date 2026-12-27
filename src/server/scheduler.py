@@ -442,6 +442,16 @@ def _ingest_db_and_mirror(
         ingest_workspace(root, db_path=mirror_db_path)
 
 
+def _publish_base_list_nonblocking(root: Path, db_path: Path | None = None) -> dict[str, Any]:
+    """同步成功收尾的基础名单发布步骤：异常只记录状态，不影响主同步结果。"""
+    try:
+        from src.players.publish import publish_after_sync
+
+        return publish_after_sync(root, db_path=db_path)
+    except Exception as err:  # noqa: BLE001 - 发布步骤永不阻断同步
+        return {"status": "failed", "reason": f"hook_exception:{type(err).__name__}"}
+
+
 def _probe_etag_matches_local_sha256(probe_etag: Any, local_sha: str | None) -> bool:
     """判定上游探针返回的 sha256:<hex> 指纹是否与本地缓存文件哈希一致。"""
     if not isinstance(probe_etag, str) or not isinstance(local_sha, str) or not local_sha:
@@ -632,6 +642,7 @@ def _run_staged_panel_pbp_pipeline(
                 env=child_env,
                 quiet=True,
             )
+        _publish_base_list_nonblocking(root, db_path)
         return result
     finally:
         if prefetch_proc is not None:
@@ -734,6 +745,7 @@ def run_prod_sync_pipeline(
                     env=child_env,
                     quiet=True,
                 )
+            _publish_base_list_nonblocking(root, db_path)
             return result
 
         detail = _format_sync_failure_detail(parsed, combined)

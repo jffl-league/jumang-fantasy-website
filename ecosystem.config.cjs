@@ -8,6 +8,7 @@ const ROOT = process.env.JFFL_ROOT || DEFAULT_ROOT;
 const DATA_DIR = process.env.JFFL_DATA_DIR || path.join(ROOT, 'data');
 const LOGS_DIR = process.env.JFFL_LOGS_DIR || path.join(ROOT, 'logs');
 const PYTHON_BIN = process.env.JFFL_PYTHON || path.join(ROOT, '.venv', 'bin', 'python');
+const BASE_LIST_ROOT = process.env.JFFL_BASE_LIST_ROOT || '/var/lib/jffl/base-list';
 
 module.exports = {
   apps: [
@@ -27,6 +28,7 @@ module.exports = {
         JFFL_AUTO_SYNC: '1',
         JFFL_MIRROR_DB_PATH: path.join(DATA_DIR, 'dev.db'),
         JFFL_SYNC_PAUSE_FILE: '/etc/jffl/sync.paused',
+        JFFL_BASE_LIST_DIR: path.join(BASE_LIST_ROOT, 'prod'),
         PYTHONUNBUFFERED: '1',
       },
       out_file: path.join(LOGS_DIR, 'pm2-prod.out.log'),
@@ -47,6 +49,7 @@ module.exports = {
         JFFL_APP_ENV: 'dev',
         JFFL_DB_PATH: path.join(DATA_DIR, 'dev.db'),
         JFFL_AUTO_SYNC: '0',
+        JFFL_BASE_LIST_DIR: path.join(BASE_LIST_ROOT, 'dev'),
         PYTHONUNBUFFERED: '1',
       },
       out_file: path.join(LOGS_DIR, 'pm2-dev.out.log'),

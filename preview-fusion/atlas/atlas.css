@@ -1072,6 +1072,192 @@ header nav a {
   color: var(--muted, #9aa8bd);
 }
 
+/* WB-04A: scope switch, base list filters and source notes */
+.center-scope-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--atlas-card-border);
+  border-radius: 12px;
+  background: #ffffff08;
+}
+
+#atlas-center .center-scope-tab {
+  padding: 7px 16px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted, #9aa8bd);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+#atlas-center .center-scope-tab:hover {
+  color: var(--white, #eef3f8);
+}
+
+#atlas-center .center-scope-tab[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--accent, #f2b705);
+  color: #10151f;
+  font-weight: 700;
+}
+
+.center-base-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.center-base-filters[hidden] {
+  display: none;
+}
+
+.center-filter-label {
+  font-size: 12px;
+  color: var(--muted, #9aa8bd);
+}
+
+#atlas-center .center-base-filter {
+  padding: 5px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#atlas-center .center-base-filter span {
+  font-size: 11px;
+  color: var(--muted, #9aa8bd);
+  font-variant-numeric: tabular-nums;
+}
+
+#atlas-center .center-base-filter[aria-pressed='true'] {
+  border-color: var(--accent, #f2b705);
+  background: #ffffff12;
+  font-weight: 700;
+}
+
+.center-sources {
+  padding: 8px 12px;
+  border: 1px solid var(--atlas-card-border);
+  border-radius: 10px;
+  background: #ffffff06;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.center-sources summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--muted, #9aa8bd);
+}
+
+.center-sources-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.center-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.center-source-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #ffffff08;
+  color: var(--muted, #9aa8bd);
+}
+
+.center-source-list b {
+  color: var(--white, #eef3f8);
+  font-weight: 600;
+}
+
+.center-source-list em {
+  flex: 1 1 100%;
+  font-style: normal;
+  opacity: 0.85;
+}
+
+.center-source-note {
+  margin: 0;
+  color: var(--muted, #9aa8bd);
+}
+
+.center-source-note[data-source='market'] {
+  padding-left: 8px;
+  border-left: 2px solid var(--accent, #f2b705);
+}
+
+#atlas-center .center-status-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--atlas-card-border);
+  border-radius: 999px;
+  background: #ffffff0a;
+  color: var(--muted, #9aa8bd);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+#atlas-center .center-status-tag[data-center-row-state='图鉴可用'] {
+  border-color: #ccf65d55;
+  color: var(--green, #ccf65d);
+}
+
+#atlas-center .center-status-tag[data-center-row-state='仅基础资料'] {
+  border-color: #f2b70555;
+  color: var(--accent, #f2b705);
+}
+
+#atlas-center .center-team-tag {
+  border-color: #9aa8bd55;
+  color: var(--white, #eef3f8);
+}
+
+.center-player-static {
+  display: inline-block;
+  color: var(--white, #eef3f8);
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+  cursor: default;
+}
+
+#atlas-center .center-table .atlas-pos-badge.is-missing {
+  border-color: #f8717199;
+  color: #fca5a5;
+}
+
+#atlas-center .center-table .c-status,
+#atlas-center .center-table .c-note {
+  white-space: nowrap;
+}
+
+#atlas-center .center-table .c-note {
+  color: var(--muted, #9aa8bd);
+  font-size: 12px;
+  white-space: normal;
+  min-width: 160px;
+}
+
 @media (max-width: 900px) {
   #atlas-center .center-table .c-ppg,
   #atlas-center .center-table .c-posrank,
@@ -1132,5 +1318,74 @@ header nav a {
     height: 24px;
     min-width: 24px;
     flex-basis: 24px;
+  }
+  .center-scope-tabs {
+    width: 100%;
+  }
+  #atlas-center .center-scope-tab {
+    flex: 1 1 0;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .center-base-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 3px;
+    scrollbar-width: none;
+  }
+  .center-base-filters::-webkit-scrollbar {
+    display: none;
+  }
+  .center-filter-label {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  #atlas-center .center-base-filter {
+    flex: 0 0 auto;
+  }
+  #atlas-center .center-table th,
+  #atlas-center .center-table td {
+    padding: 6px 5px;
+  }
+  #atlas-center .center-sort {
+    padding: 7px 5px;
+  }
+  #atlas-center .center-table .c-name {
+    min-width: 92px;
+  }
+  #atlas-center .center-table td.c-name {
+    padding-right: 6px;
+  }
+  #atlas-center .center-status-tag {
+    padding: 1px 5px;
+    font-size: 10px;
+  }
+  #atlas-center .center-table .c-note {
+    display: none;
+  }
+  #atlas-center .center-player-cell {
+    gap: 5px;
+  }
+  #atlas-center .center-table th,
+  #atlas-center .center-table td {
+    padding: 6px 4px;
+  }
+  #atlas-center .center-sort {
+    padding: 7px 4px;
+  }
+  .center-sources {
+    font-size: 11px;
+    padding: 7px 10px;
+  }
+  .center-source-list li {
+    gap: 2px 10px;
+    padding: 5px 6px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* 窄屏仅隐藏基础名单的“图鉴内排名”列，保证姓名 / 位置 / 球队 / 状态四列完整可读 */
+  #atlas-center.is-base-scope .center-table .c-rank {
+    display: none;
   }
 }

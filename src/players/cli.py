@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from src.common.io import atomic_write, configure_utf8_stdout
-from src.players import lineup, parse_market, registry
+from src.players import base_list, lineup, parse_market, registry
 
 EXIT_OK = 0
 EXIT_INPUT_ERROR = 2
@@ -84,6 +84,27 @@ def _build_bundle(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, s
             "stats": market_summary["stats"],
         }
         files_to_write["WB-03_市场字段字典与覆盖.md"] = markdown
+    if args.base_list_out:
+        out_path = Path(args.base_list_out).resolve()
+        try:
+            out_path.relative_to(root)
+            inside_repo = True
+        except ValueError:
+            inside_repo = False
+        if inside_repo:
+            raise ValueError("--base-list-out 必须位于仓库目录之外，真实明细不得写入仓库或静态产物")
+        doc = base_list.build_base_list(root, players_parquet=parquet)
+        issues = base_list.validate_base_list(doc)
+        if issues:
+            raise ValueError(f"base_list_validation_failed:{','.join(issues[:3])}")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(out_path, base_list.serialize_base_list(doc), validate_json=True)
+        output["baseList"] = {
+            "status": "written",
+            "path": out_path.as_posix(),
+            "dataVersion": doc["dataVersion"],
+            "counts": doc["counts"],
+        }
     if args.out_dir:
         out_dir = Path(args.out_dir).resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -101,6 +122,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--parquet", default=None, help="可选本地 players.parquet（只读）")
     parser.add_argument(
         "--market-archive", default=None, help="可选本地 ESPN 归档 JSON 路径（只读）"
+    )
+    parser.add_argument(
+        "--base-list-out",
+        default=None,
+        help="可选：WB-04A 脱敏基础名单 JSON 输出路径（必须位于仓库目录之外）",
     )
     parser.add_argument("--out-dir", default=None, help="可选输出目录；仅写入脱敏汇总产物")
     return parser
