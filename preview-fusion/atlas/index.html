@@ -149,6 +149,17 @@
             </select>
             <button
               type="button"
+              id="center-compare-toggle"
+              class="button ghost center-compare-toggle"
+              data-center-action="compare-toggle"
+              aria-pressed="false"
+              aria-expanded="false"
+              title="开启或关闭列表左侧勾选框；关闭仅隐藏勾选控件，不清空对比候选"
+            >
+              多人对比
+            </button>
+            <button
+              type="button"
               id="center-clear-search"
               class="button ghost center-clear"
               data-center-action="clear-search"
@@ -162,15 +173,6 @@
               data-center-action="clear-all"
             >
               清空条件
-            </button>
-            <button
-              type="button"
-              id="center-compare-toggle"
-              class="button ghost center-compare-toggle"
-              data-center-action="compare-toggle"
-              aria-expanded="false"
-            >
-              多人对比（0/4）
             </button>
           </div>
         </div>
@@ -320,6 +322,7 @@
         <div id="center-recap-panel" class="center-recap-panel" hidden></div>
         <div id="center-compare-tray" class="center-compare-tray" hidden></div>
         <div id="center-base-detail" class="center-base-detail" hidden></div>
+        <div id="center-compare-panel" class="center-compare-panel" hidden></div>
       </section>
 
       <section id="atlas-controls" class="atlas-controls" aria-label="筛选与检索">

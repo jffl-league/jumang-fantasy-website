@@ -1021,7 +1021,8 @@
     const followList = Array.isArray(model.followList) ? model.followList : [];
     const compareList = Array.isArray(model.compareList) ? model.compareList : [];
     const followed = followList.includes(row.playerKey);
-    const compared = compareList.includes(row.playerKey);
+    const compareKey = row.espnId ? `espn:${String(row.espnId).trim()}` : row.playerKey;
+    const compared = compareList.includes(compareKey);
     const hasAtlas = row.status === 'atlas' && row.hasAtlas;
     const league = encodeURIComponent(String(model.league || ''));
     const atlasBlock = hasAtlas
@@ -1057,7 +1058,7 @@
       `<dl class="center-base-detail-fields">${fieldMarkup}</dl>` +
       `<div class="center-base-detail-actions">` +
       `<button type="button" class="atlas-sub-pill" data-center-action="toggle-follow" data-base-key="${esc(row.playerKey)}" data-name="${esc(row.name || '')}" data-pos="${esc(row.pos || '')}" aria-pressed="${followed ? 'true' : 'false'}">${followed ? '取消关注' : '关注'}</button>` +
-      `<button type="button" class="atlas-sub-pill" data-center-action="toggle-compare" data-base-key="${esc(row.playerKey)}" data-name="${esc(row.name || '')}" data-pos="${esc(row.pos || '')}" aria-pressed="${compared ? 'true' : 'false'}">${compared ? '移出对比' : '加入对比'}</button>` +
+      `<button type="button" class="atlas-sub-pill" data-center-action="toggle-compare" data-base-key="${esc(compareKey)}" data-name="${esc(row.name || '')}" data-pos="${esc(row.pos || '')}" aria-pressed="${compared ? 'true' : 'false'}">${compared ? '移出对比' : '加入对比'}</button>` +
       (compareList.length
         ? '<button type="button" class="atlas-sub-pill" data-center-action="clear-compare">清空对比</button>'
         : '') +

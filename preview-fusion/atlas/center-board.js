@@ -368,10 +368,17 @@
   function renderBoardDetail(model) {
     const row = model.detailRow;
     if (!row) return '';
+    const followList = Array.isArray(model.followList) ? model.followList : [];
+    const compareList = Array.isArray(model.compareList) ? model.compareList : [];
+    const followed = followList.includes(row.playerKey);
+    const compared = compareList.includes(row.playerKey);
     const hasAtlasLink = Boolean(row.hasAtlas && row.gsisId);
     const link = hasAtlasLink
       ? `<p class="center-base-detail-atlas"><a class="center-player-link" data-center-action="player" data-center-player-id="${esc(row.gsisId)}" href="./?league=${encodeURIComponent(model.league || '')}&player=${encodeURIComponent(row.gsisId)}">打开完整球员图鉴</a></p>`
       : '<p class="center-base-detail-noatlas" data-base-detail="no-atlas">暂无球员图鉴（显示基础摘要，不发起图鉴请求，原参考名次保留）</p>';
+    const cmpNotice = model.compareNotice
+      ? `<p class="center-base-detail-notice" data-compare-notice-summary="true" role="status">${esc(model.compareNotice)}</p>`
+      : '';
     return (
       '<div class="center-board-detail-outer" data-board-detail-card="true"><div class="center-base-detail-card">' +
       `<div class="center-base-detail-head"><h3>${esc(row.name)}（参考名次 K=${row.displayRank}）</h3>` +
@@ -383,6 +390,12 @@
       `<div><dt>参考轮次</dt><dd>${esc(row.refRoundLabel)}</dd></div>` +
       `<div><dt>赛季总分（当前联盟辅助值）</dt><dd>${row.total === null ? '—' : esc(String(Math.round(row.total * 100) / 100))}</dd></div>` +
       `<div><dt>ESPN ID</dt><dd>${esc(row.espnId)}</dd></div></dl>` +
+      '<div class="center-base-detail-actions">' +
+      `<button type="button" class="atlas-sub-pill" data-center-action="toggle-follow" data-base-key="${esc(row.playerKey)}" data-name="${esc(row.name)}" data-pos="${esc(row.position)}" aria-pressed="${followed ? 'true' : 'false'}">${followed ? '取消关注' : '关注'}</button>` +
+      `<button type="button" class="atlas-sub-pill" data-center-action="toggle-compare" data-base-key="${esc(row.playerKey)}" data-name="${esc(row.name)}" data-pos="${esc(row.position)}" aria-pressed="${compared ? 'true' : 'false'}">${compared ? '移出对比' : '加入对比'}</button>` +
+      '</div>' +
+      cmpNotice +
+      `<p class="center-base-detail-lists" data-board-compare-state="${compared ? 'in' : 'out'}">${compared ? '已在对比候选中' : '未加入对比'} · 对比候选 ${compareList.length}/4 人</p>` +
       '<p class="center-source-note">历史参考名次 K 来自 V1.3.2 存档原始展示次序，与赛季得分、ADP 或真实成交顺位无关。</p>' +
       '</div></div>'
     );

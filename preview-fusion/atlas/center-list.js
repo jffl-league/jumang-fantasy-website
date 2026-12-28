@@ -37,6 +37,9 @@
   const boardMod =
     root.JFFLAtlasCenterBoard ||
     (typeof require === 'function' ? require('./center-board.js') : null);
+  const compareMod =
+    root.JFFLAtlasCenterCompare ||
+    (typeof require === 'function' ? require('./center-compare.js') : null);
 
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
   const SALARYCAP_LEAGUE = 'salarycap';
@@ -843,7 +846,7 @@
   function compareCheckboxMarkup(key, name, pos, opts = {}) {
     if (!opts.compareOpen) return '';
     const label = String(name || '该球员').replace(/[<>"&]/g, '');
-    return `<input type="checkbox" class="center-row-check" data-center-action="compare-check" data-base-key="${esc(key)}" data-name="${esc(name || '')}" data-pos="${esc(pos || '')}" aria-label="将${esc(label)}加入对比" ${opts.compared ? 'checked' : ''} />`;
+    return `<input type="checkbox" class="center-row-check" data-center-action="compare-check" data-base-key="${esc(key)}" data-name="${esc(name || '')}" data-pos="${esc(pos || '')}" aria-label="将${esc(label)}加入对比" title="将 ${esc(label)} 加入对比" ${opts.compared ? 'checked' : ''} />`;
   }
 
   function renderBaseRowMarkup(row, opts = {}) {
@@ -866,7 +869,7 @@
     return (
       `<tr class="center-row center-row-base center-row-${esc(row.status)}${highlighted}" data-center-row-id="${esc(row.playerKey)}" data-center-row-status="${esc(row.status)}"${entityFlag}>` +
       `<td class="c-rank">${esc(rank)}</td>` +
-      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(row.playerKey, row.name, row.pos, opts)}<span class="avatar avatar-empty" aria-hidden="true"></span>${nameCell}${teamTag}</div></td>` +
+      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.playerKey, row.name, row.pos, opts)}<span class="avatar avatar-empty" aria-hidden="true"></span>${nameCell}${teamTag}</div></td>` +
       `<td class="c-pos"><span class="atlas-pos-badge${row.positionMissing ? ' is-missing' : ''}"${posTitle}>${esc(row.pos || '—')}</span></td>` +
       `<td class="c-team">${esc(row.teamLabel || row.team || '—')}</td>` +
       `<td class="c-status"><span class="center-status-tag" data-center-row-state="${esc(row.statusLabel)}">${esc(row.statusLabel)}</span></td>` +
@@ -972,7 +975,7 @@
     return (
       `<tr class="center-row center-row-${esc(status)}${highlighted}" data-center-row-id="${esc(row.id)}" data-center-row-status="${esc(status)}">` +
       `<td class="c-rank">—</td>` +
-      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
+      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
       `<span class="center-player-static" aria-disabled="true" title="${esc(stateLabel)}">${esc(row.name || '（未知球员）')}</span>` +
       `<span class="center-status-tag" data-center-row-state="${esc(stateLabel)}">${esc(tag)}</span></div></td>` +
       `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>` +
@@ -999,7 +1002,7 @@
     return (
       `<tr class="center-row${highlighted}${unranked}" data-center-row-id="${esc(row.id)}">` +
       `<td class="c-rank">${esc(rank)}</td>` +
-      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
+      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
       `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.id)}">${esc(row.name || '（未知球员）')}</a></div></td>` +
       `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>` +
       `<td class="c-team">${esc(row.team || '—')}</td>` +
@@ -1048,6 +1051,7 @@
       baseDetail: el('center-base-detail'),
       compareTray: el('center-compare-tray'),
       compareToggle: el('center-compare-toggle'),
+      comparePanel: el('center-compare-panel'),
       th: {},
       arrow: {},
     };
@@ -1106,6 +1110,8 @@
       focusedBoardRound: null,
       focusedBoardPick: null,
       compareOpen: false,
+      comparePanelOpen: false,
+      compareNotice: '',
       recapDetailKey: '',
       snapshotLimit: SNAPSHOT_PAGE,
       selectedBaseKey: '',
@@ -1128,6 +1134,12 @@
     let latestBoardEnriched = [];
     const injectedStorage = options.storage !== undefined ? options.storage : safeLocalStorage();
     const followStore = followMod ? followMod.createFollowStore(injectedStorage) : null;
+    let compareColorSlots = {};
+    let compareReturnView = null;
+    let compareCtxInputs = null;
+    let compareCtxValue = null;
+    let savedBodyOverflow = null;
+    let panelFocusPending = false;
     let loadError = '';
     let byeCacheDoc = null;
     let byeCacheMap = {};
@@ -1485,12 +1497,14 @@
       const highlightId = uiState.highlight?.id || '';
       body.innerHTML = sortedRows
         .map((row) => {
+          const cmpSource = base ? row : { ...row, playerKey: row.id };
           const opts = {
             league: model.league,
             highlighted: row.id === highlightId,
             identityIndex: model.identityIndex,
             compareOpen: uiState.compareOpen,
-            compared: followStore ? followStore.isCompared(base ? row.playerKey : row.id) : false,
+            compareKey: canonicalCompareKeyOf(cmpSource),
+            compared: isComparedCanonical(cmpSource),
           };
           return base ? renderBaseRowMarkup(row, opts) : renderRowMarkup(row, opts);
         })
@@ -1551,20 +1565,22 @@
             compareList: followStore ? followStore.compares() : [],
             meta: followStore ? followStore.meta() : {},
             lookup: centerLookup(),
-            notice: uiState.followNotice,
+            notice: uiState.compareNotice || uiState.followNotice,
           })
         : '';
     }
 
     function centerLookup() {
       const map = baseLookup();
-      for (const row of latestBoardEnriched) {
-        map[row.playerKey] = {
-          name: row.name,
-          position: row.positionLabel,
-          team: row.currentTeam || row.archiveTeam,
-          summary: `2026 选秀参考排名 K=${row.displayRank} · 存档队码 ${row.archiveTeam} · 现队码 ${row.currentTeam}`,
-        };
+      if (boardCompareAllowed()) {
+        for (const row of latestBoardEnriched) {
+          map[row.playerKey] = {
+            name: row.name,
+            position: row.positionLabel,
+            team: row.currentTeam || row.archiveTeam,
+            summary: `2026 选秀参考排名 K=${row.displayRank} · 存档队码 ${row.archiveTeam} · 现队码 ${row.currentTeam}`,
+          };
+        }
       }
       const put = (key, info) => {
         if (key && !map[key]) map[key] = info;
@@ -1572,22 +1588,26 @@
       if (latestModel && Array.isArray(latestModel.rows)) {
         for (const row of latestModel.rows) {
           const rankText = row.rank == null ? '—' : String(row.rank);
-          put(row.id, {
+          const info = {
             name: row.name,
             position: row.pos,
             team: row.team,
             summary: `图鉴球员 · 赛季排名 ${rankText} · 球队 ${row.team || '—'}`,
-          });
+          };
+          put(row.id, info);
+          put(canonicalCompareKeyOf(row), info);
         }
       }
       if (baseModel && Array.isArray(baseModel.rows)) {
         for (const row of baseModel.rows) {
-          put(row.playerKey, {
+          const info = {
             name: row.name,
             position: row.pos,
             team: row.teamLabel || row.team,
             summary: `${row.statusLabel || '基础名单'} · 球队 ${row.teamLabel || row.team || 'FA'}`,
-          });
+          };
+          put(row.playerKey, info);
+          put(canonicalCompareKeyOf(row), info);
         }
       }
       const snapshotDoc =
@@ -1633,76 +1653,370 @@
       return map;
     }
 
-    function renderCompareTray() {
-      const host = refs.compareTray;
-      if (refs.compareToggle) {
-        const count = followStore ? followStore.compares().length : 0;
-        refs.compareToggle.textContent = `多人对比（${count}/4）`;
-        refs.compareToggle.setAttribute('aria-expanded', uiState.compareOpen ? 'true' : 'false');
+    function boardCompareAllowed() {
+      const doc = latestReference.status === 'ready' ? latestReference.doc : null;
+      return Boolean(
+        uiState.scope === SCOPE_BOARD && doc && (doc.state === 'preview' || doc.state === 'ok')
+      );
+    }
+
+    function getCompareContext() {
+      if (!compareMod) return null;
+      const boardAllowed = boardCompareAllowed();
+      const inputs = [
+        latestModel,
+        baseModel,
+        latestReference.doc,
+        latestReference.status,
+        boardAllowed,
+        uiState.boardRange,
+        byeCacheMap,
+        latestRecap.doc,
+        latestModel ? latestModel.league : '',
+        latestModel ? latestModel.rulesState : '',
+        uiState.snakeDraft,
+      ];
+      if (
+        compareCtxInputs &&
+        compareCtxValue &&
+        inputs.length === compareCtxInputs.length &&
+        inputs.every((v, i) => v === compareCtxInputs[i])
+      ) {
+        return compareCtxValue;
       }
-      if (!host) return;
-      if (!uiState.compareOpen) {
-        host.hidden = true;
-        host.innerHTML = '';
+      const atlasRows = latestModel && Array.isArray(latestModel.rows) ? latestModel.rows : [];
+      const baseRows = baseModel && Array.isArray(baseModel.rows) ? baseModel.rows : [];
+      const atlasByEspn = {};
+      for (const row of atlasRows) if (row && row.espnId) atlasByEspn[String(row.espnId)] = row;
+      const baseByEspn = {};
+      for (const row of baseRows) {
+        if (row && row.espnId && !baseByEspn[String(row.espnId)]) {
+          baseByEspn[String(row.espnId)] = row;
+        }
+      }
+      const boardRows =
+        boardAllowed && boardMod && latestReference.doc
+          ? boardMod.enrichRows(latestReference.doc, {
+              atlasByEspn,
+              baseByEspn,
+              byeMap: byeCacheMap,
+            })
+          : [];
+      const recapEvents = [];
+      const recapLeagues =
+        latestRecap.status === 'ready' && latestRecap.doc && latestRecap.doc.leagues
+          ? latestRecap.doc.leagues
+          : {};
+      for (const slug of Object.keys(recapLeagues)) {
+        const events = recapLeagues[slug] && recapLeagues[slug].events;
+        if (Array.isArray(events)) {
+          for (const ev of events) recapEvents.push(ev);
+        }
+      }
+      compareCtxInputs = inputs;
+      compareCtxValue = compareMod.buildCompareContext({
+        atlasRows,
+        baseRows,
+        boardRows,
+        boardAllowed,
+        recapEvents,
+        byeMap: byeCacheMap,
+        rangeLimit: boardMod ? boardMod.normalizeBoardRange(uiState.boardRange) : 400,
+        snake: uiState.snakeDraft,
+        meta: {
+          league: latestModel ? latestModel.league : '',
+          leagueName: latestModel ? latestModel.leagueName || latestModel.league : '',
+          season:
+            (latestModel && latestModel.season) ||
+            (baseModel && baseModel.meta && baseModel.meta.season) ||
+            null,
+          weeksLabel: weeksLabel((latestModel && latestModel.weeksReg) || []),
+          rulesReady: Boolean(latestModel && latestModel.rulesState === 'ready'),
+        },
+      });
+      return compareCtxValue;
+    }
+
+    function canonicalCompareKeyOf(row) {
+      if (!row) return '';
+      const base =
+        compareMod && typeof compareMod.canonicalKeyFor === 'function'
+          ? compareMod.canonicalKeyFor(row)
+          : row.espnId
+            ? `espn:${row.espnId}`
+            : String(row.playerKey || row.id || '').trim();
+      const ctx = getCompareContext();
+      if (ctx && compareMod) {
+        const viaAlias =
+          (row.playerKey && compareMod.resolveAlias(row.playerKey, ctx)) ||
+          (row.id && compareMod.resolveAlias(row.id, ctx)) ||
+          base;
+        if (ctx.profilesByKey && ctx.profilesByKey[viaAlias]) return viaAlias;
+      }
+      return compareMod && ctx ? compareMod.resolveAlias(base, ctx) || base : base;
+    }
+
+    function canonicalCompareKey(rawKey) {
+      const text = String(rawKey ?? '').trim();
+      if (!text) return '';
+      const ctx = getCompareContext();
+      return compareMod && ctx ? compareMod.resolveAlias(text, ctx) || text : text;
+    }
+
+    function isComparedCanonical(rowOrKey) {
+      if (!followStore) return false;
+      const canonical =
+        typeof rowOrKey === 'string'
+          ? canonicalCompareKey(rowOrKey)
+          : canonicalCompareKeyOf(rowOrKey);
+      const raw =
+        typeof rowOrKey === 'string'
+          ? rowOrKey.trim()
+          : String(rowOrKey.playerKey || rowOrKey.id || '').trim();
+      const ctx = getCompareContext();
+      return followStore
+        .compares()
+        .some(
+          (k) =>
+            k === canonical ||
+            k === raw ||
+            (compareMod && ctx && compareMod.resolveAlias(k, ctx) === canonical)
+        );
+    }
+
+    function reconcileCompareStore() {
+      const keys = followStore ? followStore.compares() : [];
+      const ready = Boolean(
+        latestModel && baseModel && latestBase.status === 'ready' && compareMod
+      );
+      const ctx = getCompareContext();
+      if (!compareMod || !followStore) {
+        return { keys, displayKeys: keys, changed: false, removedCount: 0, pending: true };
+      }
+      const res = compareMod.reconcileCompareList(keys, ctx, { ready });
+      if (!res.pending && res.changed) {
+        followStore.clearCompare();
+        for (const key of res.keys) {
+          const p = ctx && ctx.profilesByKey ? ctx.profilesByKey[key] : null;
+          followStore.toggleCompare(key, p ? { name: p.name, position: p.pos } : undefined);
+        }
+        if (res.removedCount > 0) {
+          uiState.compareNotice = `已清理 ${res.removedCount} 个在当前可展示名单中失效或不可用的历史对比项（被筛选隐藏的球员不会清理）。`;
+        }
+      }
+      return res;
+    }
+
+    function syncCompareBodyLock(lock) {
+      if (!doc.body || !doc.body.style) return;
+      if (lock) {
+        if (savedBodyOverflow === null) savedBodyOverflow = doc.body.style.overflow || '';
+        doc.body.style.overflow = 'hidden';
+      } else if (savedBodyOverflow !== null) {
+        doc.body.style.overflow = savedBodyOverflow;
+        savedBodyOverflow = null;
+      }
+    }
+
+    function syncCompareTraySpacing() {
+      const active = Boolean(uiState.compareOpen);
+      for (const elNode of [rootEl, doc.body]) {
+        if (!elNode || !elNode.classList) continue;
+        if (active && typeof elNode.classList.add === 'function')
+          elNode.classList.add('has-center-compare-tray');
+        else if (!active && typeof elNode.classList.remove === 'function')
+          elNode.classList.remove('has-center-compare-tray');
+      }
+      if (rootEl.style && typeof rootEl.style.setProperty === 'function') {
+        const h =
+          active && refs.compareTray && !refs.compareTray.hidden
+            ? Number(refs.compareTray.offsetHeight) || 92
+            : 0;
+        rootEl.style.setProperty('--center-cmp-tray-space', `${Math.round(h) + 28}px`);
+        if (doc.body && doc.body.style && typeof doc.body.style.setProperty === 'function') {
+          doc.body.style.setProperty('--center-cmp-tray-space', `${Math.round(h) + 28}px`);
+        }
+      }
+    }
+
+    function renderComparePanel(prebuiltModel) {
+      const host = refs.comparePanel;
+      if (!compareMod) {
+        if (host) {
+          host.hidden = true;
+          host.innerHTML = '';
+        }
+        syncCompareBodyLock(false);
         return;
       }
-      host.hidden = false;
-      const follows = followStore ? followStore.follows() : [];
-      const compares = followStore ? followStore.compares() : [];
-      const meta = followStore ? followStore.meta() : {};
-      const lookup = centerLookup();
-      const describe = (key) => {
-        if (followMod && typeof followMod.describeKey === 'function') {
-          return followMod.describeKey(key, meta, lookup);
+      if (!uiState.comparePanelOpen) {
+        if (host) {
+          host.hidden = true;
+          host.innerHTML = '';
         }
-        const known = lookup[key] || {};
-        return {
-          name: known.name || '未载入球员',
-          position: String(known.position || '—').toUpperCase(),
-        };
+        syncCompareBodyLock(false);
+        panelFocusPending = false;
+        return;
+      }
+      const res = reconcileCompareStore();
+      const ctx = getCompareContext();
+      const model =
+        prebuiltModel && prebuiltModel.count === res.keys.length
+          ? prebuiltModel
+          : compareMod.buildComparisonModel(res.keys, ctx, compareColorSlots);
+      compareColorSlots = model.colorSlots || compareColorSlots;
+      if (host) {
+        host.hidden = false;
+        host.innerHTML = compareMod.renderComparePanel(model, {
+          notice: uiState.compareNotice,
+        });
+        if (panelFocusPending && typeof host.querySelector === 'function') {
+          const closeBtn = host.querySelector('.center-cmp-close');
+          if (closeBtn && typeof closeBtn.focus === 'function')
+            closeBtn.focus({ preventScroll: true });
+        }
+      }
+      panelFocusPending = false;
+      syncCompareBodyLock(true);
+    }
+
+    function focusTriggerSelector(hit) {
+      if (!hit || typeof hit.getAttribute !== 'function') return '#center-compare-toggle';
+      const action = hit.getAttribute('data-center-action');
+      if (!action) return '#center-compare-toggle';
+      const escAttr = (v) => String(v ?? '').replace(/[\\"]/g, (ch) => `\\${ch}`);
+      const baseKey = hit.getAttribute('data-base-key');
+      if (baseKey) {
+        return `[data-center-action="${escAttr(action)}"][data-base-key="${escAttr(baseKey)}"]`;
+      }
+      return `[data-center-action="${escAttr(action)}"]`;
+    }
+
+    function instantScrollTop(y) {
+      if (typeof root.scrollTo !== 'function') return;
+      const top = Math.max(0, Number(y) || 0);
+      try {
+        root.scrollTo({ top, left: 0, behavior: 'instant' });
+      } catch (_err) {
+        root.scrollTo(0, top);
+      }
+    }
+
+    function openComparePanel(trigger) {
+      if (!compareMod || !uiState.compareOpen) uiState.compareOpen = true;
+      const res = reconcileCompareStore();
+      if (res.keys.length < 2) {
+        uiState.compareNotice = `还需选择 ${Math.max(0, 2 - res.keys.length)} 人才能开始比较`;
+        render();
+        return;
+      }
+      compareReturnView = {
+        scrollY: Number(root.scrollY) || 0,
+        selector: focusTriggerSelector(trigger),
+        focusEl: doc.activeElement || null,
       };
-      const followItems = follows.length
-        ? `<ul class="center-tray-list">${follows
-            .map((key) => {
-              const info = describe(key);
-              return `<li data-tray-key="${esc(key)}"><span>${esc(info.name)}（${esc(info.position)}）</span><button type="button" class="atlas-sub-pill" data-center-action="toggle-follow" data-base-key="${esc(key)}">取消关注</button></li>`;
-            })
-            .join('')}</ul>`
-        : '<p class="center-recap-empty">暂无关注球员，可在复盘行或基础摘要中关注。</p>';
-      const compareItems = compares.length
-        ? `<ul class="center-tray-list">${compares
-            .map((key) => {
-              const info = describe(key);
-              return `<li data-tray-key="${esc(key)}"><span>${esc(info.name)}（${esc(info.position)}）</span><button type="button" class="atlas-sub-pill" data-center-action="toggle-compare" data-base-key="${esc(key)}">移出</button></li>`;
-            })
-            .join('')}</ul>`
-        : '<p class="center-recap-empty">勾选列表左侧复选框加入对比（最多 4 人，无图鉴也可选择）。</p>';
-      const rows = compares
-        .map((key) => {
-          const info = describe(key);
-          const known = lookup[key] || {};
-          return (
-            `<tr data-compare-row="${esc(key)}"><td>${esc(info.name)}</td><td>${esc(info.position)}</td>` +
-            `<td>${esc(known.team || '—')}</td><td>${esc(known.summary || '仅已接入的姓名与位置字段')}</td></tr>`
-          );
-        })
-        .join('');
-      const table = compares.length
-        ? `<div class="center-table-wrap"><table class="center-table center-compare-table" aria-label="多人对比（仅当前口径已接入字段）"><thead><tr><th scope="col">球员</th><th scope="col">位置</th><th scope="col">球队</th><th scope="col">当前口径已接入字段</th></tr></thead><tbody>${rows}</tbody></table></div>`
-        : '';
-      host.innerHTML =
-        '<div class="center-compare-tray-head"><strong>关注与多人对比</strong>' +
-        `<span>对比 ${compares.length}/4 · 同一口径已接入字段 · 本地记忆</span>` +
-        '<button type="button" class="button ghost" data-center-action="close-compare">关闭多人对比</button></div>' +
-        '<div class="center-compare-tray-cols">' +
-        `<div data-tray-section="follow"><h4>关注（${follows.length}）</h4>${followItems}</div>` +
-        `<div data-tray-section="compare"><h4>对比（${compares.length}/4）</h4>${compareItems}` +
-        (compares.length
-          ? '<button type="button" class="button ghost" data-center-action="clear-compare">清空对比</button>'
-          : '') +
-        '</div></div>' +
-        table +
-        '<p class="center-source-note">仅比较同一榜单口径下已接入的字段；不推算缺失字段，不显示内部 ID。</p>';
+      uiState.comparePanelOpen = true;
+      uiState.compareNotice = '';
+      panelFocusPending = true;
+      render();
+    }
+
+    function closeComparePanel(opts = {}) {
+      const saved = compareReturnView;
+      compareReturnView = null;
+      uiState.comparePanelOpen = false;
+      if (opts.toSelect) uiState.compareOpen = true;
+      render();
+      const y = saved && Number.isFinite(saved.scrollY) ? saved.scrollY : Number(root.scrollY) || 0;
+      instantScrollTop(y);
+      let target = null;
+      if (saved && saved.selector && typeof doc.querySelector === 'function') {
+        target = doc.querySelector(saved.selector);
+      }
+      if (!target && saved && saved.focusEl && typeof saved.focusEl.focus === 'function') {
+        target = saved.focusEl.isConnected === false ? null : saved.focusEl;
+      }
+      if (!target)
+        target =
+          refs.compareToggle ||
+          (typeof doc.querySelector === 'function'
+            ? doc.querySelector('#center-compare-toggle')
+            : null);
+      if (target && typeof target.focus === 'function') {
+        try {
+          target.focus({ preventScroll: true });
+        } catch (_err) {
+          target.focus();
+        }
+      }
+      instantScrollTop(y);
+    }
+
+    function handleCompareToggleAction(keyRaw, info, opts = {}) {
+      if (!followStore || !keyRaw) return;
+      const canonical = canonicalCompareKey(keyRaw) || String(keyRaw).trim();
+      const wasCompared = isComparedCanonical(canonical);
+      if (opts.forceRemove && !wasCompared) {
+        render();
+        return;
+      }
+      const result = followStore.toggleCompare(canonical, info);
+      if (!wasCompared && result.limitReached) {
+        if (opts.hit && 'checked' in opts.hit) opts.hit.checked = false;
+        uiState.compareNotice =
+          '最多对比 4 人，请先移出一名球员（第 5 个勾选已立即取消，原前 4 人不变）';
+      } else {
+        uiState.compareNotice = wasCompared ? '已移出对比' : '已加入对比';
+      }
+      render();
+    }
+
+    function renderCompareTray() {
+      const host = refs.compareTray;
+      const res = reconcileCompareStore();
+      const count = res.keys.length;
+      if (refs.compareToggle) {
+        refs.compareToggle.textContent = uiState.compareOpen
+          ? `退出选人（${count}/4）`
+          : `多人对比${count ? `（${count}/4）` : ''}`;
+        refs.compareToggle.setAttribute('aria-expanded', uiState.compareOpen ? 'true' : 'false');
+        refs.compareToggle.setAttribute('aria-pressed', uiState.compareOpen ? 'true' : 'false');
+      }
+      if (host) {
+        if (!uiState.compareOpen) {
+          host.hidden = true;
+          host.innerHTML = '';
+        } else if (compareMod) {
+          host.hidden = false;
+          const ctx = getCompareContext();
+          const fullModel = compareMod.buildComparisonModel(res.keys, ctx, compareColorSlots);
+          compareColorSlots = fullModel.colorSlots || compareColorSlots;
+          const itemByKey = {};
+          for (const it of fullModel.items) itemByKey[it.key] = it;
+          const trayItems = res.keys.map((key, idx) => {
+            if (itemByKey[key]) return itemByKey[key];
+            return {
+              key,
+              name: res.pending ? '身份核对中…' : '未载入球员',
+              pos: '—',
+              color: compareMod.COMPARE_PALETTE[idx % compareMod.COMPARE_PALETTE.length],
+            };
+          });
+          host.innerHTML = compareMod.renderCandidateTray({
+            items: trayItems,
+            limit: compareMod.MAX_COMPARE,
+            notice: uiState.compareNotice,
+          });
+          renderComparePanel(fullModel);
+          syncCompareTraySpacing();
+          return;
+        } else {
+          host.hidden = true;
+          host.innerHTML = '';
+        }
+      }
+      renderComparePanel();
+      syncCompareTraySpacing();
     }
 
     function renderPanelScope(scope) {
@@ -2024,6 +2338,7 @@
           compareOpen: uiState.compareOpen,
           followList: followStore ? followStore.follows() : [],
           compareList: followStore ? followStore.compares() : [],
+          compareNotice: uiState.compareNotice,
           byeWeekOptions: [
             ...new Set(latestBoardEnriched.map((r) => r.bye).filter((w) => Number.isInteger(w))),
           ].sort((a, b) => a - b),
@@ -2169,8 +2484,14 @@
             : lineEl;
         if (!currentLine || typeof currentLine.getBoundingClientRect !== 'function') return;
         const winHeight = Number(root.innerHeight) || 900;
+        const trayH =
+          refs.compareTray && !refs.compareTray.hidden
+            ? Number(refs.compareTray.offsetHeight) || 96
+            : 0;
+        const bottomReserve = trayH ? trayH + 24 : 0;
+        const effectiveBottom = Math.max(240, winHeight - bottomReserve);
         const stickyTop = computeStickyTop();
-        const space = Math.max(0, winHeight - stickyTop - 68);
+        const space = Math.max(0, effectiveBottom - stickyTop - 68);
         const dest =
           (Number(root.scrollY) || 0) +
           currentLine.getBoundingClientRect().top -
@@ -2184,8 +2505,8 @@
           const nextRow = doc.querySelector
             ? doc.querySelector(`tr.center-board-row[data-display-rank="${pick + 1}"]`)
             : null;
-          if (nextRow && nextRow.getBoundingClientRect().bottom > winHeight - 8) {
-            instantBy(nextRow.getBoundingClientRect().bottom - winHeight + 16);
+          if (nextRow && nextRow.getBoundingClientRect().bottom > effectiveBottom - 8) {
+            instantBy(nextRow.getBoundingClientRect().bottom - effectiveBottom + 16);
           }
           if (prevRow && prevRow.getBoundingClientRect().top < stickyTop + 8) {
             instantBy(prevRow.getBoundingClientRect().top - stickyTop - 12);
@@ -2414,6 +2735,7 @@
     function render() {
       const model = latestModel;
       if (!model) return;
+      reconcileCompareStore();
       const scope = uiState.scope;
       if (uiState.subPos !== 'ALL' && !subPosApplicable(model.league, uiState.positions)) {
         uiState.subPos = 'ALL';
@@ -2518,6 +2840,7 @@
           refs.body.innerHTML = `<tr><td colspan="6" class="empty-state center-empty">${esc(pendingText)}</td></tr>`;
         }
         updateClearButtons(scope);
+        renderCompareTray();
         return;
       }
 
@@ -2634,37 +2957,52 @@
         render();
         return;
       }
-      if (action === 'toggle-compare' || action === 'compare-check') {
+      if (
+        action === 'toggle-compare' ||
+        action === 'compare-check' ||
+        action === 'remove-compare'
+      ) {
         const key = String(hit.getAttribute('data-base-key') || '');
         const info = {
           name: hit.getAttribute('data-name') || '',
           position: hit.getAttribute('data-pos') || '',
         };
-        if (followStore && key) {
-          const wasCompared = followStore.compares().includes(key);
-          const result = followStore.toggleCompare(key, info);
-          uiState.followNotice = wasCompared
-            ? '已移出对比'
-            : result.limitReached
-              ? `对比最多 ${followMod ? followMod.MAX_COMPARE : 4} 人，请先移出一人`
-              : '已加入对比';
-        }
-        render();
+        handleCompareToggleAction(key, info, {
+          hit,
+          forceRemove: action === 'remove-compare',
+        });
         return;
       }
       if (action === 'compare-toggle') {
         uiState.compareOpen = !uiState.compareOpen;
+        uiState.compareNotice = '';
         render();
         return;
       }
       if (action === 'close-compare') {
         uiState.compareOpen = false;
         render();
+        if (refs.compareToggle && typeof refs.compareToggle.focus === 'function') {
+          refs.compareToggle.focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (action === 'start-compare') {
+        openComparePanel(hit);
+        return;
+      }
+      if (action === 'close-compare-panel') {
+        closeComparePanel();
+        return;
+      }
+      if (action === 'back-to-select') {
+        closeComparePanel({ toSelect: true });
         return;
       }
       if (action === 'clear-compare') {
         if (followStore) {
-          for (const key of followStore.compares()) followStore.toggleCompare(key);
+          followStore.clearCompare();
+          uiState.compareNotice = '';
           uiState.followNotice = '已清空对比';
         }
         render();
@@ -3013,9 +3351,37 @@
       }
     }
 
+    function onKeydown(event) {
+      if (!uiState.comparePanelOpen) return;
+      if (event && event.key === 'Escape') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        if (typeof event.stopPropagation === 'function') event.stopPropagation();
+        closeComparePanel();
+        return;
+      }
+      if (!event || event.key !== 'Tab' || !refs.comparePanel) return;
+      if (typeof refs.comparePanel.querySelectorAll !== 'function') return;
+      const focusables = refs.comparePanel.querySelectorAll(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (!focusables || !focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = doc.activeElement;
+      if (event.shiftKey && active === first) {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!event.shiftKey && active === last) {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    }
+
     rootEl.addEventListener('click', onClick);
     rootEl.addEventListener('input', onInput);
     rootEl.addEventListener('change', onChange);
+    rootEl.addEventListener('keydown', onKeydown);
+    if (typeof doc.addEventListener === 'function') doc.addEventListener('keydown', onKeydown);
     if (typeof root.addEventListener === 'function') {
       root.addEventListener('scroll', onScroll, { passive: true });
     }

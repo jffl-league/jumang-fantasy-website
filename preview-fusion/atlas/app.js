@@ -36,6 +36,7 @@
     await import('./center-range.js');
     await import('./center-follow.js');
     await import('./center-recap.js');
+    await import('./center-compare.js');
     await import('./center-snake.js');
     await import('./center-board.js');
     await import('./center-list.js');
