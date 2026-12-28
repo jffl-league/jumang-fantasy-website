@@ -167,6 +167,90 @@ class TestOffpeakAtlasPipeline(unittest.TestCase):
             self.assertEqual(res["exitCode"], 0)
             self.assertFalse(res["changed"])
 
+    def test_refresh_pbp_mode_runs_offline_pbp_and_degrades_nonblocking(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_root(Path(tmp))
+            prod_db = Path(tmp) / "data" / "prod.db"
+            dev_db = Path(tmp) / "data" / "dev.db"
+            prod_db.parent.mkdir(parents=True)
+            prod_db.write_bytes(b"sqlite")
+            dev_db.write_bytes(b"sqlite")
+            events: list[str] = []
+
+            def fake_runner(
+                cmd: list[str], _cwd: Path, _env: dict[str, str]
+            ) -> tuple[int, str, str]:
+                if "--sync-cache-only" in cmd:
+                    events.append("prefetch")
+                    return 0, 'SYNC_RESULT {"status":"SYNCED","tables":"atlas"}\n', ""
+                events.append("atlas")
+                return 0, 'ATLAS_BUILD_RESULT {"status":"NO_CHANGE","changed":false}\n', ""
+
+            # 1) Default refresh_pbp=False does NOT invoke run_all_pbp_refresh
+            with (
+                mock.patch("src.sync_pbp.run_all_pbp_refresh") as mock_pbp_off,
+                mock.patch("src.sync_atlas.ingest_workspace") as mock_ing_off,
+            ):
+                res_off = run_offpeak_atlas_pipeline(
+                    root, prod_db, mirror_db_path=dev_db, season=2026, runner=fake_runner
+                )
+            self.assertFalse(res_off["changed"])
+            self.assertNotIn("pbpRefresh", res_off)
+            mock_pbp_off.assert_not_called()
+            mock_ing_off.assert_not_called()
+
+            # 2) refresh_pbp=True with changed PBP triggers DB ingest even if atlas is NO_CHANGE
+            events.clear()
+            with (
+                mock.patch(
+                    "src.sync_pbp.run_all_pbp_refresh",
+                    side_effect=lambda *_a, **kw: (
+                        events.append(f"pbp:offline={kw.get('offline')}")
+                        or {"status": "BUILT", "exitCode": 0, "changed": True, "built": ["elite"]}
+                    ),
+                ),
+                mock.patch(
+                    "src.sync_atlas.ingest_workspace",
+                    side_effect=lambda _r, db_path: events.append(f"ingest:{db_path.name}"),
+                ),
+            ):
+                res_on = run_offpeak_atlas_pipeline(
+                    root,
+                    prod_db,
+                    mirror_db_path=dev_db,
+                    season=2026,
+                    refresh_pbp=True,
+                    runner=fake_runner,
+                )
+            self.assertEqual(res_on["exitCode"], 0)
+            self.assertTrue(res_on["changed"])
+            self.assertEqual(res_on["pbpRefresh"]["status"], "BUILT")
+            self.assertEqual(
+                events, ["prefetch", "atlas", "pbp:offline=True", "ingest:prod.db", "ingest:dev.db"]
+            )
+
+            # 3) PBP error degrades non-blocking without failing atlas pipeline
+            with (
+                mock.patch(
+                    "src.sync_pbp.run_all_pbp_refresh",
+                    return_value={"status": "PBP_FAILED", "exitCode": 2, "changed": False},
+                ),
+                mock.patch("src.sync_atlas.ingest_workspace") as mock_ing_err,
+            ):
+                res_err = run_offpeak_atlas_pipeline(
+                    root,
+                    prod_db,
+                    mirror_db_path=dev_db,
+                    season=2026,
+                    refresh_pbp=True,
+                    runner=fake_runner,
+                )
+            self.assertEqual(res_err["exitCode"], 0)
+            self.assertFalse(res_err["changed"])
+            self.assertTrue(res_err["pbpRefresh"]["nonBlocking"])
+            self.assertEqual(res_err["pbpRefresh"]["status"], "PBP_FAILED")
+            mock_ing_err.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

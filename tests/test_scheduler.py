@@ -21,14 +21,25 @@ from src.pbp.nflverse import probe_release_etag
 from src.server import ServerConfig, create_app
 from src.server.scheduler import (
     BJT_TZ,
+    DAILY_PBP_FALLBACK_ET_END_MIN,
+    DAILY_PBP_FALLBACK_ET_START_MIN,
+    ET_TZ,
     MAX_PROBE_RETRIES,
+    NIGHT_GAME_FLOOR_ET_END_MIN,
+    NIGHT_GAME_FLOOR_ET_START_MIN,
     POST_KICKOFF_MAX_HOURS,
     POST_KICKOFF_MIN_HOURS,
     RETRY_BACKOFF_RANGE_SECONDS,
-    WEEK_ROLLOVER_END_MIN,
-    WEEK_ROLLOVER_START_MIN,
+    STAT_CORRECTION_ET_END_MIN,
+    STAT_CORRECTION_ET_START_MIN,
+    WEEK_OPEN_ET_END_MIN,
+    WEEK_OPEN_ET_START_MIN,
+    WEEK_ROLLOVER_ET_END_MIN,
+    WEEK_ROLLOVER_ET_START_MIN,
     AutoSyncScheduler,
+    compute_daily_pbp_fallback_utc,
     compute_probe_start_utc,
+    compute_stat_correction_utc,
     compute_week_rollover_utc,
 )
 from src.sync_multi import run_multi_sync
@@ -314,18 +325,49 @@ class TestEspnAntiBanAndProbe(unittest.TestCase):
 
 class TestAutoSyncScheduler(unittest.TestCase):
     def test_probe_start_window_is_deterministic_in_range(self) -> None:
-        self.assertEqual(POST_KICKOFF_MIN_HOURS, 3.5)
+        from datetime import UTC
+
+        self.assertEqual(POST_KICKOFF_MIN_HOURS, 4.0)
         self.assertEqual(POST_KICKOFF_MAX_HOURS, 4.5)
         self.assertEqual(RETRY_BACKOFF_RANGE_SECONDS, (20.0 * 60.0, 40.0 * 60.0))
         self.assertEqual(MAX_PROBE_RETRIES, 12)
+
+        # 1) Regular SNF in EST (20:20 EST -> floor next day 00:45..01:05 EST)
         gday = date(2026, 12, 20)
         kickoff = datetime(2026, 12, 21, 1, 20)
         p1 = compute_probe_start_utc(gday, kickoff, season=2026)
         p2 = compute_probe_start_utc(gday, kickoff, season=2026)
         self.assertEqual(p1, p2)
-        hours = (p1 - kickoff).total_seconds() / 3600.0
-        self.assertGreaterEqual(hours, POST_KICKOFF_MIN_HOURS)
-        self.assertLessEqual(hours, POST_KICKOFF_MAX_HOURS)
+        p1_et = p1.replace(tzinfo=UTC).astimezone(ET_TZ)
+        self.assertEqual(p1_et.date(), date(2026, 12, 21))
+        p1_min = p1_et.hour * 60 + p1_et.minute
+        self.assertGreaterEqual(p1_min, NIGHT_GAME_FLOOR_ET_START_MIN)
+        self.assertLessEqual(p1_min, NIGHT_GAME_FLOOR_ET_END_MIN)
+
+        # 2) Regular TNF in EDT (20:15 EDT -> floor next day 00:45..01:05 EDT)
+        thu_edt = date(2026, 10, 8)
+        thu_edt_ko = datetime(2026, 10, 9, 0, 15)  # 20:15 EDT
+        p_thu = compute_probe_start_utc(thu_edt, thu_edt_ko, season=2026)
+        p_thu_et = p_thu.replace(tzinfo=UTC).astimezone(ET_TZ)
+        self.assertEqual(p_thu_et.date(), date(2026, 10, 9))
+        self.assertGreaterEqual(p_thu_et.hour * 60 + p_thu_et.minute, NIGHT_GAME_FLOOR_ET_START_MIN)
+        self.assertLessEqual(p_thu_et.hour * 60 + p_thu_et.minute, NIGHT_GAME_FLOOR_ET_END_MIN)
+
+        # 3) Late MNF doubleheader (21:00 EDT -> +4.0..4.5h >= 00:45..01:05 EDT floor)
+        mon_late = date(2026, 10, 12)
+        mon_late_ko = datetime(2026, 10, 13, 1, 0)  # 21:00 EDT
+        p_mon = compute_probe_start_utc(mon_late, mon_late_ko, season=2026)
+        hours_mon = (p_mon - mon_late_ko).total_seconds() / 3600.0
+        self.assertGreaterEqual(hours_mon, POST_KICKOFF_MIN_HOURS)
+        self.assertLessEqual(hours_mon, POST_KICKOFF_MAX_HOURS)
+
+        # 4) Sunday afternoon without SNF (16:25 EST -> plain +4.0..4.5h)
+        sun_pm = date(2026, 12, 27)
+        sun_pm_ko = datetime(2026, 12, 27, 21, 25)  # 16:25 EST
+        p_pm = compute_probe_start_utc(sun_pm, sun_pm_ko, season=2026)
+        hours_pm = (p_pm - sun_pm_ko).total_seconds() / 3600.0
+        self.assertGreaterEqual(hours_pm, POST_KICKOFF_MIN_HOURS)
+        self.assertLessEqual(hours_pm, POST_KICKOFF_MAX_HOURS)
 
     def test_scheduler_backoff_sync_and_pause(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -903,15 +945,28 @@ class TestAutoSyncScheduler(unittest.TestCase):
 
         from src.server.scheduler import format_utc_iso, run_prod_sync_pipeline
 
-        tue_bjt = date(2026, 12, 22)
-        r1 = compute_week_rollover_utc(tue_bjt, season=2026)
-        r2 = compute_week_rollover_utc(tue_bjt, season=2026)
+        tue_est = date(2026, 12, 22)
+        r1 = compute_week_rollover_utc(tue_est, season=2026)
+        r2 = compute_week_rollover_utc(tue_est, season=2026)
         self.assertEqual(r1, r2)
+        r1_et = r1.replace(tzinfo=UTC).astimezone(ET_TZ)
+        self.assertEqual(r1_et.date(), tue_est)
+        et_min = r1_et.hour * 60 + r1_et.minute
+        self.assertGreaterEqual(et_min, WEEK_ROLLOVER_ET_START_MIN)
+        self.assertLessEqual(et_min, WEEK_ROLLOVER_ET_END_MIN)
+        # EST -> 18:25..18:55 BJT
         r1_bjt = r1.replace(tzinfo=UTC).astimezone(BJT_TZ)
-        self.assertEqual(r1_bjt.date(), tue_bjt)
-        bjt_min = r1_bjt.hour * 60 + r1_bjt.minute
-        self.assertGreaterEqual(bjt_min, WEEK_ROLLOVER_START_MIN)
-        self.assertLessEqual(bjt_min, WEEK_ROLLOVER_END_MIN)
+        self.assertTrue(18 * 60 + 25 <= r1_bjt.hour * 60 + r1_bjt.minute <= 18 * 60 + 55)
+
+        # EDT Tuesday -> 05:25..05:55 EDT = 17:25..17:55 BJT
+        tue_edt = date(2026, 10, 13)
+        r_edt = compute_week_rollover_utc(tue_edt, season=2026)
+        r_edt_et = r_edt.replace(tzinfo=UTC).astimezone(ET_TZ)
+        self.assertEqual(r_edt_et.date(), tue_edt)
+        self.assertGreaterEqual(r_edt_et.hour * 60 + r_edt_et.minute, WEEK_ROLLOVER_ET_START_MIN)
+        self.assertLessEqual(r_edt_et.hour * 60 + r_edt_et.minute, WEEK_ROLLOVER_ET_END_MIN)
+        r_edt_bjt = r_edt.replace(tzinfo=UTC).astimezone(BJT_TZ)
+        self.assertTrue(17 * 60 + 25 <= r_edt_bjt.hour * 60 + r_edt_bjt.minute <= 17 * 60 + 55)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "jffl"
@@ -936,14 +991,14 @@ class TestAutoSyncScheduler(unittest.TestCase):
                 sync_runner=fake_sync,
             )
 
-            # Monday MNF completes at its post-kickoff probe window (~12:45-13:45 BJT)
+            # Monday MNF completes at its post-kickoff probe window (~00:45-01:05 EST / 05:45-06:05 UTC)
             mnf_start = compute_probe_start_utc(mon, mon_ko, season=2026)
             self.assertEqual(sched.run_once(now_utc=mnf_start), "synced")
             self.assertEqual(sync_calls, 1)
 
-            # Tuesday 14:00 BJT (06:00 UTC) waits specifically for Tuesday rollover window
+            # Tuesday morning ET (30m after MNF sync) waits specifically for Tuesday rollover window
             self.assertEqual(
-                sched.run_once(now_utc=datetime(2026, 12, 22, 6, 0, 0)), "waiting_window"
+                sched.run_once(now_utc=mnf_start + timedelta(minutes=30)), "waiting_window"
             )
             st_wait = sched.get_runtime_state()
             self.assertEqual(st_wait.target_gameday, "2026-12-22")
@@ -1035,11 +1090,28 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertEqual(mock_ingest2.call_args.kwargs["db_path"], prod_db)
 
     def test_weekly_open_waiting_window_and_external_state_hot_reload(self) -> None:
+        from datetime import UTC
+
         from src.server.scheduler import (
             compute_weekly_open_utc,
             format_utc_iso,
             record_external_sync_result,
         )
+
+        # Verify ET anchoring across EST and EDT
+        open_est = compute_weekly_open_utc(date(2026, 12, 24), season=2026)
+        open_est_et = open_est.replace(tzinfo=UTC).astimezone(ET_TZ)
+        self.assertGreaterEqual(open_est_et.hour * 60 + open_est_et.minute, WEEK_OPEN_ET_START_MIN)
+        self.assertLessEqual(open_est_et.hour * 60 + open_est_et.minute, WEEK_OPEN_ET_END_MIN)
+        open_est_bjt = open_est.replace(tzinfo=UTC).astimezone(BJT_TZ)
+        self.assertTrue(19 * 60 + 5 <= open_est_bjt.hour * 60 + open_est_bjt.minute <= 19 * 60 + 25)
+
+        open_edt = compute_weekly_open_utc(date(2026, 10, 8), season=2026)
+        open_edt_et = open_edt.replace(tzinfo=UTC).astimezone(ET_TZ)
+        self.assertGreaterEqual(open_edt_et.hour * 60 + open_edt_et.minute, WEEK_OPEN_ET_START_MIN)
+        self.assertLessEqual(open_edt_et.hour * 60 + open_edt_et.minute, WEEK_OPEN_ET_END_MIN)
+        open_edt_bjt = open_edt.replace(tzinfo=UTC).astimezone(BJT_TZ)
+        self.assertTrue(18 * 60 + 5 <= open_edt_bjt.hour * 60 + open_edt_bjt.minute <= 18 * 60 + 25)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "jffl"
@@ -1107,6 +1179,10 @@ class TestAutoSyncScheduler(unittest.TestCase):
                 sched_rl._cooldown_until = datetime(2026, 12, 25, 0, 0, 0)
                 sched_rl._phase = "cooldown_rate_limit"
 
+            # Verify record_external_sync_result preserves lastStatCorrectionDate
+            existing_state = json.loads(sched_rl.state_file.read_text(encoding="utf-8"))
+            existing_state["lastStatCorrectionDate"] = "2026-12-17"
+            sched_rl.state_file.write_text(json.dumps(existing_state), encoding="utf-8")
             payload = record_external_sync_result(
                 sched_rl.state_file,
                 status="SYNCED",
@@ -1115,6 +1191,7 @@ class TestAutoSyncScheduler(unittest.TestCase):
             )
             os.utime(sched_rl.state_file, (time_val + 10.0, time_val + 10.0))
             self.assertIsNone(payload["cooldownReason"])
+            self.assertEqual(payload["lastStatCorrectionDate"], "2026-12-17")
             st_reloaded = sched_rl.get_runtime_state()
             self.assertEqual(st_reloaded.last_run_status, "SYNCED")
             self.assertEqual(st_reloaded.last_run_at_utc, "2026-12-24T06:00:00Z")
@@ -1689,6 +1766,200 @@ class TestAutoSyncScheduler(unittest.TestCase):
             )
             self.assertEqual(s_sync.run_once(now_utc=probe_at), "retry_scheduled")
             self.assertFalse(s_sync.state_file.exists())
+
+    def test_daily_pbp_fallback_rescues_early_exhausted_saturday_game(self) -> None:
+        from datetime import UTC
+
+        sat = date(2026, 12, 26)
+        sat_ko = datetime(2026, 12, 27, 1, 15, 0)  # 20:15 EST
+        fallback_utc = compute_daily_pbp_fallback_utc(sat, sat_ko, season=2026)
+        fb_et = fallback_utc.replace(tzinfo=UTC).astimezone(ET_TZ)
+        self.assertEqual(fb_et.date(), date(2026, 12, 27))
+        self.assertGreaterEqual(fb_et.hour * 60 + fb_et.minute, DAILY_PBP_FALLBACK_ET_START_MIN)
+        self.assertLessEqual(fb_et.hour * 60 + fb_et.minute, DAILY_PBP_FALLBACK_ET_END_MIN)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            probe_mode = {"status": "not_modified", "etag": '"v0"'}
+
+            # Use short deterministic RNG hitting ~20m waits so 12 retries finish before 05:20 EST
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(sat, sat_ko)],
+                probe_fn=lambda _t, _n, _p: dict(probe_mode),
+                sync_runner=lambda: {"status": "SYNCED", "exitCode": 0, "changed": True},
+                rng=mock.Mock(uniform=lambda lo, _hi: lo),
+            )
+            now = compute_probe_start_utc(sat, sat_ko, season=2026)
+            for _ in range(MAX_PROBE_RETRIES):
+                self.assertEqual(sched.run_once(now_utc=now), "retry_scheduled")
+                nxt = sched.get_runtime_state().next_check_at_utc
+                assert nxt is not None
+                now = datetime.strptime(nxt, "%Y-%m-%dT%H:%M:%SZ")
+
+            # After 12th failure before 05:20 EST -> schedules single 05:20..05:40 ET fallback
+            self.assertLess(now, fallback_utc)
+            self.assertEqual(sched.run_once(now_utc=now), "retry_scheduled")
+            st_fb = sched.get_runtime_state()
+            assert st_fb.next_check_at_utc is not None
+            fb_scheduled = datetime.strptime(st_fb.next_check_at_utc, "%Y-%m-%dT%H:%M:%SZ")
+            self.assertEqual(fb_scheduled, fallback_utc)
+            self.assertIn("daily fallback scheduled", sched.log_file.read_text(encoding="utf-8"))
+
+            # When nflverse daily 05:00 ET build lands -> synced
+            probe_mode["status"] = "changed"
+            probe_mode["etag"] = '"sat-daily"'
+            self.assertEqual(sched.run_once(now_utc=fb_scheduled), "synced")
+            self.assertEqual(sched.get_runtime_state().last_synced_gameday, sat.isoformat())
+
+            # If fallback itself still fails -> finally exhausted (no infinite loop)
+            sched_ex = AutoSyncScheduler(
+                root=root,
+                db_path=root / "ex" / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(sat, sat_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+                sync_runner=lambda: {"status": "SYNCED", "exitCode": 0, "changed": True},
+                rng=mock.Mock(uniform=lambda lo, _hi: lo),
+            )
+            now2 = compute_probe_start_utc(sat, sat_ko, season=2026)
+            for _ in range(MAX_PROBE_RETRIES + 1):
+                self.assertEqual(sched_ex.run_once(now_utc=now2), "retry_scheduled")
+                nxt2 = sched_ex.get_runtime_state().next_check_at_utc
+                assert nxt2 is not None
+                now2 = datetime.strptime(nxt2, "%Y-%m-%dT%H:%M:%SZ")
+            self.assertEqual(sched_ex.run_once(now_utc=now2), "exhausted")
+
+    def test_thursday_stat_correction_window_priority_and_dedup(self) -> None:
+        from datetime import UTC
+
+        from src.server.scheduler import compute_weekly_open_utc, format_utc_iso
+
+        thu_et = date(2026, 12, 24)
+        sc_utc = compute_stat_correction_utc(thu_et, season=2026)
+        sc_et = sc_utc.replace(tzinfo=UTC).astimezone(ET_TZ)
+        self.assertEqual(sc_et.date(), thu_et)
+        self.assertGreaterEqual(sc_et.hour * 60 + sc_et.minute, STAT_CORRECTION_ET_START_MIN)
+        self.assertLessEqual(sc_et.hour * 60 + sc_et.minute, STAT_CORRECTION_ET_END_MIN)
+
+        open_utc = compute_weekly_open_utc(thu_et, season=2026)
+        self.assertLess(sc_utc, open_utc)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            mon = date(2026, 12, 21)
+            mon_ko = datetime(2026, 12, 22, 1, 15, 0)
+            thu_ko = datetime(2026, 12, 25, 1, 15, 0)
+            events: list[str] = []
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(mon, mon_ko), (thu_et, thu_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+                sync_runner=lambda: (
+                    events.append("weekly_open")
+                    or {"status": "SYNCED", "exitCode": 0, "changed": True}
+                ),
+                stat_correction_runner=lambda: (
+                    events.append("stat_correction")
+                    or {"status": "BUILT", "exitCode": 0, "changed": True}
+                ),
+            )
+            with sched._lock:
+                sched._last_synced_gameday = mon.isoformat()
+                sched._last_atlas_sync_date = "2026-12-24"  # Offpeak atlas already ran today
+
+            # Before 05:30 ET -> waits specifically for Stat Corrections window
+            self.assertEqual(
+                sched.run_once(now_utc=sc_utc - timedelta(minutes=20)), "waiting_window"
+            )
+            self.assertEqual(sched.get_runtime_state().next_check_at_utc, format_utc_iso(sc_utc))
+
+            # Late start inside BOTH Stat Corrections & Weekly Open -> Stat Corrections runs FIRST
+            self.assertEqual(sched.run_once(now_utc=open_utc), "stat_correction_synced")
+            self.assertEqual(events, ["stat_correction"])
+            persisted = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted["lastStatCorrectionDate"], "2026-12-24")
+
+            # Next tick immediately runs Weekly Open (dedupes Stat Corrections)
+            self.assertEqual(sched.run_once(now_utc=open_utc + timedelta(minutes=1)), "week_opened")
+            self.assertEqual(events, ["stat_correction", "weekly_open"])
+
+            # End-of-season Thursday (no future game, last game 3 days ago) still triggers
+            eos_sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "eos" / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(mon, mon_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+                stat_correction_runner=lambda: {"status": "BUILT", "exitCode": 0, "changed": True},
+            )
+            with eos_sched._lock:
+                eos_sched._last_synced_gameday = mon.isoformat()
+            self.assertEqual(
+                eos_sched.run_once(now_utc=sc_utc - timedelta(minutes=10)), "waiting_window"
+            )
+            self.assertEqual(eos_sched.run_once(now_utc=sc_utc), "stat_correction_synced")
+
+            # Pre-week / no recent game in past 1..6 days -> does NOT trigger
+            quiet_sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "quiet" / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(thu_et, thu_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+                stat_correction_runner=lambda: (
+                    events.append("should_not_run")
+                    or {"status": "BUILT", "exitCode": 0, "changed": True}
+                ),
+            )
+            self.assertEqual(quiet_sched.run_once(now_utc=sc_utc), "waiting_window")
+            self.assertNotIn("should_not_run", events)
+
+    def test_offpeak_atlas_offseason_throttles_to_thursday_only(self) -> None:
+        from src.server.scheduler import compute_offpeak_atlas_utc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            schedule = [(date(2026, 9, 10), datetime(2026, 9, 11, 0, 20))]
+            calls: list[str] = []
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: schedule,
+                probe_fn=lambda _t, _n, _p: {"status": "not_modified", "etag": '"v0"'},
+                atlas_runner=lambda: (
+                    calls.append("atlas") or {"status": "NO_CHANGE", "exitCode": 0}
+                ),
+            )
+
+            # In offseason (May 2027, > 10d after last game):
+            # Wednesday BJT -> skipped
+            wed_utc = compute_offpeak_atlas_utc(date(2027, 5, 12), season=2026)
+            self.assertEqual(sched.run_once(now_utc=wed_utc), "idle")
+            self.assertEqual(calls, [])
+
+            # Thursday BJT -> runs once
+            thu_utc = compute_offpeak_atlas_utc(date(2027, 5, 13), season=2026)
+            self.assertEqual(sched.run_once(now_utc=thu_utc), "atlas_synced")
+            self.assertEqual(calls, ["atlas"])
+
+            # Friday BJT -> skipped
+            fri_utc = compute_offpeak_atlas_utc(date(2027, 5, 14), season=2026)
+            self.assertEqual(sched.run_once(now_utc=fri_utc), "idle")
+            self.assertEqual(calls, ["atlas"])
 
 
 if __name__ == "__main__":
