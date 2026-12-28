@@ -75,7 +75,9 @@ header nav a {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: border-color 0.16s, background-color 0.16s;
+  transition:
+    border-color 0.16s,
+    background-color 0.16s;
 }
 
 .atlas-pos-tab small {
@@ -364,7 +366,9 @@ header nav a {
 }
 
 .atlas-radar-card text {
-  font: 600 13px system-ui, sans-serif;
+  font:
+    600 13px system-ui,
+    sans-serif;
   fill: #d3dfef;
   cursor: pointer;
 }
@@ -1812,5 +1816,349 @@ header nav a {
   }
   .center-recap-meta span {
     white-space: normal;
+  }
+}
+
+/* WB-05：2026 选秀参考排名与个人蛇形签位（仅作用域内生效，不影响图鉴/复盘既有皮肤） */
+#atlas-center .center-draft-setup {
+  margin: 10px 0 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#atlas-center .center-board-settings {
+  background: var(--atlas-card-bg, #131b2c);
+  border: 1px solid var(--atlas-card-border, #2b3850);
+  border-radius: 12px;
+  padding: 0 12px 10px;
+}
+
+#atlas-center .center-board-settings summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 650;
+  font-size: 14px;
+  color: #e5edf8;
+  user-select: none;
+}
+
+#atlas-center .center-board-settings summary::-webkit-details-marker {
+  display: none;
+}
+
+#atlas-center .center-board-settings summary span::before {
+  content: '▸ ';
+  color: #ff909e;
+}
+
+#atlas-center .center-board-settings[open] summary span::before {
+  content: '▾ ';
+}
+
+#atlas-center .center-board-settings-body {
+  padding-top: 4px;
+}
+
+#atlas-center .center-board-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+#atlas-center .center-board-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: #a7bcd1;
+}
+
+#atlas-center .center-board-field .atlas-input,
+#atlas-center .center-board-field .atlas-select {
+  min-height: 38px;
+}
+
+#atlas-center .center-pick-rail-wrap {
+  margin-top: 10px;
+  background: var(--atlas-card-bg, #131b2c);
+  border: 1px solid var(--atlas-card-border, #2b3850);
+  border-radius: 12px;
+  padding: 10px 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#atlas-center .center-pick-rail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #b8c7dc;
+}
+
+#atlas-center .center-rail-toggle {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+#atlas-center .center-pick-rail-scroll {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  min-width: 0;
+}
+
+#atlas-center .center-pick-rail {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 1px 6px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+#atlas-center .center-pick-btn {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #162538;
+  border: 1px solid #293c53;
+  color: #dbe7f5;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#atlas-center .center-pick-btn small {
+  color: #a7bcd1;
+  font-size: 11px;
+  margin-right: 4px;
+}
+
+#atlas-center .center-pick-btn.is-selected,
+#atlas-center .center-pick-btn:hover:not(:disabled) {
+  background: #36212e;
+  border-color: #ce6375;
+  color: #ffb2ba;
+}
+
+#atlas-center .center-pick-btn.is-selected small,
+#atlas-center .center-pick-btn:hover:not(:disabled) small {
+  color: #ff9ca7;
+}
+
+#atlas-center .center-pick-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+#atlas-center .center-rail-nav {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid #293c53;
+  background: #101d2f;
+  color: #c7d6ea;
+  cursor: pointer;
+}
+
+#atlas-center .center-board-notice,
+#atlas-center .center-board-sort-notice {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #291f2b;
+  color: #ffb6bc;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+#atlas-center .center-board-sort-notice {
+  background: #172234;
+  color: #b8c9de;
+}
+
+#atlas-center .center-board-notice .button,
+#atlas-center .center-board-sort-notice .button {
+  margin-left: 8px;
+  font-size: 12px;
+  padding: 3px 9px;
+}
+
+#atlas-center .center-board-head h2 {
+  margin: 12px 0 6px;
+  font-size: 19px;
+}
+
+#atlas-center .center-board-source {
+  margin: 0 0 6px;
+  color: #e3ecf8;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+#atlas-center .center-board-preview-banner {
+  margin: 8px 0;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: #17283a;
+  border: 1px solid #2d4662;
+  font-size: 12px;
+  color: #cfe0f4;
+  line-height: 1.55;
+}
+
+#atlas-center .center-board-preview-banner[data-preview-banner='true'] {
+  background: #261d2b;
+  border-color: #59405b;
+  color: #f2d3dc;
+}
+
+#atlas-center .center-board-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0 8px;
+}
+
+#atlas-center .center-board-filterbar .center-range-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#atlas-center .center-board-inline-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #b8c7dc;
+  max-width: 100%;
+}
+
+#atlas-center .center-board-inline-filter .atlas-select {
+  max-width: 100%;
+}
+
+#atlas-center .center-board-range-note {
+  margin: 6px 0;
+  font-size: 12px;
+  color: #9fb2cb;
+}
+
+#atlas-center .center-board-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+#atlas-center .center-board-table {
+  min-width: 780px;
+}
+
+#atlas-center .center-table tbody tr.center-board-row-target td {
+  background: rgba(255, 99, 119, 0.11);
+}
+
+#atlas-center .center-table tbody tr.center-board-row.is-board-context td {
+  background: rgba(255, 99, 119, 0.045);
+}
+
+#atlas-center .center-board-pick-line > td {
+  padding: 3px 10px !important;
+  background: #101722 !important;
+  border-bottom: 1px solid rgba(255, 99, 119, 0.18) !important;
+}
+
+#atlas-center .center-board-pick-line-inner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  color: #ff909e;
+  font-size: 12px;
+  letter-spacing: 0.1px;
+}
+
+#atlas-center .center-board-pick-line-inner::before,
+#atlas-center .center-board-pick-line-inner::after {
+  content: '';
+  border-top: 2px dashed #ff6377;
+  flex: 1;
+}
+
+#atlas-center .center-board-pick-line-inner::before {
+  flex: 0 0 calc(8% + 24px);
+}
+
+#atlas-center .center-board-pick-line-inner b {
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+#atlas-center .center-board-pick-line-inner i {
+  font-style: normal;
+  color: #c399a8;
+  font-size: 11px;
+}
+
+#atlas-center .center-board-pick-line.is-focused > td {
+  background: #291e2c !important;
+}
+
+#atlas-center .center-board-name-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #e8f0fb;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(232, 240, 251, 0.25);
+  text-underline-offset: 3px;
+}
+
+#atlas-center .center-board-detail-outer {
+  margin-top: 10px;
+}
+
+#atlas-center .center-board-gates {
+  margin: 10px 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+#atlas-center .center-board-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (max-width: 560px) {
+  #atlas-center .center-board-settings summary {
+    font-size: 13px;
+  }
+  #atlas-center .center-board-pick-btn {
+    min-height: 38px;
+  }
+  #atlas-center .center-board-notice .button,
+  #atlas-center .center-board-sort-notice .button {
+    margin-left: 0;
+    margin-top: 6px;
+    display: inline-block;
   }
 }

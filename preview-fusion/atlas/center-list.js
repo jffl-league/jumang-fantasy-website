@@ -31,6 +31,12 @@
   const recapMod =
     root.JFFLAtlasCenterRecap ||
     (typeof require === 'function' ? require('./center-recap.js') : null);
+  const snakeMod =
+    root.JFFLAtlasCenterSnake ||
+    (typeof require === 'function' ? require('./center-snake.js') : null);
+  const boardMod =
+    root.JFFLAtlasCenterBoard ||
+    (typeof require === 'function' ? require('./center-board.js') : null);
 
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
   const SALARYCAP_LEAGUE = 'salarycap';
@@ -75,9 +81,13 @@
 
   const SCOPE_ATLAS = 'atlas';
   const SCOPE_BASE = 'base';
+  const SCOPE_BOARD = 'board';
   const SCOPE_RECAP = 'recap';
   const SCOPE_RANK = 'rank';
-  const PANEL_SCOPES = [SCOPE_RECAP, SCOPE_RANK];
+  const PANEL_SCOPES = [SCOPE_BOARD, SCOPE_RECAP, SCOPE_RANK];
+  const BOARD_SORT_KEYS = ['rank', 'total'];
+  const BOARD_DEFAULT_SORT = { key: 'rank', dir: 'asc' };
+  const BOARD_DEFAULT_DIR = { rank: 'asc', total: 'desc' };
   const RECAP_LEAGUES = ['elite', 'salarycap'];
   const DEFAULT_RANGE = rangeMod ? rangeMod.DEFAULT_RANGE : 400;
   const BASE_POS_ORDER = [...POS_ORDER, 'D/ST'];
@@ -112,6 +122,7 @@
 
   function normalizeScope(scope) {
     if (scope === SCOPE_BASE) return SCOPE_BASE;
+    if (scope === SCOPE_BOARD) return SCOPE_BOARD;
     if (scope === SCOPE_RECAP) return SCOPE_RECAP;
     if (scope === SCOPE_RANK) return SCOPE_RANK;
     return SCOPE_ATLAS;
@@ -178,19 +189,23 @@
   }
 
   function sortableKeysForScope(scope) {
+    if (scope === SCOPE_BOARD) return BOARD_SORT_KEYS;
     return scope === SCOPE_BASE ? BASE_SORT_KEYS : COLUMN_KEYS;
   }
 
   function defaultSortForScope(scope) {
+    if (scope === SCOPE_BOARD) return BOARD_DEFAULT_SORT;
     return scope === SCOPE_BASE ? BASE_DEFAULT_SORT : DEFAULT_SORT;
   }
 
   function defaultDirForScope(scope, key) {
+    if (scope === SCOPE_BOARD) return BOARD_DEFAULT_DIR[key] || 'asc';
     return scope === SCOPE_BASE ? BASE_COLUMN_DEFAULT_DIR[key] : COLUMN_DEFAULT_DIR[key];
   }
 
   function normalizePositionsForScope(raw, scope) {
     if (scope === SCOPE_BASE && baseMod) return baseMod.normalizeBasePositions(raw);
+    if (scope === SCOPE_BOARD && boardMod) return boardMod.normalizeBoardPositions(raw);
     if (scope === SCOPE_RANK || scope === SCOPE_RECAP) {
       const list = Array.isArray(raw) ? raw : [raw];
       const chosen = new Set();
@@ -630,9 +645,14 @@
 
   function parseCenterState(search) {
     const params = typeof search === 'string' ? new URLSearchParams(search) : search;
-    const scope = normalizeScope(params?.get?.('centerScope'));
+    const rawScope = params?.get?.('centerScope');
+    // 进入选秀模式未指定子视图（?mode=draft 无 centerScope）时默认 2026 参考排名；
+    // 显式 centerScope=recap|rank|atlas|base|board 深链接及裸 ?center=1 首页入口均保持不变。
+    const scope =
+      !rawScope && params?.get?.('mode') === 'draft' ? SCOPE_BOARD : normalizeScope(rawScope);
+    const boardScope = scope === SCOPE_BOARD;
     const allowedPositions =
-      scope === SCOPE_BASE
+      scope === SCOPE_BASE || boardScope
         ? BASE_POS_ORDER
         : scope === SCOPE_RECAP
           ? [...POS_ORDER, 'D/ST']
@@ -640,7 +660,7 @@
     const rawPositions =
       scope === SCOPE_RANK
         ? `${params?.get?.('centerPos') || ''},${params?.get?.('pos') || ''}`
-        : scope === SCOPE_RECAP
+        : scope === SCOPE_RECAP || boardScope
           ? params?.get?.('pos') || params?.get?.('centerPos') || ''
           : params?.get?.('centerPos') || '';
     const positions = normalizePositionsForScope(rawPositions, scope);
@@ -662,10 +682,18 @@
     const sortDir =
       dirRaw === 'asc' || dirRaw === 'desc' ? dirRaw : defaultDirForScope(scope, sortKey);
     const panel = isPanelScope(scope);
+    const byeRaw = Number(params?.get?.('boardBye'));
+    const boardByeWeek = Number.isInteger(byeRaw) && byeRaw > 0 && byeRaw < 30 ? byeRaw : null;
+    const boardSnakeFromUrl = [
+      'centerBoardN',
+      'centerBoardS',
+      'centerBoardRounds',
+      'centerBoardJump',
+    ].some((k) => params?.get?.(k) !== null && params?.get?.(k) !== undefined);
     return {
       scope,
       positions: chosen,
-      team: !panel && /^[A-Z0-9]{2,4}$/.test(teamRaw) ? teamRaw : 'ALL',
+      team: (!panel || boardScope) && /^[A-Z0-9]{2,4}$/.test(teamRaw) ? teamRaw : 'ALL',
       query: String(params?.get?.('q') || '').trim(),
       sortKey,
       sortDir,
@@ -678,7 +706,13 @@
       league: normalizeRecapLeague(params?.get?.('centerLeague')),
       priceSort: scope === SCOPE_RECAP ? normalizePriceSort(params?.get?.('centerPriceSort')) : '',
       range:
-        scope === SCOPE_RANK ? normalizeDisplayRange(params?.get?.('centerRange')) : DEFAULT_RANGE,
+        scope === SCOPE_RANK
+          ? normalizeDisplayRange(params?.get?.('centerRange'))
+          : boardScope && boardMod
+            ? boardMod.normalizeBoardRange(
+                params?.get?.('centerRange') ?? params?.get?.('centerBoardRange')
+              )
+            : DEFAULT_RANGE,
       round: scope === SCOPE_RECAP ? normalizeRecapRound(params?.get?.('centerRound')) : '',
       recapTeam: scope === SCOPE_RECAP ? normalizeRecapTeam(params?.get?.('centerRecapTeam')) : '',
       recapHighlight:
@@ -691,6 +725,31 @@
         rounds: params?.get?.('centerSnakeRounds'),
         jump: params?.get?.('centerSnakeJump'),
       }),
+      boardRange:
+        boardScope && boardMod
+          ? boardMod.normalizeBoardRange(
+              params?.get?.('centerRange') ?? params?.get?.('centerBoardRange')
+            )
+          : 400,
+      boardRefRound:
+        boardScope && boardMod
+          ? boardMod.normalizeBoardRefRound(params?.get?.('boardRefRound'))
+          : 'ALL',
+      boardByeWeek: boardScope ? boardByeWeek : null,
+      boardFollowOnly: boardScope && params?.get?.('boardFollow') === '1',
+      snakeDraft: snakeMod
+        ? snakeMod.normalizeSnakeSettings({
+            teams: params?.get?.('centerBoardN'),
+            slot: params?.get?.('centerBoardS'),
+            rounds: params?.get?.('centerBoardRounds'),
+            jump: params?.get?.('centerBoardJump'),
+          })
+        : { teams: 16, slot: 10, rounds: 21, jump: 1 },
+      snakeDraftFromUrl: boardScope && boardSnakeFromUrl,
+      boardJumpFromUrl:
+        boardScope &&
+        params?.get?.('centerBoardJump') !== null &&
+        params?.get?.('centerBoardJump') !== undefined,
     };
   }
 
@@ -704,13 +763,31 @@
       pos: positions.length === 1 ? positions[0] : '',
       centerPos: positions.length > 1 ? positions.join(',') : '',
       centerTeam:
-        !panel && state?.team && state.team !== 'ALL' ? String(state.team).toUpperCase() : '',
+        (!panel || scope === SCOPE_BOARD) && state?.team && state.team !== 'ALL'
+          ? String(state.team).toUpperCase()
+          : '',
       q: query,
       centerSort: '',
       centerDir: '',
       centerScope: scope === SCOPE_ATLAS ? '' : scope,
       centerBase: baseFilter !== 'all' ? baseFilter : '',
     };
+    if (scope === SCOPE_BOARD && boardMod && snakeMod) {
+      const bRange = boardMod.normalizeBoardRange(state?.boardRange ?? state?.range);
+      if (String(bRange) !== String(boardMod.BOARD_DEFAULT_RANGE))
+        params.centerRange = String(bRange);
+      const sd = snakeMod.normalizeSnakeSettings(state?.snakeDraft);
+      const defSd = snakeMod.DEFAULT_SNAKE;
+      if (sd.teams !== defSd.teams) params.centerBoardN = String(sd.teams);
+      if (sd.slot !== defSd.slot) params.centerBoardS = String(sd.slot);
+      if (sd.rounds !== defSd.rounds) params.centerBoardRounds = String(sd.rounds);
+      if (sd.jump !== defSd.jump) params.centerBoardJump = String(sd.jump);
+      const refRound = boardMod.normalizeBoardRefRound(state?.boardRefRound);
+      if (refRound !== 'ALL') params.boardRefRound = refRound;
+      const byeWeek = Number(state?.boardByeWeek);
+      if (Number.isInteger(byeWeek) && byeWeek > 0) params.boardBye = String(byeWeek);
+      if (state?.boardFollowOnly) params.boardFollow = '1';
+    }
     if (scope === SCOPE_RECAP) {
       params.centerLeague = normalizeRecapLeague(state?.league);
       const priceSort = normalizePriceSort(state?.priceSort);
@@ -744,8 +821,10 @@
       params.centerDir = sortDir;
     }
     const eligibility =
-      scope === SCOPE_BASE || panel ? [] : normalizeEligibilityCodes(state?.eligibility);
-    if (eligibility.length) params.centerElig = eligibility.join(',');
+      scope === SCOPE_BASE || (panel && scope !== SCOPE_BOARD)
+        ? []
+        : normalizeEligibilityCodes(state?.eligibility);
+    if (scope !== SCOPE_BOARD && eligibility.length) params.centerElig = eligibility.join(',');
     return params;
   }
 
@@ -932,6 +1011,14 @@
     );
   }
 
+  function safeLocalStorage() {
+    try {
+      return root.localStorage || null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
   function createCenterList(options = {}) {
     const rootEl = options.root;
     if (!rootEl || typeof rootEl.addEventListener !== 'function') return null;
@@ -957,6 +1044,7 @@
       body: el('center-body'),
       tableWrap: el('center-table-wrap'),
       recapPanel: el('center-recap-panel'),
+      draftSetup: el('center-draft-setup'),
       baseDetail: el('center-base-detail'),
       compareTray: el('center-compare-tray'),
       compareToggle: el('center-compare-toggle'),
@@ -999,6 +1087,24 @@
       bidMin: normalizeBidBound(initial.bidMin),
       bidMax: normalizeBidBound(initial.bidMax),
       snake: normalizeSnakeState(initial.snake),
+      boardRange: boardMod ? boardMod.normalizeBoardRange(initial.boardRange) : 400,
+      boardRefRound: boardMod ? boardMod.normalizeBoardRefRound(initial.boardRefRound) : 'ALL',
+      boardByeWeek:
+        Number.isInteger(Number(initial.boardByeWeek)) && Number(initial.boardByeWeek) > 0
+          ? Number(initial.boardByeWeek)
+          : null,
+      boardFollowOnly: Boolean(initial.boardFollowOnly),
+      boardLimit: boardMod ? boardMod.BOARD_PAGE : 120,
+      boardDetailEspn: '',
+      snakeDraft: snakeMod
+        ? snakeMod.normalizeSnakeSettings(initial.snakeDraft)
+        : { teams: 16, slot: 10, rounds: 21, jump: 1 },
+      draftSettingsOpen: false,
+      snakeError: '',
+      boardNotice: '',
+      conflictAction: null,
+      focusedBoardRound: null,
+      focusedBoardPick: null,
       compareOpen: false,
       recapDetailKey: '',
       snapshotLimit: SNAPSHOT_PAGE,
@@ -1012,13 +1118,16 @@
     let latestBase = { status: 'idle', doc: null, error: null };
     let latestRecap = { status: 'idle', doc: null, error: null };
     let latestSnapshot = { status: 'idle', doc: null, error: null };
+    let latestReference = { status: 'idle', doc: null, error: null };
     let baseModel = null;
     let baseDocRef = null;
-    const followStore = followMod
-      ? followMod.createFollowStore(
-          typeof root.localStorage !== 'undefined' ? root.localStorage : null
-        )
-      : null;
+    let boardPrefsHydratedFor = '';
+    let boardSig = '';
+    let boardAutoJumpDone = false;
+    let boardFilteredTotal = 0;
+    let latestBoardEnriched = [];
+    const injectedStorage = options.storage !== undefined ? options.storage : safeLocalStorage();
+    const followStore = followMod ? followMod.createFollowStore(injectedStorage) : null;
     let loadError = '';
     let byeCacheDoc = null;
     let byeCacheMap = {};
@@ -1057,7 +1166,11 @@
       const mode = draftMode ? 'draft' : 'season';
       const modeTabs = [
         { value: 'season', label: '赛季模式', hint: '图鉴球员与基础名单：按当前联盟赛季得分排名' },
-        { value: 'draft', label: '选秀模式', hint: '2026 选秀复盘与 2027 选秀排名' },
+        {
+          value: 'draft',
+          label: '选秀模式',
+          hint: '2026 选秀参考排名、2026 选秀复盘与 2027 正式快照',
+        },
       ]
         .map((tab) => {
           const active = mode === tab.value ? 'true' : 'false';
@@ -1068,13 +1181,18 @@
         mode === 'draft'
           ? [
               {
+                value: SCOPE_BOARD,
+                label: '选秀排名',
+                hint: '2026 选秀参考排名（历史存档）与个人蛇形签位定位',
+              },
+              {
                 value: SCOPE_RECAP,
-                label: '2026 选秀复盘',
+                label: '选秀复盘',
                 hint: '2026 两盟真实选秀记录：精英盟按实际顺位，工资帽盟按实际成交',
               },
               {
                 value: SCOPE_RANK,
-                label: '2027 选秀排名',
+                label: '2027 正式快照',
                 hint: '2027 选秀快照排名：默认前 400，搜索覆盖全库；未录入时显示空态',
               },
             ]
@@ -1127,7 +1245,8 @@
     function renderPosTabs(rows, posCounts) {
       const host = refs.posTabs;
       if (!host) return;
-      const order = uiState.scope === SCOPE_BASE ? BASE_POS_ORDER : POS_ORDER;
+      const order =
+        uiState.scope === SCOPE_BASE || uiState.scope === SCOPE_BOARD ? BASE_POS_ORDER : POS_ORDER;
       const index = latestModel?.index;
       const allActive = uiState.positions.length === 0 ? 'true' : 'false';
       const buttons = [
@@ -1135,7 +1254,10 @@
       ];
       for (const pos of order) {
         const active = uiState.positions.includes(pos) ? 'true' : 'false';
-        const label = pos === 'D/ST' ? '团队防守' : String(index?.positions?.[pos]?.label || '');
+        const label =
+          pos === 'D/ST' || pos === 'DST'
+            ? '团队防守'
+            : String(index?.positions?.[pos]?.label || '');
         const count = posCounts[pos] || 0;
         buttons.push(
           `<button type="button" class="atlas-pos-tab center-pos-tab" data-center-action="pos" data-center-pos="${esc(pos)}" aria-pressed="${active}">${esc(pos)}${label ? ` <small>${esc(label)}</small>` : ''} <span>${count}</span></button>`
@@ -1200,6 +1322,15 @@
       if (!host) return;
       if (uiState.scope === SCOPE_BASE) {
         host.innerHTML = renderBaseSourcesMarkup(baseModel);
+        return;
+      }
+      if (uiState.scope === SCOPE_BOARD) {
+        host.innerHTML =
+          '<ul class="center-source-list"><li><b>2026 选秀参考排名（archive_reference）</b>' +
+          '<span>来源：JFFL V1.3.2 历史存档（archive/top400.json 只读适配），原榜参考 ESPN Live Draft Trends</span>' +
+          '<span>冻结日：2026-12-20（交付包冻结日，非选秀日核验时点）</span>' +
+          '<span>名次：严格按原榜 displayRank，不以得分、ADP 或真实成交顺位替代</span></li></ul>' +
+          '<p class="center-source-note" data-source="status">区分三种数据口径：archive_reference（历史参考榜）· 2026 实际选秀复盘（recap）· 2027 正式快照（snapshot）。正式展示受 G1–G4 发布门禁约束。</p>';
         return;
       }
       host.innerHTML = renderAtlasSourcesMarkup(latestModel);
@@ -1378,7 +1509,12 @@
           uiState.eligibility.length ||
           uiState.range !== DEFAULT_RANGE ||
           uiState.priceSort ||
-          (scope === SCOPE_BASE && uiState.baseFilter !== 'all')
+          (scope === SCOPE_BASE && uiState.baseFilter !== 'all') ||
+          (scope === SCOPE_BOARD &&
+            (uiState.boardRange !== 400 ||
+              uiState.boardRefRound !== 'ALL' ||
+              uiState.boardByeWeek !== null ||
+              uiState.boardFollowOnly))
         );
       }
     }
@@ -1422,6 +1558,14 @@
 
     function centerLookup() {
       const map = baseLookup();
+      for (const row of latestBoardEnriched) {
+        map[row.playerKey] = {
+          name: row.name,
+          position: row.positionLabel,
+          team: row.currentTeam || row.archiveTeam,
+          summary: `2026 选秀参考排名 K=${row.displayRank} · 存档队码 ${row.archiveTeam} · 现队码 ${row.currentTeam}`,
+        };
+      }
       const put = (key, info) => {
         if (key && !map[key]) map[key] = info;
       };
@@ -1563,6 +1707,14 @@
 
     function renderPanelScope(scope) {
       if (refs.tableWrap) refs.tableWrap.hidden = true;
+      if (scope === SCOPE_BOARD) {
+        renderBoardScope();
+        return;
+      }
+      if (refs.draftSetup) {
+        refs.draftSetup.hidden = true;
+        refs.draftSetup.innerHTML = '';
+      }
       if (refs.baseFilters) {
         refs.baseFilters.hidden = true;
         refs.baseFilters.innerHTML = '';
@@ -1682,6 +1834,583 @@
       renderCompareTray();
     }
 
+    function boardSeasonValue() {
+      return Number(latestModel?.season) || 2026;
+    }
+
+    function boardLeagueKey() {
+      return String(latestModel?.league || uiState.league || 'elite');
+    }
+
+    function persistBoardPrefs() {
+      if (!snakeMod) return false;
+      const store = injectedStorage;
+      const ok = snakeMod.savePrefs(
+        store,
+        boardSeasonValue(),
+        boardLeagueKey(),
+        uiState.snakeDraft,
+        uiState.draftSettingsOpen
+      );
+      return ok;
+    }
+
+    function hydrateBoardPrefs() {
+      if (!snakeMod) return;
+      const key = `${boardSeasonValue()}|${boardLeagueKey()}`;
+      if (boardPrefsHydratedFor === key) return;
+      const store = injectedStorage;
+      const prefs = snakeMod.loadPrefs(store, boardSeasonValue(), boardLeagueKey());
+      if (!uiState.snakeDraftFromUrl) {
+        uiState.snakeDraft = prefs.settings;
+      }
+      uiState.draftSettingsOpen = prefs.settingsOpen;
+      boardPrefsHydratedFor = key;
+    }
+
+    function buildBoardModel() {
+      if (!boardMod) return null;
+      const atlasByEspn = {};
+      const rows = latestModel && Array.isArray(latestModel.rows) ? latestModel.rows : [];
+      for (const row of rows) {
+        if (row.espnId) atlasByEspn[String(row.espnId)] = row;
+      }
+      const baseByEspn = {};
+      if (baseModel && Array.isArray(baseModel.rows)) {
+        for (const row of baseModel.rows) {
+          if (row.espnId && !baseByEspn[String(row.espnId)]) baseByEspn[String(row.espnId)] = row;
+        }
+      }
+      const doc = latestReference.status === 'ready' ? latestReference.doc : null;
+      const enriched = doc
+        ? boardMod.enrichRows(doc, { atlasByEspn, baseByEspn, byeMap: byeCacheMap })
+        : [];
+      latestBoardEnriched = enriched;
+      const view = boardMod.buildBoardView(enriched, {
+        range: uiState.boardRange,
+        positions: uiState.positions,
+        team: uiState.team,
+        query: uiState.query,
+        refRound: uiState.boardRefRound,
+        byeWeek: uiState.boardByeWeek,
+        followOnly: uiState.boardFollowOnly,
+        followKeys: followStore ? followStore.follows() : [],
+        sortKey: uiState.sortKey,
+        sortDir: uiState.sortDir,
+        snake: uiState.snakeDraft,
+      });
+      const markers =
+        snakeMod && (doc?.state === 'preview' || doc?.state === 'ok')
+          ? snakeMod.computePickMarkers(view.rows, uiState.snakeDraft, {
+              sortKey: view.sortKey,
+              sortDir: view.sortDir,
+              rangeLimit: view.rangeLimit,
+            })
+          : {
+              active: false,
+              reason: 'unavailable',
+              dir: 1,
+              byIndex: new Map(),
+              positions: new Map(),
+              exactRanks: new Set(),
+              count: 0,
+            };
+      const rail = snakeMod
+        ? snakeMod.buildPickRail(uiState.snakeDraft, view.rangeLimit)
+        : { buttons: [], rangeLimit: view.rangeLimit, enabledCount: 0, disabledCount: 0 };
+      return { view, markers, rail, enriched };
+    }
+
+    function renderBoardScope() {
+      hydrateBoardPrefs();
+      const setupHost = refs.draftSetup;
+      const panelHost = refs.recapPanel;
+      const built = buildBoardModel();
+      if (!boardMod || !built) {
+        if (setupHost) {
+          setupHost.hidden = true;
+          setupHost.innerHTML = '';
+        }
+        if (panelHost) {
+          panelHost.hidden = false;
+          panelHost.innerHTML =
+            '<p class="center-recap-empty">选秀参考榜组件未能加载，请刷新重试。</p>';
+        }
+        return;
+      }
+      const { view, markers, rail } = built;
+      const sig = [
+        boardLeagueKey(),
+        uiState.query,
+        uiState.positions.join(','),
+        uiState.team,
+        uiState.sortKey,
+        uiState.sortDir,
+        uiState.boardRange,
+        uiState.boardRefRound,
+        uiState.boardByeWeek,
+        uiState.boardFollowOnly,
+      ].join('|');
+      if (sig !== boardSig) {
+        boardSig = sig;
+        uiState.boardLimit = boardMod.BOARD_PAGE;
+      }
+      boardFilteredTotal = view.rows.length;
+      const limit = Math.max(
+        boardMod.BOARD_PAGE,
+        Math.min(
+          uiState.boardLimit || boardMod.BOARD_PAGE,
+          Math.max(view.rows.length, boardMod.BOARD_PAGE)
+        )
+      );
+      const visibleRows = view.rows.slice(0, limit);
+      const detailBase =
+        latestBoardEnriched.find((r) => r.espnId === uiState.boardDetailEspn) || null;
+      const detailRow = detailBase
+        ? {
+            ...detailBase,
+            refRound: snakeMod
+              ? snakeMod.roundAt(
+                  detailBase.displayRank,
+                  uiState.snakeDraft.teams,
+                  uiState.snakeDraft.rounds
+                )
+              : null,
+            refRoundLabel: (() => {
+              const r = snakeMod
+                ? snakeMod.roundAt(
+                    detailBase.displayRank,
+                    uiState.snakeDraft.teams,
+                    uiState.snakeDraft.rounds
+                  )
+                : null;
+              return r === null ? '轮外' : `R${r}`;
+            })(),
+          }
+        : null;
+      if (setupHost) {
+        setupHost.hidden = false;
+        setupHost.innerHTML =
+          latestReference.doc &&
+          (latestReference.doc.state === 'preview' || latestReference.doc.state === 'ok')
+            ? boardMod.renderRailAndSettings({
+                snake: uiState.snakeDraft,
+                settingsOpen: uiState.draftSettingsOpen,
+                snakeError: uiState.snakeError,
+                rail,
+                boardNotice: uiState.boardNotice,
+                conflictAction: uiState.conflictAction,
+              })
+            : '';
+      }
+      if (panelHost) {
+        panelHost.hidden = false;
+        panelHost.innerHTML = boardMod.renderBoardPanel({
+          status: latestReference.status,
+          doc: latestReference.doc,
+          error: latestReference.error,
+          view,
+          visibleRows,
+          markers,
+          rail,
+          snake: uiState.snakeDraft,
+          settingsOpen: uiState.draftSettingsOpen,
+          snakeError: uiState.snakeError,
+          boardNotice: uiState.boardNotice,
+          conflictAction: uiState.conflictAction,
+          focusedRound: uiState.focusedBoardRound,
+          focusedPick: uiState.focusedBoardPick,
+          detailRow,
+          compareOpen: uiState.compareOpen,
+          followList: followStore ? followStore.follows() : [],
+          compareList: followStore ? followStore.compares() : [],
+          byeWeekOptions: [
+            ...new Set(latestBoardEnriched.map((r) => r.bye).filter((w) => Number.isInteger(w))),
+          ].sort((a, b) => a - b),
+          league: latestModel?.league || '',
+        });
+      }
+      if (refs.status) {
+        refs.status.textContent = latestBoardStatusText();
+      }
+      if (refs.summary) {
+        refs.summary.textContent =
+          view.rangeNotice.kind === 'user_selected_400'
+            ? '2026 选秀参考排名（历史存档）· 主动选择前 400 · 原榜共 400 条'
+            : view.rangeNotice.kind === 'insufficient_data'
+              ? `2026 选秀参考排名 · 数据不足（仅 ${view.rankedTotal} 条）`
+              : `2026 选秀参考排名 · ${view.rangeLabel}范围 · 筛选命中 ${view.rows.length} 人`;
+      }
+      if (refs.posTabs) {
+        const inRangePool = latestBoardEnriched.filter(
+          (r) => r.displayRank && r.displayRank <= view.rangeLimit
+        );
+        const posCounts = {};
+        for (const r of latestBoardEnriched) {
+          const key = r.position === 'DST' || r.position === 'D/ST' ? 'D/ST' : r.position;
+          posCounts[key] = (posCounts[key] || 0) + 1;
+        }
+        renderPosTabs(inRangePool, posCounts);
+      }
+      if (refs.subPos) {
+        refs.subPos.hidden = true;
+        refs.subPos.innerHTML = '';
+      }
+      if (refs.error) {
+        refs.error.hidden = true;
+        refs.error.innerHTML = '';
+      }
+      if (refs.baseFilters) {
+        refs.baseFilters.hidden = true;
+        refs.baseFilters.innerHTML = '';
+      }
+      if (refs.baseDetail) {
+        refs.baseDetail.hidden = true;
+        refs.baseDetail.innerHTML = '';
+      }
+      renderSources();
+      renderHighlightNote([]);
+      syncTeamOptions(
+        latestBoardEnriched.map((r) => ({
+          team: r.currentTeam !== '—' ? r.currentTeam : r.archiveTeam,
+        }))
+      );
+      if (refs.team && uiState.team !== 'ALL') refs.team.value = uiState.team;
+      updateClearButtons(SCOPE_BOARD);
+      renderCompareTray();
+      if (
+        !boardAutoJumpDone &&
+        initial.boardJumpFromUrl &&
+        ['preview', 'ok'].includes(latestReference.doc?.state)
+      ) {
+        boardAutoJumpDone = true;
+        const targetRound = uiState.snakeDraft.jump || 1;
+        setTimeout(() => {
+          if (uiState.scope === SCOPE_BOARD)
+            performBoardJump(targetRound, { forceRank: uiState.sortKey === 'rank' });
+        }, 0);
+      }
+    }
+
+    function latestBoardStatusText() {
+      if (latestReference.status === 'error')
+        return '历史参考榜读取失败（可点击重试，不影响选秀复盘与图鉴）';
+      if (latestReference.status !== 'ready' || !latestReference.doc)
+        return '正在读取 2026 历史参考榜…';
+      const st = latestReference.doc.state;
+      if (st === 'preview')
+        return `本地隔离预览 · 2026 历史参考榜 ${latestReference.doc.availableCount ?? 0} 人（非正式发布，原存档标记未改动）`;
+      if (st === 'ok')
+        return `2026 历史参考榜正式数据已加载 · ${latestReference.doc.availableCount ?? 0} 人`;
+      return '2026 历史参考榜正式展示未开放（G2/G3 门禁空态，不跨年回填）';
+    }
+
+    function scrollBoardToRound(round, pick, exact) {
+      const lineEl =
+        doc && typeof doc.getElementById === 'function'
+          ? doc.getElementById(`board-pick-${round}`)
+          : null;
+      const railEl =
+        doc && typeof doc.getElementById === 'function'
+          ? doc.getElementById('center-pick-rail')
+          : null;
+      if (railEl && typeof railEl.querySelector === 'function') {
+        const btn = railEl.querySelector(`[data-board-round="${round}"]`);
+        if (
+          btn &&
+          typeof btn.getBoundingClientRect === 'function' &&
+          typeof railEl.getBoundingClientRect === 'function'
+        ) {
+          const a = railEl.getBoundingClientRect();
+          const b = btn.getBoundingClientRect();
+          if ((b.left < a.left || b.right > a.right) && a.width > 0) {
+            railEl.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
+          }
+        }
+      }
+      if (!lineEl || typeof lineEl.getBoundingClientRect !== 'function') return;
+      const instantTo = (y) => {
+        if (typeof root.scrollTo !== 'function') return;
+        try {
+          root.scrollTo({ top: Math.max(0, y), left: 0, behavior: 'instant' });
+        } catch (_err) {
+          root.scrollTo(0, Math.max(0, y));
+        }
+      };
+      const instantBy = (dy) => {
+        if (Math.abs(dy) < 1 || typeof root.scrollBy !== 'function') return;
+        try {
+          root.scrollBy({ top: dy, left: 0, behavior: 'instant' });
+        } catch (_err) {
+          root.scrollBy(0, dy);
+        }
+      };
+      const computeStickyTop = () => {
+        const tableEl = typeof lineEl.closest === 'function' ? lineEl.closest('table') : null;
+        const thead =
+          tableEl && typeof tableEl.querySelector === 'function'
+            ? tableEl.querySelector('thead')
+            : null;
+        const theadH = thead && Number.isFinite(thead.offsetHeight) ? thead.offsetHeight : 40;
+        let headerBottom = 0;
+        if (doc && typeof doc.querySelector === 'function') {
+          const headerEl = doc.querySelector('header');
+          if (headerEl && typeof headerEl.getBoundingClientRect === 'function') {
+            const hr = headerEl.getBoundingClientRect();
+            if (hr.top <= 1 && hr.bottom > 0) headerBottom = hr.bottom;
+          }
+        }
+        return Math.max(0, theadH || 0, headerBottom || 0);
+      };
+      const adjust = () => {
+        const currentLine =
+          doc && typeof doc.getElementById === 'function'
+            ? doc.getElementById(`board-pick-${round}`)
+            : lineEl;
+        if (!currentLine || typeof currentLine.getBoundingClientRect !== 'function') return;
+        const winHeight = Number(root.innerHeight) || 900;
+        const stickyTop = computeStickyTop();
+        const space = Math.max(0, winHeight - stickyTop - 68);
+        const dest =
+          (Number(root.scrollY) || 0) +
+          currentLine.getBoundingClientRect().top -
+          stickyTop -
+          space * 0.43;
+        instantTo(dest);
+        if (exact) {
+          const prevRow = doc.querySelector
+            ? doc.querySelector(`tr.center-board-row[data-display-rank="${pick - 1}"]`)
+            : null;
+          const nextRow = doc.querySelector
+            ? doc.querySelector(`tr.center-board-row[data-display-rank="${pick + 1}"]`)
+            : null;
+          if (nextRow && nextRow.getBoundingClientRect().bottom > winHeight - 8) {
+            instantBy(nextRow.getBoundingClientRect().bottom - winHeight + 16);
+          }
+          if (prevRow && prevRow.getBoundingClientRect().top < stickyTop + 8) {
+            instantBy(prevRow.getBoundingClientRect().top - stickyTop - 12);
+          }
+        }
+      };
+      adjust();
+      if (typeof root.requestAnimationFrame === 'function') {
+        root.requestAnimationFrame(() => adjust());
+      }
+    }
+
+    function performBoardJump(round, opts = {}) {
+      if (!snakeMod || !boardMod) return false;
+      const r = Number(round);
+      const s = uiState.snakeDraft;
+      if (!Number.isInteger(r) || r < 1 || r > s.rounds) {
+        uiState.boardNotice = `第 ${round} 轮超出当前设定轮次（1–${s.rounds} 轮）。`;
+        uiState.conflictAction = null;
+        render();
+        return false;
+      }
+      const p = snakeMod.pickAt(r, s.teams, s.slot);
+      const viewState = buildBoardModel();
+      const rangeLimit = viewState ? viewState.view.rangeLimit : 400;
+      if (p === null || p > rangeLimit) {
+        uiState.boardNotice = `第 ${r} 轮签位（总第 ${p} 签）超出当前前 ${rangeLimit} 展示范围，无法定位；签位仍按公式计算，未虚构球员。`;
+        uiState.conflictAction =
+          rangeLimit < 500 && p <= 500
+            ? { action: 'expand-range-500-jump', round: r, label: `切至前 500 并定位第 ${r} 轮` }
+            : null;
+        render();
+        return false;
+      }
+      if (!opts.forceRank && uiState.sortKey !== 'rank') {
+        uiState.boardNotice = `当前按赛季总分排序，个人签位红线与定位已隐藏（第 ${r} 轮 · 总第 ${p} 签）。是否恢复参考排名排序？`;
+        uiState.conflictAction = {
+          action: 'restore-rank-jump',
+          round: r,
+          label: '恢复参考排名并跳转',
+        };
+        render();
+        return false;
+      }
+      const built = buildBoardModel();
+      const markers = built ? built.markers : null;
+      const atIndex = markers && markers.positions ? markers.positions.get(r) : undefined;
+      uiState.snakeDraft = { ...s, jump: r };
+      persistBoardPrefs();
+      if (atIndex === undefined) {
+        uiState.focusedBoardRound = null;
+        uiState.focusedBoardPick = null;
+        uiState.boardNotice = `第 ${r} 轮（总第 ${p} 签）在当前展示范围或筛选条件下无可见位置（整轮无结果时不绘制虚假红线）。`;
+        uiState.conflictAction = {
+          action: 'resolve-board-filters-jump',
+          round: r,
+          label: '解除筛选并跳转',
+        };
+        render();
+        return false;
+      }
+      const listAt = markers.byIndex.get(atIndex) || [];
+      const marker = listAt.find((m) => m.round === r);
+      const exact = Boolean(marker && marker.exact);
+      emit();
+      uiState.focusedBoardRound = r;
+      uiState.focusedBoardPick = p;
+      uiState.snakeError = '';
+      uiState.boardLimit = Math.max(
+        uiState.boardLimit || 0,
+        Math.min(built.view.rows.length, atIndex + 16)
+      );
+      if (!exact) {
+        uiState.boardNotice = `第 ${r} 轮 · 总第 ${p} 签的原始名次已被当前筛选排除（红线处标记「该名次已筛除」，不给相邻球员误加高亮）。`;
+        uiState.conflictAction = {
+          action: 'resolve-board-filters-jump',
+          round: r,
+          label: '解除筛选并查看该球员',
+        };
+      } else {
+        if (!opts.keepNotice) uiState.boardNotice = '';
+        uiState.conflictAction = null;
+      }
+      render();
+      scrollBoardToRound(r, p, exact);
+      return true;
+    }
+
+    function resolveBoardFiltersForRound(round) {
+      uiState.positions = [];
+      uiState.team = 'ALL';
+      uiState.query = '';
+      uiState.boardRefRound = 'ALL';
+      uiState.boardByeWeek = null;
+      uiState.boardFollowOnly = false;
+      uiState.sortKey = 'rank';
+      uiState.sortDir = 'asc';
+      uiState.boardNotice = '';
+      uiState.conflictAction = null;
+      if (refs.search) refs.search.value = '';
+      if (refs.team) refs.team.value = 'ALL';
+      if (Number.isInteger(round) && snakeMod) {
+        const p = snakeMod.pickAt(round, uiState.snakeDraft.teams, uiState.snakeDraft.slot);
+        const curLimit = uiState.boardRange === 'all' ? 500 : Number(uiState.boardRange);
+        if (p !== null && p > curLimit && p <= 500) uiState.boardRange = 500;
+      }
+    }
+
+    function handleBoardClick(hit, event) {
+      const action = hit.getAttribute('data-board-action');
+      if (action === 'toggle-settings') {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        uiState.draftSettingsOpen = !uiState.draftSettingsOpen;
+        persistBoardPrefs();
+        render();
+        return;
+      }
+      if (action === 'rail-prev' || action === 'rail-next') {
+        const railEl =
+          doc && typeof doc.getElementById === 'function'
+            ? doc.getElementById('center-pick-rail')
+            : null;
+        if (railEl) {
+          const delta = action === 'rail-prev' ? -280 : 280;
+          if (typeof railEl.scrollBy === 'function')
+            railEl.scrollBy({ left: delta, behavior: 'smooth' });
+          else railEl.scrollLeft = (railEl.scrollLeft || 0) + delta;
+        }
+        return;
+      }
+      if (action === 'jump-pick') {
+        performBoardJump(Number(hit.getAttribute('data-board-round')));
+        return;
+      }
+      if (action === 'restore-rank' || action === 'restore-rank-jump') {
+        uiState.sortKey = 'rank';
+        uiState.sortDir = 'asc';
+        uiState.boardNotice = '';
+        uiState.conflictAction = null;
+        emit();
+        if (action === 'restore-rank-jump')
+          performBoardJump(Number(hit.getAttribute('data-board-round')), { forceRank: true });
+        else render();
+        return;
+      }
+      if (action === 'expand-range-500-jump') {
+        uiState.boardRange = 500;
+        emit();
+        performBoardJump(Number(hit.getAttribute('data-board-round')), {
+          forceRank: uiState.sortKey === 'rank',
+        });
+        return;
+      }
+      if (action === 'resolve-board-filters-jump') {
+        const r = Number(hit.getAttribute('data-board-round'));
+        resolveBoardFiltersForRound(r);
+        emit();
+        performBoardJump(r, { forceRank: true });
+        return;
+      }
+      if (action === 'clear-board-filters') {
+        uiState.positions = [];
+        uiState.team = 'ALL';
+        uiState.query = '';
+        uiState.boardRefRound = 'ALL';
+        uiState.boardByeWeek = null;
+        uiState.boardFollowOnly = false;
+        uiState.boardNotice = '';
+        uiState.conflictAction = null;
+        if (refs.search) refs.search.value = '';
+        if (refs.team) refs.team.value = 'ALL';
+        emit();
+        render();
+        return;
+      }
+      if (action === 'board-range') {
+        uiState.boardRange = boardMod.normalizeBoardRange(hit.getAttribute('data-board-range'));
+        uiState.boardNotice = '';
+        uiState.conflictAction = null;
+        emit();
+        render();
+        return;
+      }
+      if (action === 'sort') {
+        const key = hit.getAttribute('data-board-sort');
+        if (!BOARD_SORT_KEYS.includes(key)) return;
+        if (uiState.sortKey === key) uiState.sortDir = uiState.sortDir === 'asc' ? 'desc' : 'asc';
+        else {
+          uiState.sortKey = key;
+          uiState.sortDir = defaultDirForScope(SCOPE_BOARD, key) || 'asc';
+        }
+        uiState.focusedBoardRound = null;
+        emit();
+        render();
+        return;
+      }
+      if (action === 'follow-only') {
+        uiState.boardFollowOnly = !uiState.boardFollowOnly;
+        emit();
+        render();
+        return;
+      }
+      if (action === 'goto-scope') {
+        const next = normalizeScope(hit.getAttribute('data-board-scope'));
+        applyScopeChange(next);
+        emit();
+        render();
+        if (typeof options.onScopeChange === 'function') options.onScopeChange(next);
+        return;
+      }
+      if (action === 'detail') {
+        uiState.boardDetailEspn = String(hit.getAttribute('data-board-key') || '');
+        render();
+        return;
+      }
+      if (action === 'close-detail') {
+        uiState.boardDetailEspn = '';
+        render();
+        return;
+      }
+      if (action === 'retry') {
+        if (typeof options.onRetryReference === 'function') options.onRetryReference();
+      }
+    }
+
     function render() {
       const model = latestModel;
       if (!model) return;
@@ -1700,6 +2429,10 @@
         return;
       }
       if (refs.tableWrap) refs.tableWrap.hidden = false;
+      if (refs.draftSetup) {
+        refs.draftSetup.hidden = true;
+        refs.draftSetup.innerHTML = '';
+      }
       if (refs.recapPanel) {
         refs.recapPanel.hidden = true;
         refs.recapPanel.innerHTML = '';
@@ -1856,6 +2589,14 @@
 
     function onClick(event) {
       const target = event?.target;
+      const boardHit =
+        target && typeof target.closest === 'function'
+          ? target.closest('[data-board-action]')
+          : null;
+      if (boardHit) {
+        handleBoardClick(boardHit, event);
+        return;
+      }
       const hit =
         target && typeof target.closest === 'function'
           ? target.closest('[data-center-action]')
@@ -1933,7 +2674,7 @@
         const mode = String(hit.getAttribute('data-center-mode') || '').trim();
         let next = uiState.scope;
         if (mode === 'season') next = isPanelScope(uiState.scope) ? SCOPE_ATLAS : uiState.scope;
-        else if (mode === 'draft') next = isPanelScope(uiState.scope) ? uiState.scope : SCOPE_RECAP;
+        else if (mode === 'draft') next = isPanelScope(uiState.scope) ? uiState.scope : SCOPE_BOARD;
         if (next === uiState.scope) return;
         applyScopeChange(next);
         emit();
@@ -2073,6 +2814,13 @@
         uiState.bidMax = null;
         uiState.recapDetailKey = '';
         uiState.snake = { ...SNAKE_DEFAULT };
+        uiState.boardRange = boardMod ? boardMod.BOARD_DEFAULT_RANGE : 400;
+        uiState.boardRefRound = 'ALL';
+        uiState.boardByeWeek = null;
+        uiState.boardFollowOnly = false;
+        uiState.boardDetailEspn = '';
+        uiState.boardNotice = '';
+        uiState.conflictAction = null;
         uiState.selectedBaseKey = '';
         uiState.followNotice = '';
         if (refs.search) refs.search.value = '';
@@ -2111,6 +2859,11 @@
       uiState.selectedBaseKey = '';
       uiState.followNotice = '';
       uiState.recapDetailKey = '';
+      uiState.boardDetailEspn = '';
+      if (uiState.scope !== SCOPE_BOARD) {
+        uiState.boardNotice = '';
+        uiState.conflictAction = null;
+      }
       if (isPanelScope(uiState.scope) && !isPanelScope(previousScope)) {
         uiState.team = 'ALL';
       }
@@ -2143,6 +2896,54 @@
         return;
       }
       if (!target || typeof target.getAttribute !== 'function') return;
+      const boardSnakeField = target.getAttribute('data-board-snake');
+      if (boardSnakeField && snakeMod) {
+        const res = snakeMod.validateSnakePatch(
+          { [boardSnakeField]: String(target.value ?? '').trim() },
+          uiState.snakeDraft
+        );
+        if (!res.ok) {
+          uiState.snakeError = res.error || '输入不合法，已拒绝修改';
+          render();
+          return;
+        }
+        uiState.snakeDraft = res.settings;
+        uiState.snakeError = '';
+        uiState.focusedBoardRound = null;
+        uiState.focusedBoardPick = null;
+        uiState.boardNotice = res.clampedSlot
+          ? `联盟人数减少，个人顺位已自动收至第 ${res.settings.teams} 位（原超界顺位不再保留）。`
+          : '';
+        uiState.conflictAction = null;
+        persistBoardPrefs();
+        emit();
+        render();
+        if (
+          uiState.sortKey === 'rank' &&
+          !uiState.query &&
+          !uiState.positions.length &&
+          uiState.team === 'ALL' &&
+          uiState.boardRefRound === 'ALL' &&
+          !uiState.boardByeWeek &&
+          !uiState.boardFollowOnly &&
+          uiState.snakeDraft.jump <= uiState.snakeDraft.rounds
+        ) {
+          performBoardJump(uiState.snakeDraft.jump || 1, { forceRank: true, keepNotice: true });
+        }
+        return;
+      }
+      const boardFilter = target.getAttribute('data-board-filter');
+      if (boardFilter && boardMod) {
+        if (boardFilter === 'refRound') {
+          uiState.boardRefRound = boardMod.normalizeBoardRefRound(target.value);
+        } else if (boardFilter === 'byeWeek') {
+          const w = Number(String(target.value || '').trim());
+          uiState.boardByeWeek = Number.isInteger(w) && w > 0 ? w : null;
+        } else return;
+        emit();
+        render();
+        return;
+      }
       const snakeField = target.getAttribute('data-snake-field');
       if (snakeField && ['teams', 'slot', 'rounds', 'jump'].includes(snakeField)) {
         const raw = String(target.value ?? '').trim();
@@ -2181,6 +2982,23 @@
     }
 
     function onScroll() {
+      if (uiState.scope === SCOPE_BOARD) {
+        if (
+          !boardMod ||
+          !latestReference.doc ||
+          !['preview', 'ok'].includes(latestReference.doc.state)
+        )
+          return;
+        if (uiState.boardLimit >= boardFilteredTotal) return;
+        const docEl = root.document && root.document.documentElement;
+        if (!docEl || !Number.isFinite(Number(root.innerHeight))) return;
+        const y = Number(root.scrollY) || 0;
+        if (y + Number(root.innerHeight) >= Number(docEl.scrollHeight || 0) - 320) {
+          uiState.boardLimit += boardMod.BOARD_PAGE;
+          render();
+        }
+        return;
+      }
       if (uiState.scope !== SCOPE_RANK || !uiState.snapshotLimit) return;
       const doc = latestSnapshot && latestSnapshot.status === 'ready' ? latestSnapshot.doc : null;
       if (!doc || doc.state !== 'ok' || !Array.isArray(doc.rows)) return;
@@ -2226,6 +3044,15 @@
           status: snapshotInput.status || (snapshotInput.doc ? 'ready' : 'idle'),
           doc: snapshotInput.doc || null,
           error: snapshotInput.error || null,
+        };
+      }
+      const referenceInput =
+        input.reference && typeof input.reference === 'object' ? input.reference : null;
+      if (referenceInput) {
+        latestReference = {
+          status: referenceInput.status || (referenceInput.doc ? 'ready' : 'idle'),
+          doc: referenceInput.doc || null,
+          error: referenceInput.error || null,
         };
       }
       const baseInput =
@@ -2314,7 +3141,10 @@
       const focusId = String(view.focusId || '');
       if (!focusId || !refs.body || typeof refs.body.querySelector !== 'function') return;
       const safeId = focusId.replace(/["\\]/g, '');
-      const link = refs.body.querySelector(`[data-center-player-id="${safeId}"]`);
+      let link = refs.body.querySelector(`[data-center-player-id="${safeId}"]`);
+      if (!link && refs.recapPanel && typeof refs.recapPanel.querySelector === 'function') {
+        link = refs.recapPanel.querySelector(`[data-center-player-id="${safeId}"]`);
+      }
       if (link && typeof link.focus === 'function') link.focus({ preventScroll: true });
     }
 
@@ -2330,6 +3160,7 @@
     DEFAULT_SORT,
     SCOPE_ATLAS,
     SCOPE_BASE,
+    SCOPE_BOARD,
     SCOPE_RECAP,
     SCOPE_RANK,
     PANEL_SCOPES,

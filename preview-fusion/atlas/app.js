@@ -36,6 +36,8 @@
     await import('./center-range.js');
     await import('./center-follow.js');
     await import('./center-recap.js');
+    await import('./center-snake.js');
+    await import('./center-board.js');
     await import('./center-list.js');
     centerListMod = root.JFFLAtlasCenterList || centerListMod;
     return centerListMod;
@@ -214,7 +216,7 @@
     const initLeague = qParams.get('league');
     const initPos = qParams.get('pos');
     const initPlayer = qParams.get('player');
-    const centerMode = qParams.get('center') === '1';
+    const centerMode = qParams.get('center') === '1' || qParams.get('mode') === 'draft';
     let pendingCenterRestore =
       centerMode && root.history?.state && typeof root.history.state.jfflCenter === 'object'
         ? root.history.state.jfflCenter
@@ -233,6 +235,9 @@
     let recapToken = 0;
     let snapshotState = { status: 'idle', doc: null, error: null, key: '' };
     let snapshotToken = 0;
+    let boardStore = null;
+    let referenceState = { status: 'idle', doc: null, error: null, key: '' };
+    let referenceToken = 0;
     let baseRequestToken = 0;
     let bootListenersBound = false;
     let oldControlsBound = false;
@@ -243,6 +248,9 @@
       const url = new URL(root.location.href);
       url.searchParams.set('league', state.activeLeague);
       if (centerMode) {
+        if (centerParams && centerParams.centerScope !== 'board') {
+          url.searchParams.delete('mode');
+        }
         for (const [key, value] of Object.entries(centerParams || {})) {
           if (value === null || value === undefined || value === '') url.searchParams.delete(key);
           else url.searchParams.set(key, String(value));
@@ -442,6 +450,7 @@
               ensureCenterBaseList();
               ensureRecap();
               ensureSnapshot();
+              ensureReference();
             }
             renderTable();
             void loadRules();
@@ -528,7 +537,7 @@
     function ensureCenterBaseList({ force = false } = {}) {
       if (!centerMode || !state.index || !baseStore) return;
       const scope = centerParams ? centerParams.centerScope : '';
-      if (scope !== 'base') {
+      if (scope !== 'base' && scope !== 'board') {
         baseRequestToken += 1;
         return;
       }
@@ -651,6 +660,56 @@
       );
     }
 
+    function ensureBoardStore() {
+      if (boardStore) return boardStore;
+      const mod = root.JFFLAtlasCenterBoard || null;
+      if (!mod || typeof mod.createBoardStore !== 'function') return null;
+      boardStore = mod.createBoardStore({
+        url: mod.REFERENCE_URL,
+        fetchImpl: (url, opts) => fetch(url, opts),
+      });
+      return boardStore;
+    }
+
+    function ensureReference({ force = false } = {}) {
+      if (!centerMode || !centerParams) return;
+      const store = ensureBoardStore();
+      if (!store) return;
+      if (centerParams.centerScope !== 'board') {
+        if (typeof store.cancel === 'function') store.cancel();
+        return;
+      }
+      const key = `reference-2026|${state.activeLeague || ''}`;
+      if (
+        !force &&
+        referenceState.key === key &&
+        ['loading', 'ready', 'error'].includes(referenceState.status)
+      ) {
+        return;
+      }
+      const token = ++referenceToken;
+      referenceState = {
+        status: 'loading',
+        doc: referenceState.key === key ? referenceState.doc || null : null,
+        error: null,
+        key,
+      };
+      renderCenter();
+      store.load({ season: 2026 }).then(
+        (doc) => {
+          if (token !== referenceToken) return;
+          referenceState = { status: 'ready', doc, error: null, key };
+          renderCenter();
+        },
+        (err) => {
+          if (token !== referenceToken) return;
+          if (err && (err.code === 'aborted' || err.name === 'AbortError')) return;
+          referenceState = { status: 'error', doc: null, error: err || null, key };
+          renderCenter();
+        }
+      );
+    }
+
     function renderCenter() {
       if (!centerMode || !centerApi || !state.index) return;
       const info = activeLeagueInfo();
@@ -666,6 +725,7 @@
         baseList: baseListState,
         recap: recapState,
         snapshot: snapshotState,
+        reference: referenceState,
       });
     }
 
@@ -732,11 +792,13 @@
           ensureCenterBaseList();
           ensureRecap();
           ensureSnapshot();
+          ensureReference();
         },
         onScopeChange: () => {
           ensureCenterBaseList();
           ensureRecap();
           ensureSnapshot();
+          ensureReference();
         },
         onRetry: () => {
           if (!state.index) void boot();
@@ -748,6 +810,7 @@
         onRetryBase: () => ensureCenterBaseList({ force: true }),
         onRetryRecap: () => ensureRecap({ force: true }),
         onRetrySnapshot: () => ensureSnapshot({ force: true }),
+        onRetryReference: () => ensureReference({ force: true }),
         onPlayerNavigate: (id) => {
           centerNavState = { scrollY: Math.max(0, Number(root.scrollY) || 0), focusId: id || '' };
           syncUrl();
@@ -767,6 +830,7 @@
       ensureCenterBaseList();
       ensureRecap();
       ensureSnapshot();
+      ensureReference();
     }
 
     function renderTable() {

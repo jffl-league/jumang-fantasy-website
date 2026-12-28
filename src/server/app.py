@@ -58,6 +58,7 @@ class ServerConfig:
     base_list_dir: Path | None = None
     draft_data_dir: Path | None = None
     core_roster_enabled: bool = False
+    reference_preview: bool = False
 
 
 def _resolve_site_dir(root: Path, site_dir: Path | None) -> Path:
@@ -141,6 +142,8 @@ def resolve_server_config(
         base_list_dir=base_list_dir,
         draft_data_dir=draft_data_dir,
         core_roster_enabled=core_roster_enabled,
+        reference_preview=os.environ.get("JFFL_ARCHIVE_REFERENCE_PREVIEW", "").strip().lower()
+        in ("1", "true", "yes", "on"),
     )
 
 
@@ -683,6 +686,32 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
         except Exception:  # noqa: BLE001 - 数据供给失败不回退其他联盟或 200 伪造空态
             return _draft_error(
                 503, "recap_read_failed", schema=draft_supply.RECAP_SCHEMA, league=league
+            )
+        return _draft_json(payload, etag, request)
+
+    @app.get("/data/center/draft-reference-2026.json")
+    def draft_reference_2026(
+        request: Request,
+        season: int | None = Query(default=None),
+    ) -> Response:
+        from src.players import archive_reference
+
+        try:
+            payload, etag = archive_reference.load_reference_payload(
+                config.root,
+                draft_data_dir=config.draft_data_dir,
+                site_dir=config.site_dir,
+                env_name=config.env_name,
+                preview_enabled=config.reference_preview,
+                season=season,
+            )
+        except archive_reference.ReferenceDataError as err:
+            return _draft_error(
+                503, str(err) or "reference_invalid", schema=archive_reference.REFERENCE_SCHEMA
+            )
+        except Exception:  # noqa: BLE001 - 读取异常不返回任何离线行
+            return _draft_error(
+                503, "reference_read_failed", schema=archive_reference.REFERENCE_SCHEMA
             )
         return _draft_json(payload, etag, request)
 
