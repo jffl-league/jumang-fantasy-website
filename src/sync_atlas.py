@@ -51,6 +51,7 @@ def run_offpeak_atlas_pipeline(
     mirror_db_path: Path | None = None,
     lock_path: Path | None = None,
     season: int | None = None,
+    refresh_pbp: bool = False,
     runner: AtlasSubprocessRunner | None = None,
 ) -> dict[str, Any]:
     """在 sync.lock 下独立同步全部 atlas Parquet、增量构建图鉴并写入 SQLite。"""
@@ -123,12 +124,46 @@ def run_offpeak_atlas_pipeline(
         atlas_status = str((parsed_at or {}).get("status") or ("BUILT" if changed else "NO_CHANGE"))
         atlas_info["status"] = atlas_status
 
-        if changed or not db_path.is_file():
+        pbp_refresh: dict[str, Any] | None = None
+        pbp_changed = False
+        if refresh_pbp and prefetch_ok:
+            try:
+                from src.sync_pbp import run_all_pbp_refresh
+
+                pbp_res = run_all_pbp_refresh(
+                    work_root,
+                    offline=True,
+                    season=season,
+                    env=child_env,
+                    quiet=True,
+                )
+                pbp_refresh = dict(pbp_res)
+                if int(pbp_res.get("exitCode") or 0) != 0:
+                    pbp_refresh["nonBlocking"] = True
+                pbp_changed = bool(pbp_res.get("changed"))
+            except Exception as exc:  # noqa: BLE001 - 勘误 PBP 回刷不阻断图鉴入库
+                pbp_refresh = {
+                    "status": "PBP_WARN",
+                    "exitCode": 0,
+                    "changed": False,
+                    "nonBlocking": True,
+                    "detail": f"{type(exc).__name__}: {exc}"[:200],
+                }
+        elif refresh_pbp and not prefetch_ok:
+            pbp_refresh = {
+                "status": "SKIPPED_PREFETCH_FAILED",
+                "exitCode": 0,
+                "changed": False,
+                "nonBlocking": True,
+            }
+
+        any_changed = changed or pbp_changed
+        if any_changed or not db_path.is_file():
             ingest_workspace(work_root, db_path=db_path)
         if (
             mirror_db_path is not None
             and mirror_db_path.resolve() != db_path.resolve()
-            and (changed or not mirror_db_path.is_file())
+            and (any_changed or not mirror_db_path.is_file())
         ):
             ingest_workspace(work_root, db_path=mirror_db_path)
 
@@ -139,10 +174,13 @@ def run_offpeak_atlas_pipeline(
         except Exception:  # noqa: BLE001 - 基础名单发布不阻断图鉴管线
             pass
 
-        return {
+        result: dict[str, Any] = {
             "status": atlas_status,
             "exitCode": 0,
-            "changed": changed,
+            "changed": any_changed,
             "prefetch": pf_info,
             "atlas": atlas_info,
         }
+        if pbp_refresh is not None:
+            result["pbpRefresh"] = pbp_refresh
+        return result

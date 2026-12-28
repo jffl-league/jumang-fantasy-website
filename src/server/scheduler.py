@@ -33,20 +33,32 @@ from src.pbp.nflverse import (
 ET_TZ = ZoneInfo("America/New_York")
 BJT_TZ = ZoneInfo("Asia/Shanghai")
 
-POST_KICKOFF_MIN_HOURS = 3.5
+POST_KICKOFF_MIN_HOURS = 4.0
 POST_KICKOFF_MAX_HOURS = 4.5
+NIGHT_GAME_KICKOFF_ET_HOUR = 19
+NIGHT_GAME_CRON_WEEKDAYS: frozenset[int] = frozenset({0, 3, 6})  # Mon MNF / Thu TNF / Sun SNF
+NIGHT_GAME_FLOOR_ET_START_MIN = 0 * 60 + 45  # 00:45 ET (after nflverse 00:30 ET cron)
+NIGHT_GAME_FLOOR_ET_END_MIN = 1 * 60 + 5  # 01:05 ET
+DAILY_PBP_FALLBACK_ET_START_MIN = 5 * 60 + 20  # 05:20 ET (after nflverse 05:00 ET daily cron)
+DAILY_PBP_FALLBACK_ET_END_MIN = 5 * 60 + 40  # 05:40 ET
 RETRY_BACKOFF_RANGE_SECONDS: tuple[float, float] = (20.0 * 60.0, 40.0 * 60.0)
 MAX_PROBE_RETRIES = 12
 STARTUP_GRACE_RANGE_SECONDS: tuple[float, float] = (55.0, 95.0)
 COOLDOWN_RATE_LIMIT_SECONDS = 6 * 3600
-WEEK_OPEN_START_MIN = 18 * 60 + 5  # 18:05 BJT
-WEEK_OPEN_END_MIN = 18 * 60 + 25  # 18:25 BJT
-WEEK_ROLLOVER_START_MIN = 16 * 60 + 15  # 16:15 BJT
-WEEK_ROLLOVER_END_MIN = 16 * 60 + 45  # 16:45 BJT
+WEEK_OPEN_ET_START_MIN = 6 * 60 + 5  # 06:05 ET (EDT=18:05 BJT / EST=19:05 BJT)
+WEEK_OPEN_ET_END_MIN = 6 * 60 + 25  # 06:25 ET (EDT=18:25 BJT / EST=19:25 BJT)
+WEEK_ROLLOVER_ET_START_MIN = 5 * 60 + 25  # 05:25 ET (EDT=17:25 BJT / EST=18:25 BJT)
+WEEK_ROLLOVER_ET_END_MIN = 5 * 60 + 55  # 05:55 ET (EDT=17:55 BJT / EST=18:55 BJT)
 WEEK_ROLLOVER_WINDOW_HOURS = 6
+STAT_CORRECTION_ET_START_MIN = 5 * 60 + 30  # 05:30 ET (after Thu 05:00 ET stat corrections)
+STAT_CORRECTION_ET_END_MIN = 5 * 60 + 55  # 05:55 ET
+STAT_CORRECTION_WINDOW_HOURS = 2
 ATLAS_OFFPEAK_START_MIN = 3 * 60 + 10  # 03:10 BJT
 ATLAS_OFFPEAK_END_MIN = 3 * 60 + 50  # 03:50 BJT
 ATLAS_OFFPEAK_WINDOW_HOURS = 2
+IN_SEASON_PRE_DAYS = 7
+IN_SEASON_POST_DAYS = 10
+OFFSEASON_ATLAS_WEEKDAY = 3  # Thursday BJT (once weekly in offseason)
 DEFAULT_PAUSE_FILE = Path("/etc/jffl/sync.paused")
 DEFAULT_ENV_FILE = Path("/etc/jffl/env.d/main.env")
 AUTO_SYNC_LOG_MAX_BYTES = 5 * 1024 * 1024
@@ -199,10 +211,60 @@ def compute_probe_start_utc(
     season: int,
     salt: str = "jffl-pbp-probe",
 ) -> datetime:
-    """计算某比赛日首次探测 nflverse 的时间：最后一场开赛后 +3.5h ~ +4.5h 随机抖动。"""
+    """计算某比赛日首次探测 nflverse 的时间：末场开赛后 +4.0h~+4.5h，且常规夜赛不早于次日 00:45~01:05 ET。"""
     unit = _deterministic_unit(salt, season, game_date.isoformat())
     delay_hours = POST_KICKOFF_MIN_HOURS + unit * (POST_KICKOFF_MAX_HOURS - POST_KICKOFF_MIN_HOURS)
-    return _to_naive_utc(latest_kickoff_utc) + timedelta(seconds=round(delay_hours * 3600.0))
+    ko_utc = _to_naive_utc(latest_kickoff_utc)
+    base_utc = ko_utc + timedelta(seconds=round(delay_hours * 3600.0))
+    ko_et = ko_utc.replace(tzinfo=UTC).astimezone(ET_TZ)
+    if game_date.weekday() in NIGHT_GAME_CRON_WEEKDAYS and ko_et.hour >= NIGHT_GAME_KICKOFF_ET_HOUR:
+        floor_min = NIGHT_GAME_FLOOR_ET_START_MIN + unit * (
+            NIGHT_GAME_FLOOR_ET_END_MIN - NIGHT_GAME_FLOOR_ET_START_MIN
+        )
+        next_et_midnight = datetime.combine(
+            ko_et.date() + timedelta(days=1), time(0, 0), tzinfo=ET_TZ
+        )
+        floor_utc = (
+            (next_et_midnight + timedelta(seconds=round(floor_min * 60.0)))
+            .astimezone(UTC)
+            .replace(tzinfo=None)
+        )
+        return max(base_utc, floor_utc)
+    return base_utc
+
+
+def compute_daily_pbp_fallback_utc(
+    game_date: date,
+    latest_kickoff_utc: datetime,
+    *,
+    season: int,
+    salt: str = "jffl-pbp-daily-fallback",
+) -> datetime:
+    """计算承接 nflverse 每日 05:00 ET 构建的兜底探测时间：首探之后首个 05:20~05:40 ET。"""
+    base_start = compute_probe_start_utc(game_date, latest_kickoff_utc, season=season)
+    base_et = base_start.replace(tzinfo=UTC).astimezone(ET_TZ)
+    unit = _deterministic_unit(salt, season, game_date.isoformat())
+    offset_min = DAILY_PBP_FALLBACK_ET_START_MIN + unit * (
+        DAILY_PBP_FALLBACK_ET_END_MIN - DAILY_PBP_FALLBACK_ET_START_MIN
+    )
+    cand_utc = (
+        (
+            datetime.combine(base_et.date(), time(0, 0), tzinfo=ET_TZ)
+            + timedelta(seconds=round(offset_min * 60.0))
+        )
+        .astimezone(UTC)
+        .replace(tzinfo=None)
+    )
+    if cand_utc <= base_start:
+        cand_utc = (
+            (
+                datetime.combine(base_et.date() + timedelta(days=1), time(0, 0), tzinfo=ET_TZ)
+                + timedelta(seconds=round(offset_min * 60.0))
+            )
+            .astimezone(UTC)
+            .replace(tzinfo=None)
+        )
+    return cand_utc
 
 
 def compute_weekly_open_utc(
@@ -211,12 +273,12 @@ def compute_weekly_open_utc(
     season: int,
     salt: str = "jffl-week-open",
 ) -> datetime:
-    """计算周四开新周轻量刷新时间：当日 18:05..18:25 BJT 随机抖动。"""
+    """计算周四开新周轻量刷新时间：美东当日 06:05..06:25 ET 随机抖动（自动适配夏/冬令时）。"""
     unit = _deterministic_unit(salt, season, game_date.isoformat())
-    offset_min = WEEK_OPEN_START_MIN + unit * (WEEK_OPEN_END_MIN - WEEK_OPEN_START_MIN)
-    midnight_bjt = datetime.combine(game_date, time(0, 0), tzinfo=BJT_TZ)
+    offset_min = WEEK_OPEN_ET_START_MIN + unit * (WEEK_OPEN_ET_END_MIN - WEEK_OPEN_ET_START_MIN)
+    midnight_et = datetime.combine(game_date, time(0, 0), tzinfo=ET_TZ)
     return (
-        (midnight_bjt + timedelta(seconds=round(offset_min * 60.0)))
+        (midnight_et + timedelta(seconds=round(offset_min * 60.0)))
         .astimezone(UTC)
         .replace(tzinfo=None)
     )
@@ -228,12 +290,33 @@ def compute_week_rollover_utc(
     season: int,
     salt: str = "jffl-week-rollover",
 ) -> datetime:
-    """计算周二翻周收官刷新时间：当日 16:15..16:45 BJT 随机抖动。"""
+    """计算周二翻周收官刷新时间：美东当日 05:25..05:55 ET 随机抖动（稳吃 nflverse 05:00 ET 日更）。"""
     unit = _deterministic_unit(salt, season, rollover_date.isoformat())
-    offset_min = WEEK_ROLLOVER_START_MIN + unit * (WEEK_ROLLOVER_END_MIN - WEEK_ROLLOVER_START_MIN)
-    midnight_bjt = datetime.combine(rollover_date, time(0, 0), tzinfo=BJT_TZ)
+    offset_min = WEEK_ROLLOVER_ET_START_MIN + unit * (
+        WEEK_ROLLOVER_ET_END_MIN - WEEK_ROLLOVER_ET_START_MIN
+    )
+    midnight_et = datetime.combine(rollover_date, time(0, 0), tzinfo=ET_TZ)
     return (
-        (midnight_bjt + timedelta(seconds=round(offset_min * 60.0)))
+        (midnight_et + timedelta(seconds=round(offset_min * 60.0)))
+        .astimezone(UTC)
+        .replace(tzinfo=None)
+    )
+
+
+def compute_stat_correction_utc(
+    thursday_et_date: date,
+    *,
+    season: int,
+    salt: str = "jffl-stat-correction",
+) -> datetime:
+    """计算周四 Stat Corrections 补跑时间：美东当日 05:30..05:55 ET 随机抖动。"""
+    unit = _deterministic_unit(salt, season, thursday_et_date.isoformat())
+    offset_min = STAT_CORRECTION_ET_START_MIN + unit * (
+        STAT_CORRECTION_ET_END_MIN - STAT_CORRECTION_ET_START_MIN
+    )
+    midnight_et = datetime.combine(thursday_et_date, time(0, 0), tzinfo=ET_TZ)
+    return (
+        (midnight_et + timedelta(seconds=round(offset_min * 60.0)))
         .astimezone(UTC)
         .replace(tzinfo=None)
     )
@@ -256,12 +339,28 @@ def compute_offpeak_atlas_utc(
     )
 
 
-def _has_recent_gameday_for_rollover(
-    schedule: list[tuple[date, datetime]], bjt_today: date
+def _is_in_season(schedule: list[tuple[date, datetime]], ref_day: date) -> bool:
+    """判定指定日期是否处于活跃赛季窗口 [首战-7d, 末战+10d]。"""
+    if not schedule:
+        return False
+    first_day = schedule[0][0] - timedelta(days=IN_SEASON_PRE_DAYS)
+    last_day = schedule[-1][0] + timedelta(days=IN_SEASON_POST_DAYS)
+    return first_day <= ref_day <= last_day
+
+
+def _has_recent_gameday_for_rollover(schedule: list[tuple[date, datetime]], et_today: date) -> bool:
+    """判定当前美东时间周二是否处于刚打完本周赛程后的翻周收官日。"""
+    return et_today.weekday() == 1 and any(
+        0 <= (et_today - gdate).days <= 3 for gdate, _ in schedule
+    )
+
+
+def _has_recent_gameday_for_stat_corrections(
+    schedule: list[tuple[date, datetime]], et_today: date
 ) -> bool:
-    """判定当前北京时间周二是否处于刚打完本周赛程后的翻周收官日。"""
-    return bjt_today.weekday() == 1 and any(
-        0 <= (bjt_today - gdate).days <= 3 for gdate, _ in schedule
+    """判定当前美东时间周四是否需要补跑上周官方 Stat Corrections（过去 1..6 天有比赛）。"""
+    return et_today.weekday() == 3 and any(
+        1 <= (et_today - gdate).days <= 6 for gdate, _ in schedule
     )
 
 
@@ -306,6 +405,7 @@ def record_external_sync_result(
         "lastWeekOpenDate": existing.get("lastWeekOpenDate"),
         "lastWeekRolloverDate": existing.get("lastWeekRolloverDate"),
         "lastAtlasSyncDate": existing.get("lastAtlasSyncDate"),
+        "lastStatCorrectionDate": existing.get("lastStatCorrectionDate"),
         "cooldownReason": None if exit_code == 0 else existing.get("cooldownReason"),
         "cooldownUntilUtc": None if exit_code == 0 else existing.get("cooldownUntilUtc"),
         "authHoldEnvMtime": None if exit_code == 0 else existing.get("authHoldEnvMtime"),
@@ -805,6 +905,7 @@ class AutoSyncScheduler:
         probe_fn: Callable[[str, str, str | None], dict[str, Any]] | None = None,
         sync_runner: Callable[[], dict[str, Any]] | None = None,
         atlas_runner: Callable[[], dict[str, Any]] | None = None,
+        stat_correction_runner: Callable[[], dict[str, Any]] | None = None,
         coverage_checker: Callable[[Path, Path, int, date], tuple[bool | None, str]] | None = None,
         clock: Callable[[], datetime] | None = None,
         rng: random.Random | None = None,
@@ -837,6 +938,7 @@ class AutoSyncScheduler:
         )
         self._custom_sync_runner = sync_runner
         self._custom_atlas_runner = atlas_runner
+        self._custom_stat_correction_runner = stat_correction_runner
         self._coverage_checker = coverage_checker or check_gameday_pbp_coverage
         self._sync_runner = sync_runner or (
             lambda: run_prod_sync_pipeline(
@@ -861,6 +963,7 @@ class AutoSyncScheduler:
         self._next_check_at: datetime | None = None
         self._retry_attempt = 0
         self._exhausted_date: date | None = None
+        self._daily_fallback_date: date | None = None
 
         persisted = self._load_state()
         self._state_file_mtime: float | None = _stat_mtime(self.state_file)
@@ -869,6 +972,7 @@ class AutoSyncScheduler:
         self._last_week_open_date: str | None = persisted.get("lastWeekOpenDate")
         self._last_week_rollover_date: str | None = persisted.get("lastWeekRolloverDate")
         self._last_atlas_sync_date: str | None = persisted.get("lastAtlasSyncDate")
+        self._last_stat_correction_date: str | None = persisted.get("lastStatCorrectionDate")
         self._cooldown_reason: str | None = persisted.get("cooldownReason")
         self._cooldown_until: datetime | None = self._parse_iso(persisted.get("cooldownUntilUtc"))
         self._auth_hold_env_mtime: float | None = persisted.get("authHoldEnvMtime")
@@ -901,6 +1005,7 @@ class AutoSyncScheduler:
             "lastWeekOpenDate": self._last_week_open_date,
             "lastWeekRolloverDate": self._last_week_rollover_date,
             "lastAtlasSyncDate": self._last_atlas_sync_date,
+            "lastStatCorrectionDate": self._last_stat_correction_date,
             "cooldownReason": self._cooldown_reason,
             "cooldownUntilUtc": format_utc_iso(self._cooldown_until),
             "authHoldEnvMtime": self._auth_hold_env_mtime,
@@ -950,6 +1055,8 @@ class AutoSyncScheduler:
             self._last_week_rollover_date = persisted.get("lastWeekRolloverDate")
         if persisted.get("lastAtlasSyncDate"):
             self._last_atlas_sync_date = persisted.get("lastAtlasSyncDate")
+        if persisted.get("lastStatCorrectionDate"):
+            self._last_stat_correction_date = persisted.get("lastStatCorrectionDate")
         self._cooldown_reason = persisted.get("cooldownReason")
         self._cooldown_until = self._parse_iso(persisted.get("cooldownUntilUtc"))
         self._auth_hold_env_mtime = persisted.get("authHoldEnvMtime")
@@ -1129,9 +1236,32 @@ class AutoSyncScheduler:
             season=self.season,
         )
 
+    def _invoke_stat_correction(self) -> dict[str, Any]:
+        if self._custom_stat_correction_runner is not None:
+            return self._custom_stat_correction_runner()
+        if self._custom_atlas_runner is not None:
+            return self._custom_atlas_runner()
+        from src.sync_atlas import run_offpeak_atlas_pipeline
+
+        return run_offpeak_atlas_pipeline(
+            self.root,
+            self.db_path,
+            mirror_db_path=self.mirror_db_path,
+            lock_path=self.log_file.parent / "sync.lock",
+            season=self.season,
+            refresh_pbp=True,
+        )
+
     def _handle_offpeak_atlas(
-        self, now: datetime, bjt_today: date, *, explicit_now_utc: datetime | None = None
+        self,
+        now: datetime,
+        bjt_today: date,
+        *,
+        in_season: bool = True,
+        explicit_now_utc: datetime | None = None,
     ) -> str | None:
+        if not in_season and bjt_today.weekday() != OFFSEASON_ATLAS_WEEKDAY:
+            return None
         iso_day = bjt_today.isoformat()
         with self._lock:
             if self._last_atlas_sync_date == iso_day:
@@ -1179,6 +1309,61 @@ class AutoSyncScheduler:
             )
             self._save_state()
             return "atlas_synced"
+
+    def _handle_thursday_stat_correction(
+        self, now: datetime, et_today: date, *, explicit_now_utc: datetime | None = None
+    ) -> str | None:
+        iso_day = et_today.isoformat()
+        with self._lock:
+            if self._last_stat_correction_date == iso_day:
+                return None
+            sc_utc = compute_stat_correction_utc(et_today, season=self.season)
+            if now < sc_utc or now >= sc_utc + timedelta(hours=STAT_CORRECTION_WINDOW_HOURS):
+                return None
+            self._phase = "atlas_syncing"
+            self._last_logged_wait_key = None
+            self._last_run_detail = f"正在执行周四官方 Stat Corrections 补跑 ({iso_day})"
+            self._log("INFO", f"thursday stat correction sync triggered: date={iso_day}", now=now)
+
+        try:
+            res = self._invoke_stat_correction()
+        except Exception:
+            with self._lock:
+                self._phase = "idle"
+            raise
+
+        done_now = self._resolve_now(explicit_now_utc)
+        with self._lock:
+            status = str(res.get("status") or "OK")
+            if status == "BUSY_LOCKED":
+                self._phase = "idle"
+                self._log(
+                    "INFO",
+                    f"thursday stat correction skipped (busy lock): date={iso_day}",
+                    now=done_now,
+                )
+                return None
+            self._last_stat_correction_date = iso_day
+            self._last_run_at = done_now
+            self._last_run_status = status
+            exit_code = int(res.get("exitCode") or 0)
+            fail_detail = str(res.get("detail") or "")
+            if exit_code == 0:
+                self._last_run_detail = f"周四官方 Stat Corrections 补跑完成 ({iso_day}: {status})"
+            elif fail_detail:
+                self._last_run_detail = (
+                    f"周四 Stat Corrections 补跑 ({iso_day}) 异常：{fail_detail}"
+                )
+            else:
+                self._last_run_detail = f"周四 Stat Corrections 补跑 ({iso_day}) 异常 ({status})"
+            self._phase = "stat_correction_synced"
+            self._log(
+                "INFO" if exit_code == 0 else "WARN",
+                f"thursday stat correction finished: date={iso_day} status={status} exitCode={exit_code}",
+                now=done_now,
+            )
+            self._save_state()
+            return "stat_correction_synced"
 
     def _handle_tuesday_rollover(
         self, now: datetime, bjt_today: date, *, explicit_now_utc: datetime | None = None
@@ -1297,7 +1482,14 @@ class AutoSyncScheduler:
             self._save_state()
             return "week_opened"
 
-    def _schedule_backoff(self, now: datetime, gdate: date, detail: str) -> str:
+    def _schedule_backoff(
+        self,
+        now: datetime,
+        gdate: date,
+        detail: str,
+        *,
+        fallback_utc: datetime | None = None,
+    ) -> str:
         next_attempt = self._retry_attempt + 1
         if next_attempt <= MAX_PROBE_RETRIES:
             lo, hi = RETRY_BACKOFF_RANGE_SECONDS
@@ -1313,9 +1505,24 @@ class AutoSyncScheduler:
                 now=now,
             )
             return "retry_scheduled"
+        if fallback_utc is not None and now < fallback_utc and self._daily_fallback_date != gdate:
+            self._daily_fallback_date = gdate
+            self._target_gameday = gdate
+            self._retry_attempt = MAX_PROBE_RETRIES
+            self._next_check_at = fallback_utc
+            self._phase = "retry_scheduled"
+            fallback_iso = format_utc_iso(fallback_utc)
+            self._last_run_detail = f"{detail}（已排定 05:00 ET 日更后兜底复查 {fallback_iso}）"
+            self._log(
+                "INFO",
+                f"daily fallback scheduled: gameday={gdate.isoformat()} nextCheckAtUtc={fallback_iso} detail={detail}",
+                now=now,
+            )
+            return "retry_scheduled"
         self._target_gameday = None
         self._retry_attempt = 0
         self._next_check_at = None
+        self._daily_fallback_date = None
         self._exhausted_date = gdate
         self._phase = "exhausted"
         self._last_run_detail = f"{gdate.isoformat()} 探测次数已满，停止今日重试"
@@ -1368,18 +1575,30 @@ class AutoSyncScheduler:
                 return "idle_no_schedule"
 
             bjt_today = now.replace(tzinfo=UTC).astimezone(BJT_TZ).date()
+            et_today = now.replace(tzinfo=UTC).astimezone(ET_TZ).date()
+            in_season = _is_in_season(schedule, bjt_today)
+
             pending_rollover_utc: datetime | None = None
-            if _has_recent_gameday_for_rollover(schedule, bjt_today):
+            if _has_recent_gameday_for_rollover(schedule, et_today):
                 rollover_res = self._handle_tuesday_rollover(
-                    now, bjt_today, explicit_now_utc=now_utc
+                    now, et_today, explicit_now_utc=now_utc
                 )
                 if rollover_res is not None:
                     return rollover_res
                 with self._lock:
-                    if self._last_week_rollover_date != bjt_today.isoformat():
-                        r_utc = compute_week_rollover_utc(bjt_today, season=self.season)
+                    if self._last_week_rollover_date != et_today.isoformat():
+                        r_utc = compute_week_rollover_utc(et_today, season=self.season)
                         if now < r_utc:
                             pending_rollover_utc = r_utc
+
+            has_stat_correction_day = _has_recent_gameday_for_stat_corrections(schedule, et_today)
+            pending_stat_correction_utc: datetime | None = None
+            if has_stat_correction_day:
+                with self._lock:
+                    if self._last_stat_correction_date != et_today.isoformat():
+                        sc_utc = compute_stat_correction_utc(et_today, season=self.season)
+                        if now < sc_utc:
+                            pending_stat_correction_utc = sc_utc
 
             with self._lock:
                 last_synced = self._last_synced_gameday
@@ -1392,11 +1611,10 @@ class AutoSyncScheduler:
                 if exhausted_date == gdate:
                     continue
 
-                week_open_res = self._handle_weekly_open(now, gdate, explicit_now_utc=now_utc)
-                if week_open_res is not None:
-                    return week_open_res
-
                 base_start = compute_probe_start_utc(gdate, kickoff_utc, season=self.season)
+                fallback_utc = compute_daily_pbp_fallback_utc(
+                    gdate, kickoff_utc, season=self.season
+                )
                 with self._lock:
                     effective_start = (
                         self._next_check_at
@@ -1413,25 +1631,42 @@ class AutoSyncScheduler:
                         if now < cand_open < effective_start:
                             pending_open_utc = cand_open
                 if now < effective_start:
+                    if has_stat_correction_day:
+                        sc_res = self._handle_thursday_stat_correction(
+                            now, et_today, explicit_now_utc=now_utc
+                        )
+                        if sc_res is not None:
+                            return sc_res
+                    week_open_res = self._handle_weekly_open(now, gdate, explicit_now_utc=now_utc)
+                    if week_open_res is not None:
+                        return week_open_res
                     offpeak_res = self._handle_offpeak_atlas(
-                        now, bjt_today, explicit_now_utc=now_utc
+                        now, bjt_today, in_season=in_season, explicit_now_utc=now_utc
                     )
                     if offpeak_res is not None:
                         return offpeak_res
                     with self._lock:
                         next_special_utc = pending_rollover_utc
                         special_kind = "rollover"
-                        special_day = bjt_today.isoformat()
+                        special_day = et_today.isoformat()
+                        special_target = et_today
+                        if pending_stat_correction_utc is not None and (
+                            next_special_utc is None
+                            or pending_stat_correction_utc < next_special_utc
+                        ):
+                            next_special_utc = pending_stat_correction_utc
+                            special_kind = "stat_correction"
+                            special_day = et_today.isoformat()
+                            special_target = et_today
                         if pending_open_utc is not None and (
                             next_special_utc is None or pending_open_utc < next_special_utc
                         ):
                             next_special_utc = pending_open_utc
                             special_kind = "weekly_open"
                             special_day = iso_day
+                            special_target = gdate
                         if next_special_utc is not None and next_special_utc < effective_start:
-                            self._target_gameday = (
-                                gdate if special_kind == "weekly_open" else bjt_today
-                            )
+                            self._target_gameday = special_target
                             self._next_check_at = next_special_utc
                             self._phase = "waiting_window"
                             next_iso = format_utc_iso(next_special_utc)
@@ -1440,6 +1675,13 @@ class AutoSyncScheduler:
                                     ("waiting_weekly_open", f"{special_day}@{next_iso}"),
                                     "INFO",
                                     f"waiting weekly open: gameday={special_day} nextCheckAtUtc={next_iso}",
+                                    now=now,
+                                )
+                            elif special_kind == "stat_correction":
+                                self._log_wait_once(
+                                    ("waiting_stat_correction", f"{special_day}@{next_iso}"),
+                                    "INFO",
+                                    f"waiting thursday stat correction: date={special_day} nextCheckAtUtc={next_iso}",
                                     now=now,
                                 )
                             else:
@@ -1490,7 +1732,12 @@ class AutoSyncScheduler:
                         now=now,
                     )
                     if p_status in ("not_modified", "not_found", "error"):
-                        return self._schedule_backoff(now, gdate, f"nflverse 暂未就绪 ({p_status})")
+                        return self._schedule_backoff(
+                            now,
+                            gdate,
+                            f"nflverse 暂未就绪 ({p_status})",
+                            fallback_utc=fallback_utc,
+                        )
 
                 # 10ms local-SHA pre-check (outside lock): skip sync if local cache already
                 # matches upstream sha256 and still lacks games for this gameday.
@@ -1511,7 +1758,10 @@ class AutoSyncScheduler:
                                 now=now,
                             )
                             res_state = self._schedule_backoff(
-                                now, gdate, f"nflverse 暂缺本日比赛 PBP ({pre_detail})"
+                                now,
+                                gdate,
+                                f"nflverse 暂缺本日比赛 PBP ({pre_detail})",
+                                fallback_utc=fallback_utc,
                             )
                             self._save_state()
                             return res_state
@@ -1548,7 +1798,12 @@ class AutoSyncScheduler:
                     with self._lock:
                         self._last_run_at = done_now
                         self._last_run_status = sync_status
-                        return self._schedule_backoff(done_now, gdate, "同步锁被占用 (BUSY_LOCKED)")
+                        return self._schedule_backoff(
+                            done_now,
+                            gdate,
+                            "同步锁被占用 (BUSY_LOCKED)",
+                            fallback_utc=fallback_utc,
+                        )
 
                 if sync_exit == 0 and res.get("pbpIncomplete"):
                     cov_detail = str(res.get("coverageDetail") or "尚缺本日比赛 PBP")
@@ -1568,6 +1823,7 @@ class AutoSyncScheduler:
                             done_now,
                             gdate,
                             f"面板已更新，nflverse 暂缺本日比赛 PBP ({cov_detail})",
+                            fallback_utc=fallback_utc,
                         )
                         self._save_state()
                         return res_state
@@ -1589,7 +1845,10 @@ class AutoSyncScheduler:
                                 now=done_now,
                             )
                             res_state = self._schedule_backoff(
-                                done_now, gdate, f"nflverse 暂缺本日比赛 PBP ({cov_detail})"
+                                done_now,
+                                gdate,
+                                f"nflverse 暂缺本日比赛 PBP ({cov_detail})",
+                                fallback_utc=fallback_utc,
                             )
                             self._save_state()
                             return res_state
@@ -1633,6 +1892,7 @@ class AutoSyncScheduler:
                         self._target_gameday = None
                         self._next_check_at = None
                         self._retry_attempt = 0
+                        self._daily_fallback_date = None
                         self._phase = "synced"
                         self._last_run_detail = (
                             f"{extra_covered_day} 已随 nflverse PBP 更新同步完成"
@@ -1665,7 +1925,10 @@ class AutoSyncScheduler:
                                 now=done_now,
                             )
                             res_state = self._schedule_backoff(
-                                done_now, gdate, f"nflverse 暂缺本日比赛 PBP ({cov_detail})"
+                                done_now,
+                                gdate,
+                                f"nflverse 暂缺本日比赛 PBP ({cov_detail})",
+                                fallback_utc=fallback_utc,
                             )
                             self._save_state()
                             return res_state
@@ -1680,25 +1943,52 @@ class AutoSyncScheduler:
                         now=done_now,
                     )
                     return self._schedule_backoff(
-                        done_now, gdate, f"同步异常 ({self._last_run_status})"
+                        done_now,
+                        gdate,
+                        f"同步异常 ({self._last_run_status})",
+                        fallback_utc=fallback_utc,
                     )
 
-            offpeak_res = self._handle_offpeak_atlas(now, bjt_today, explicit_now_utc=now_utc)
+            if has_stat_correction_day:
+                sc_res = self._handle_thursday_stat_correction(
+                    now, et_today, explicit_now_utc=now_utc
+                )
+                if sc_res is not None:
+                    return sc_res
+
+            offpeak_res = self._handle_offpeak_atlas(
+                now, bjt_today, in_season=in_season, explicit_now_utc=now_utc
+            )
             if offpeak_res is not None:
                 return offpeak_res
 
             with self._lock:
-                if pending_rollover_utc is not None:
-                    self._target_gameday = bjt_today
-                    self._next_check_at = pending_rollover_utc
+                next_idle_special: datetime | None = pending_rollover_utc
+                idle_special_kind = "rollover"
+                if pending_stat_correction_utc is not None and (
+                    next_idle_special is None or pending_stat_correction_utc < next_idle_special
+                ):
+                    next_idle_special = pending_stat_correction_utc
+                    idle_special_kind = "stat_correction"
+                if next_idle_special is not None:
+                    self._target_gameday = et_today
+                    self._next_check_at = next_idle_special
                     self._phase = "waiting_window"
-                    next_iso = format_utc_iso(pending_rollover_utc)
-                    self._log_wait_once(
-                        ("waiting_rollover", f"{bjt_today.isoformat()}@{next_iso}"),
-                        "INFO",
-                        f"waiting tuesday rollover: date={bjt_today.isoformat()} nextCheckAtUtc={next_iso}",
-                        now=now,
-                    )
+                    next_iso = format_utc_iso(next_idle_special)
+                    if idle_special_kind == "stat_correction":
+                        self._log_wait_once(
+                            ("waiting_stat_correction", f"{et_today.isoformat()}@{next_iso}"),
+                            "INFO",
+                            f"waiting thursday stat correction: date={et_today.isoformat()} nextCheckAtUtc={next_iso}",
+                            now=now,
+                        )
+                    else:
+                        self._log_wait_once(
+                            ("waiting_rollover", f"{et_today.isoformat()}@{next_iso}"),
+                            "INFO",
+                            f"waiting tuesday rollover: date={et_today.isoformat()} nextCheckAtUtc={next_iso}",
+                            now=now,
+                        )
                     return "waiting_window"
                 self._target_gameday = None
                 self._next_check_at = None

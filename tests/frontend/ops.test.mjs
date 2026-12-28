@@ -54,6 +54,13 @@ test('Ops phase/status descriptors and log filtering work as expected', () => {
   assert.equal(OpsFmt.describePhase('cooldown_auth_hold', false, true).tone, 'error');
   assert.equal(OpsFmt.describePhase('week_rollover', false, true).tone, 'ok');
   assert.equal(OpsFmt.describePhase('week_rollover', false, true).label, '已完成周二翻周收官');
+  assert.equal(OpsFmt.describePhase('atlas_syncing', false, true).tone, 'warn');
+  assert.equal(OpsFmt.describePhase('atlas_synced', false, true).tone, 'ok');
+  assert.equal(OpsFmt.describePhase('stat_correction_synced', false, true).tone, 'ok');
+  assert.equal(
+    OpsFmt.describePhase('stat_correction_synced', false, true).label,
+    '已完成周四勘误补跑'
+  );
   assert.equal(OpsFmt.describeRunStatus('SYNCED', 0).tone, 'ok');
   assert.equal(OpsFmt.describeRunStatus('NO_CHANGE', 0).label, '无变化');
   assert.equal(OpsFmt.describeRunStatus('SYNC_FAILED', 1).tone, 'error');
