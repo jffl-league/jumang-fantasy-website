@@ -27,6 +27,7 @@
     { slug: 'salarycap', label: '工资帽盟 · 拍卖实际成交' },
   ];
   const SNAPSHOT_EMPTY_TEXT = '选秀快照尚未录入';
+  const CORE_NOT_LISTED_TEXT = '当前核心名单未收录';
   const RECAP_EMPTY_TEXT = '2026 选秀复盘数据尚未接入（来源文件未提供）';
   const SNAPSHOT_POS_FILTERS = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K', 'D/ST'];
   const UNSELECTED_PREVIEW_LIMIT = 30;
@@ -230,6 +231,7 @@
         unselectedTotal: 0,
         unselected: [],
         poolAvailable: false,
+        poolScope: '',
         priceSort: '',
         teamOptions: [],
         positionOptions: [],
@@ -337,12 +339,14 @@
     let unselected = [];
     let unselectedTotal = 0;
     let poolAvailable = true;
+    let poolScope = '';
     if (queryActive) {
       const drafted = new Set(
         allEvents.map((event) => String(event.espnPlayerId ?? '')).filter(Boolean)
       );
       const search = doc && doc.search && typeof doc.search === 'object' ? doc.search : null;
       if (search) {
+        poolScope = typeof search.scope === 'string' ? search.scope : '';
         const block = Array.isArray(search.unselected) ? search.unselected : [];
         const blockTokens = queryTokens(search.query ?? options.query);
         const selectedSearch =
@@ -413,6 +417,7 @@
       unselectedTotal,
       unselected,
       poolAvailable,
+      poolScope,
       priceSort,
       teamOptions,
       positionOptions,
@@ -706,6 +711,7 @@
     let searchNote = '';
     if (view.queryActive) {
       searchNote = `<p class="center-recap-search-note" data-recap-search="selected">搜索「${esc(String(query || '').trim())}」：实际选中 ${esc(String(view.selectedCount))} 条（仅以下为真实成交/选中记录，不改变复盘总签数 ${esc(String(view.pickCount ?? view.totalEvents))}）。</p>`;
+      const scopeNote = view.poolScope === 'core' ? '当前检索范围为允许展示的核心名单；' : '';
       if (view.unselectedTotal > 0) {
         const items = view.unselected
           .map(
@@ -717,14 +723,17 @@
           view.unselectedTotal > view.unselected.length
             ? `<p data-recap-unselected-more="true">仅预览前 ${view.unselected.length} 人，其余 ${view.unselectedTotal - view.unselected.length} 人请缩小搜索词。</p>`
             : '';
-        searchNote += `<div class="center-recap-unselected" data-recap-unselected="true"><p>未选中（仅池内匹配，共 ${esc(String(view.unselectedTotal))} 人，不插入成交记录）：</p>${more}<ul>${items}</ul></div>`;
+        const poolLabel = view.poolScope === 'core' ? '仅核心名单内匹配' : '仅池内匹配';
+        searchNote += `<div class="center-recap-unselected" data-recap-unselected="true"><p>未选中（${poolLabel}，共 ${esc(String(view.unselectedTotal))} 人，不插入成交记录）：</p>${more}<ul>${items}</ul></div>`;
       } else if (!view.poolAvailable) {
         searchNote +=
           '<p class="center-recap-search-note" data-recap-search="pool-unavailable">身份池检索未接入，仅搜索已选中的实际记录；未命中不代表落选。</p>';
+      } else if (view.selectedCount === 0) {
+        searchNote += `<p class="center-recap-search-note" data-recap-search="core-not-listed">${esc(CORE_NOT_LISTED_TEXT)}：${esc(scopeNote)}未找到匹配的实际选中记录或核心名单球员；未收录不代表 ESPN 无此球员，也不代表未被选中。</p>`;
       }
     }
     const emptyText = view.queryActive
-      ? '没有符合搜索条件的实际选中记录。'
+      ? `${CORE_NOT_LISTED_TEXT}：没有符合搜索条件的实际选中记录。`
       : '没有符合当前筛选条件的实际选中记录。';
     const body =
       rows ||
@@ -810,7 +819,7 @@
           const active = String(board.range) === String(opt) ? 'true' : 'false';
           const label =
             opt === 'all'
-              ? `全部有效排名（${board.rankedTotal}）`
+              ? `核心库内全部有排名（${board.rankedTotal}）`
               : `${rangeMod.RANGE_LABELS[opt]}`;
           return `<button type="button" class="atlas-sub-pill center-range-pill" data-center-action="range" data-center-range="${esc(String(opt))}" aria-pressed="${active}">${esc(label)}</button>`;
         }).join('')
@@ -939,11 +948,23 @@
         return markup;
       })
       .join('');
-    const emptyRow = `<tr><td colspan="${columns.length}" class="empty-state center-empty">没有符合当前筛选条件的快照记录。</td></tr>`;
+    const coreNotListedRow = (() => {
+      const label = CORE_NOT_LISTED_TEXT;
+      const q = String(model.query || '').trim();
+      return `<tr><td colspan="${columns.length}" class="empty-state center-empty" data-snapshot-state="core-not-listed">${esc(label)}${q ? `：未找到「${esc(q)}」` : ''}；未收录不代表 ESPN 无此球员，也不代表未被选中。</td></tr>`;
+    })();
+    const emptyRow = board.queryActive
+      ? coreNotListedRow
+      : `<tr><td colspan="${columns.length}" class="empty-state center-empty">没有符合当前筛选条件的快照记录。</td></tr>`;
     const headerCells = columns.map((label) => `<th scope="col">${esc(label)}</th>`).join('');
     const summary = board.queryActive
-      ? `全库搜索：命中 ${board.matched.length} 条（含范围外 / 未排名，已标注）${activePositions.length ? ` · 位置筛选 ${esc(activePositions.join('/'))}` : ''}`
-      : `${esc(board.rangeLabel)}：显示 ${visible.length}${hasMore ? ` / ${board.matched.length}（渐进渲染，滚动继续加载）` : ` / ${board.matched.length}`} 条 · 共 ${board.rankedTotal} 名有效排名、${board.unrankedTotal} 名未排名${activePositions.length ? ` · 位置筛选 ${esc(activePositions.join('/'))}` : ''}${board.truncated && board.matched.length === limit ? '（当前为默认范围，可切换更大范围或搜索全库）' : ''}`;
+      ? `核心名单搜索：命中 ${board.matched.length} 条（含范围外 / 未排名，已标注）${activePositions.length ? ` · 位置筛选 ${esc(activePositions.join('/'))}` : ''}`
+      : `${esc(board.rangeLabel)}：显示 ${visible.length}${hasMore ? ` / ${board.matched.length}（渐进渲染，滚动继续加载）` : ` / ${board.matched.length}`} 条 · 共 ${board.rankedTotal} 名核心库有效排名、${board.unrankedTotal} 名未排名${activePositions.length ? ` · 位置筛选 ${esc(activePositions.join('/'))}` : ''}${board.truncated && board.matched.length === limit ? '（当前为默认范围，可切换更大范围或搜索核心名单）' : ''}`;
+    const coreScope = doc.coreScope && typeof doc.coreScope === 'object' ? doc.coreScope : null;
+    const coreScopeNote =
+      coreScope && coreScope.applied === true
+        ? `<p class="center-source-note" data-core-scope="true">仅展示核心名单内球员：快照共 ${esc(String(coreScope.totalRows ?? '—'))} 条，核心名单外 ${esc(String(coreScope.excludedRows ?? 0))} 条不在浏览器加载（完整快照保留于后台按时点查询）。</p>`
+        : '';
     const hiddenNote = targetHidden
       ? `<p class="center-recap-search-note" data-snake-hidden="true">目标签位 #${esc(String(targetPick))} 已被当前筛选隐藏，不将下一名视为实际签位。</p>`
       : showRedline
@@ -966,11 +987,12 @@
       `<div class="center-snapshot-controls"><div class="center-range-pills center-snapshot-pos" role="group" aria-label="位置筛选">` +
       `<button type="button" class="atlas-sub-pill center-snapshot-pos-pill" data-center-action="pos" data-center-pos="ALL" aria-pressed="${activePositions.length ? 'false' : 'true'}">全部位置</button>${posPills}</div></div>` +
       `<p class="center-recap-time" data-snapshot-summary="true">${summary}</p>` +
+      coreScopeNote +
       hiddenNote +
       (hideNote
         ? `<p class="center-recap-search-note" data-market-gate="true">${esc(hideNote)}</p>`
         : '') +
-      `<p class="center-source-note">缺失值显示 —，真实零显示 0；范围按原展示排名截取，不重新编号；多位置资格仅作筛选命中，全榜每名球员仅一行；未排名（未入榜）不会因搜索被套用排名。</p>` +
+      `<p class="center-source-note">缺失值显示 —，真实零显示 0；范围按原展示排名截取，不重新编号；多位置资格仅作筛选命中，全榜每名球员仅一行；未排名（未入榜）不会因搜索被套用排名；搜索仅覆盖当前允许展示的核心名单，未命中显示「${esc(CORE_NOT_LISTED_TEXT)}」。</p>` +
       `<div class="center-table-wrap center-snapshot-wrap" data-snapshot-wrap="true" data-total-rows="${board.matched.length}" data-rendered-rows="${visible.length}"><table class="center-table center-snapshot-table" aria-label="2027 选秀排名快照"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows || emptyRow}</tbody></table></div>` +
       (hasMore
         ? `<p class="center-recap-search-note" data-progressive-more="true">已渐进渲染前 ${visible.length} / ${board.matched.length} 行；继续向下滚动加载下一批，不增加分页。</p>`

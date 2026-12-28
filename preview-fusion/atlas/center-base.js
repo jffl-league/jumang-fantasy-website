@@ -38,6 +38,8 @@
     timeout: '基础名单请求超时，原图鉴仍可正常使用。',
     format: '基础名单数据格式异常，已忽略该响应，原图鉴仍可正常使用。',
     schema: '基础名单字段不符合约定，已忽略该响应，原图鉴仍可正常使用。',
+    core_unavailable:
+      '核心名单暂不可用，且当前基础名单不是已验证的精简版本；系统不会回退到全量名单，请稍后重试。',
   };
   const MARKET_ARCHIVE_NOTE =
     'W13 ESPN 市场归档未纳入基础名单：不展示 ADP、持有率、拍卖价或预计得分，也不参与当前图鉴计分，不得标注为今日更新。';
@@ -398,6 +400,13 @@
         const resp = await Promise.race([responsePromise, timeout]);
         if (!resp || !resp.ok) {
           const status = resp && resp.status != null ? resp.status : '—';
+          const coreHeader =
+            resp && resp.headers && typeof resp.headers.get === 'function'
+              ? String(resp.headers.get('x-jffl-core-status') || '').toLowerCase()
+              : '';
+          if (status === 503 && coreHeader === 'unavailable') {
+            throw makeError('core_unavailable', '核心名单暂不可用');
+          }
           throw makeError(
             resp && resp.status === 404 ? 'unavailable' : 'http',
             resp && resp.status === 404 ? 'HTTP 404' : `HTTP ${status}`

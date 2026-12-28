@@ -1,0 +1,10 @@
+{
+  "plan": "B",
+  "minMembers": 800,
+  "maxDropRatio": 0.2,
+  "adminKeep": [],
+  "performance": {
+    "enabled": false,
+    "note": "C 方案表现阈值仅用于本轮离线敏感性模拟，未获确认前禁止线上启用"
+  }
+}

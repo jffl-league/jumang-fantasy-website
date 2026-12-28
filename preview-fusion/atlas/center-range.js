@@ -1,4 +1,4 @@
-/* JFFL Player Data Center · 2027 选秀排名板块：范围截取与全库搜索（默认前 400，不重编号）。 */
+/* JFFL Player Data Center · 2027 选秀排名板块：范围截取与核心名单检索（默认前 400，不重编号）。 */
 (function (root) {
   'use strict';
 
@@ -10,11 +10,18 @@
     300: '前 300',
     400: '前 400',
     500: '前 500',
-    all: '全部有效排名',
+    all: '核心库内全部有排名',
   };
+  const CORE_NOT_LISTED_TEXT = '当前核心名单未收录';
 
   function normalizeRange(value) {
-    if (value === 'all' || value === '全部' || value === '全部有效排名') return 'all';
+    if (
+      value === 'all' ||
+      value === '全部' ||
+      value === '全部有效排名' ||
+      value === RANGE_LABELS.all
+    )
+      return 'all';
     const num = Number(value);
     if (RANGE_OPTIONS.includes(num)) return num;
     return DEFAULT_RANGE;
@@ -115,7 +122,8 @@
 
   /**
    * 核心规则：范围按原展示排名截取，再做位置/球队筛选，不重新编号；
-   * 输入搜索词时改为全库检索（含第 401+ 名与未排名），并标注「范围外」/「未排名」。
+   * 输入搜索词时在允许展示的核心名单内检索（含默认范围外与未排名），
+   * 并标注「范围外」/「未排名」；核心名单外记录由后端投影过滤，不在浏览器加载。
    */
   function buildBoard(rows, state = {}) {
     const range = normalizeRange(state.range);
@@ -191,10 +199,37 @@
     return parts.length ? parts.join('；') : '—';
   }
 
+  const CORE_SOURCE_LABELS = {
+    core: '当前核心名单',
+    previous: '上一份有效核心名单',
+    base_list: '已验证的精简基础名单',
+    unavailable: '核心名单暂不可用',
+  };
+
+  /** 核心名单降级 / 跨赛季提示；无提示时返回空串（不改动既有摘要文案）。 */
+  function coreNoticeText(doc) {
+    const status = doc && typeof doc === 'object' ? doc.coreStatus : null;
+    if (!status || typeof status !== 'object') return '';
+    const source = String(status.source || '');
+    if (source === 'unavailable') {
+      return '核心名单暂不可用：已暂停核心库检索与排名投影，不展示全量名单。';
+    }
+    if (status.degraded === true) {
+      const label = CORE_SOURCE_LABELS[source] || '备用核心名单';
+      return `核心名单降级：当前使用${label}（原因：${status.reason || '未知'}）。`;
+    }
+    if (status.crossSeason === true) {
+      return `跨赛季投影：已并入 ${status.projectionSeason} 赛季前 ${status.rookieRankLimit} 名已验证新秀 ${status.rolledIn || 0} 人。`;
+    }
+    return '';
+  }
+
   const api = {
     RANGE_OPTIONS,
     DEFAULT_RANGE,
     RANGE_LABELS,
+    CORE_NOT_LISTED_TEXT,
+    CORE_SOURCE_LABELS,
     normalizeRange,
     normalizeText,
     queryTokens,
@@ -203,6 +238,7 @@
     emptySnapshotText,
     snapshotMetaText,
     missingLabel,
+    coreNoticeText,
   };
   root.JFFLAtlasCenterRange = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

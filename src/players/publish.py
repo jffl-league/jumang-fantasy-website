@@ -25,7 +25,7 @@ from src.common.config import load_dotenv_if_present
 from src.common.filelock import release_lock, try_acquire_exclusive
 from src.common.io import atomic_write, sha256_file
 from src.pbp import nflverse
-from src.players import base_list, registry
+from src.players import base_list, core_build, core_roster, registry
 
 BASE_LIST_FILENAME = "base-list.json"
 BASE_LIST_SCHEMA = base_list.BASE_LIST_SCHEMA
@@ -654,6 +654,57 @@ def _validate_players_pool(
     return doc
 
 
+def _apply_core_policy(
+    root: Path,
+    *,
+    runtime_dir: Path,
+    candidate: Mapping[str, Any],
+    pool_doc: Mapping[str, Any] | None,
+    batch: Mapping[str, Any],
+    now_dt: datetime,
+    core_policy: Mapping[str, Any] | Path | str | bool,
+    env_name: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """按核心名单策略过滤发布视图；守卫失败抛 InputRejected（由外层保留上一版本）。"""
+    season = int(batch["season"])
+    if pool_doc is None:
+        raise InputRejected("core_pool_required", season)
+    override: Mapping[str, Any] | Path | str | None
+    override = None if isinstance(core_policy, bool) else core_policy
+    policy = core_build.load_policy(root, override=override)
+    previous = core_build.read_core_document(runtime_dir / core_roster.CORE_FILENAME)
+    if previous is not None and previous.get("season") != candidate.get("season"):
+        previous = None
+    recap_dir = os.environ.get("JFFL_CORE_RECAP_DIR", "").strip() or None
+    try:
+        hits = core_build.collect_hits(
+            root,
+            season=season,
+            week=int(batch["week"]),
+            recap_dir=recap_dir,
+            env_name=env_name,
+            now=_iso_seconds(now_dt),
+        )
+    except core_build.CoreBuildError as err:
+        raise InputRejected(f"core_source_unreadable:{err}", season) from err
+    core_doc = core_roster.compute_core_roster(
+        candidate,
+        pool_doc,
+        hits,
+        policy=policy,
+        previous=previous,
+        generated_at=_iso_seconds(now_dt),
+        rank_source_mode="published_only",
+    )
+    problems = core_roster.guard_core_roster(core_doc, previous, policy=policy, publish=True)
+    if problems:
+        raise InputRejected(problems[0], season)
+    filtered = core_roster.filter_base_list(
+        candidate, core_doc, generated_at=candidate.get("generatedAt")
+    )
+    return core_doc, filtered
+
+
 def _publish_locked(
     root: Path,
     *,
@@ -664,6 +715,8 @@ def _publish_locked(
     max_age_hours: float | None,
     forbidden_names: Sequence[str],
     players_pool: Mapping[str, Any] | Path | str | None = None,
+    core_policy: Mapping[str, Any] | Path | str | bool | None = None,
+    env_name: str = "dev",
 ) -> dict[str, Any]:
     if active_path.is_symlink():
         return _result("failed", reason="published_file_symlink", target_season=None)
@@ -674,6 +727,7 @@ def _publish_locked(
     warnings: list[str] = []
     batch: dict[str, Any] | None = None
     candidate: dict[str, Any] | None = None
+    core_doc: dict[str, Any] | None = None
     serialized = ""
     try:
         batch = check_input_batch(
@@ -689,6 +743,17 @@ def _publish_locked(
             season=batch["season"],
             players_pool=pool_doc,
         )
+        if core_policy is not None:
+            core_doc, candidate = _apply_core_policy(
+                root,
+                runtime_dir=runtime_dir,
+                candidate=candidate,
+                pool_doc=pool_doc,
+                batch=batch,
+                now_dt=now_dt,
+                core_policy=core_policy,
+                env_name=env_name,
+            )
         for path_text, digest in hashes_before.items():
             input_path = Path(path_text)
             if not input_path.is_file() or sha256_file(input_path) != digest:
@@ -790,19 +855,18 @@ def _publish_locked(
             )
         prev_batch_time = _document_batch_time(latest_previous)
         cand_batch_time = _parse_iso_utc(batch.get("latestSnapshotSyncedAt"))
-        if (
-            prev_batch_time is not None
-            and cand_batch_time is not None
-            and cand_batch_time < prev_batch_time
-        ):
-            return _result(
-                "kept_previous",
-                reason="stale_batch",
-                doc=latest_previous,
-                target_season=batch["season"],
-                target_week=batch["week"],
-                warnings=warnings,
-            )
+        if prev_batch_time is not None and cand_batch_time is not None:
+            # 批次时间按秒对齐：上游 syncedAt 含微秒，而批次摘录截断到秒，
+            # 未对齐会把同一批次的再次发布（如动态补入后刷新）误判为旧批次。
+            if cand_batch_time < prev_batch_time.replace(microsecond=0):
+                return _result(
+                    "kept_previous",
+                    reason="stale_batch",
+                    doc=latest_previous,
+                    target_season=batch["season"],
+                    target_week=batch["week"],
+                    warnings=warnings,
+                )
         if candidate.get("week") == prev_week and candidate.get(
             "dataVersion"
         ) == latest_previous.get("dataVersion"):
@@ -846,6 +910,21 @@ def _publish_locked(
         warnings=warnings,
     )
     payload["path"] = active_path.as_posix()
+    if core_doc is not None:
+        try:
+            core_build.write_core_document(runtime_dir / core_roster.CORE_FILENAME, core_doc)
+            core_entry: dict[str, Any] = {
+                "dataVersion": core_doc.get("dataVersion"),
+                "plan": core_doc.get("plan"),
+                "members": (core_doc.get("counts") or {}).get("members"),
+                "path": (runtime_dir / core_roster.CORE_FILENAME).as_posix(),
+            }
+            payload["coreRoster"] = core_entry
+        except Exception as err:  # noqa: BLE001 - 核心名单写入失败仅告警，基础名单已发布
+            payload["warnings"] = [
+                *payload.get("warnings", []),
+                f"core_roster_write_failed:{type(err).__name__}",
+            ]
     return payload
 
 
@@ -860,11 +939,14 @@ def publish_base_list(
     max_age_hours: float | None = None,
     lock_wait_seconds: float | None = None,
     players_pool: Mapping[str, Any] | Path | str | None = None,
+    core_policy: Mapping[str, Any] | Path | str | bool | None = None,
 ) -> dict[str, Any]:
     """生成并原子发布基础名单；任何失败都不抛出，返回结构化状态并写脱敏日志。
 
     ``players_pool`` 默认 None（不合并全量池）；只有显式传入通过校验且赛季一致的
     球员池文档/路径时才合并，未获许可时保持既有合法来源。
+    ``core_policy`` 默认 None（不启用核心名单精简）；显式为策略路径/映射/True 时，
+    在合并全量池后按核心名单过滤发布视图（原始池与已发布旧版均不删除）。
     """
     root_path = Path(root)
     now_dt = _utc_now(now)
@@ -908,6 +990,8 @@ def publish_base_list(
                 max_age_hours=max_age_hours,
                 forbidden_names=forbidden_names,
                 players_pool=players_pool,
+                core_policy=core_policy,
+                env_name=env_label,
             )
         else:
             previous_doc, _state = _read_existing(
@@ -958,7 +1042,29 @@ def _build_parser() -> Any:
         default=None,
         help="可选：显式传入通过校验的全量球员池 JSON（默认不合并）",
     )
+    parser.add_argument(
+        "--core-policy",
+        default=None,
+        help="可选：启用核心名单精简；传策略 JSON 路径、JSON 字符串或 enabled（默认不启用）",
+    )
     return parser
+
+
+def _parse_core_policy_arg(raw: str | None) -> Mapping[str, Any] | Path | str | bool | None:
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if text.lower() in ("1", "true", "yes", "on", "enabled"):
+        return True
+    if text.startswith("{"):
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            return text
+        return parsed if isinstance(parsed, Mapping) else True
+    return text
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -976,6 +1082,7 @@ def main(argv: list[str] | None = None) -> int:
         env_name=args.env_name,
         parquet=args.parquet,
         players_pool=args.players_pool,
+        core_policy=_parse_core_policy_arg(args.core_policy),
     )
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0

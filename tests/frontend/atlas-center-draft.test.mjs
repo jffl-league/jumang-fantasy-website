@@ -77,7 +77,7 @@ function build501() {
   return rows;
 }
 
-test('range: 默认前 400，可切 500 / 全部，不重新编号', () => {
+test('range: 默认前 400，可切 500 / 核心库内全部有排名，不重新编号', () => {
   const rows = Range.normalizeRows(build501());
   const def = Range.buildBoard(rows, {});
   assert.equal(def.range, 400);
@@ -103,7 +103,7 @@ test('range: 默认前 400，可切 500 / 全部，不重新编号', () => {
   assert.equal(Range.normalizeRange('bogus'), 400);
 });
 
-test('range: 全库搜索可命中第 401 / 501 与未排名并标注', () => {
+test('range: 核心名单内搜索可命中第 401 / 501 与未排名并标注', () => {
   const rows = Range.normalizeRows(build501());
   const s401 = Range.buildBoard(rows, { query: 'Player 401' });
   assert.equal(s401.queryActive, true);
@@ -466,7 +466,7 @@ test('snapshot panel: 无数据时显示选秀快照尚未录入，不回落 202
   };
   const html = Recap.renderSnapshotPanel({ status: 'ready', doc: okDoc, range: 400, query: '' });
   assert.match(html, /前 400/);
-  assert.match(html, /全部有效排名（501）/);
+  assert.match(html, /核心库内全部有排名（501）/);
   assert.match(html, /displayRank|展示排名/);
   const searched = Recap.renderSnapshotPanel({
     status: 'ready',
@@ -475,7 +475,7 @@ test('snapshot panel: 无数据时显示选秀快照尚未录入，不回落 202
     query: 'Player 401',
   });
   assert.match(searched, /data-range-flag="范围外"|范围外/);
-  assert.match(searched, /全库搜索/);
+  assert.match(searched, /核心名单搜索/);
 });
 
 test('snapshot panel: 位置筛选在范围截取后生效，多位置各行仅一次', () => {
@@ -979,5 +979,63 @@ test('draft store: 按联盟/搜索词构造 URL，404 与 5xx 不当作空态',
   await assert.rejects(
     () => missing.loadRecap({ league: 'elite' }),
     (err) => err.code === 'route_missing' && err.status === 404
+  );
+});
+
+test('range: 首次进入默认前 400，全量为可选范围，手动选择被保留', () => {
+  // 首次进入（无 centerRange 参数）默认前 400
+  const fresh = Center.parseCenterState('?center=1&centerScope=rank');
+  assert.equal(fresh.range, 400);
+  assert.equal(Range.DEFAULT_RANGE, 400);
+  // 用户已保存的手动选择不得被默认值覆盖
+  for (const saved of [100, 200, 300, 500, 'all']) {
+    const state = Center.parseCenterState(`?center=1&centerScope=rank&centerRange=${saved}`);
+    assert.equal(String(state.range), String(saved));
+  }
+  // 默认值不回写 URL；非默认值可回写，便于分享与刷新后保留
+  assert.equal('centerRange' in Center.centerParamsFor(fresh), false);
+  const manual = Center.parseCenterState('?center=1&centerScope=rank&centerRange=500');
+  assert.equal(Center.centerParamsFor(manual).centerRange, '500');
+  // 「核心库内全部有排名」仅作为可选范围存在
+  assert.ok(Range.RANGE_OPTIONS.includes('all'));
+  assert.equal(Range.RANGE_LABELS.all, '核心库内全部有排名');
+});
+
+test('range: 核心名单降级 / 跨赛季提示文案', () => {
+  assert.equal(Range.coreNoticeText(null), '');
+  assert.equal(Range.coreNoticeText({}), '');
+  assert.equal(Range.coreNoticeText({ coreStatus: { source: 'core', degraded: false } }), '');
+  assert.match(
+    Range.coreNoticeText({
+      coreStatus: { source: 'previous', degraded: true, reason: 'core_file_missing' },
+    }),
+    /核心名单降级：当前使用上一份有效核心名单/
+  );
+  assert.match(
+    Range.coreNoticeText({
+      coreStatus: {
+        source: 'base_list',
+        degraded: true,
+        reason: 'core_unavailable_using_base_list',
+      },
+    }),
+    /已验证的精简基础名单/
+  );
+  assert.match(
+    Range.coreNoticeText({ coreStatus: { source: 'unavailable', degraded: true } }),
+    /核心名单暂不可用/
+  );
+  assert.match(
+    Range.coreNoticeText({
+      coreStatus: {
+        source: 'core',
+        degraded: false,
+        crossSeason: true,
+        projectionSeason: 2027,
+        rookieRankLimit: 500,
+        rolledIn: 3,
+      },
+    }),
+    /跨赛季投影：已并入 2027 赛季前 500 名已验证新秀 3 人/
   );
 });

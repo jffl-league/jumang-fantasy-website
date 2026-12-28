@@ -1334,12 +1334,18 @@
       const colspan = base ? 6 : 8;
       const keepFocus = captureBodyFocus();
       if (!matchedRows.length) {
+        const notListed = '当前核心名单未收录：';
+        const missNote = '未收录不代表 ESPN 无此球员，也不代表未被选中。';
         const emptyText = base
           ? model.rows.length
-            ? '没有符合条件的基础名单条目。可调整筛选，或点击「清空条件」恢复完整基础名单。'
+            ? uiState.query
+              ? `${notListed}没有符合条件的基础名单条目。可调整筛选，或点击「清空条件」恢复完整基础名单。${missNote}`
+              : '没有符合条件的基础名单条目。可调整筛选，或点击「清空条件」恢复完整基础名单。'
             : '基础名单为空：当前只读数据源没有可展示条目。'
           : model.rows.length
-            ? '没有找到符合条件的球员。可调整筛选，或点击「清空条件」恢复完整名录。'
+            ? uiState.query
+              ? `${notListed}没有找到符合条件的球员。可调整筛选，或点击「清空条件」恢复完整名录。${missNote}`
+              : '没有找到符合条件的球员。可调整筛选，或点击「清空条件」恢复完整名录。'
             : '名录为空：当前索引暂无球员记录。';
         body.innerHTML = `<tr><td colspan="${colspan}" class="empty-state center-empty">${esc(emptyText)}</td></tr>`;
         restoreBodyFocus(keepFocus);
@@ -1656,13 +1662,20 @@
       if (refs.summary) {
         if (scope === SCOPE_RECAP) {
           refs.summary.textContent = uiState.query
-            ? `选秀复盘搜索：${uiState.query}（实际选中与未选中分列，未选中不写入成交记录）`
+            ? `选秀复盘核心名单搜索：${uiState.query}（实际选中与未选中分列，未选中不写入成交记录）`
             : '2026 选秀复盘 · 仅实际选秀记录 · 精英盟按总顺位 / 工资帽盟按成交顺序与成交价';
         } else {
           refs.summary.textContent = uiState.query
-            ? `2027 快照全库搜索：${uiState.query}（含范围外 / 未排名）`
-            : '2027 选秀排名快照 · 默认前 400 · 可切换范围或搜索全库';
+            ? `2027 快照核心名单搜索：${uiState.query}（仅核心名单内球员，范围外 / 未排名已标注）`
+            : '2027 选秀排名快照 · 默认前 400 · 可切换范围或搜索核心名单';
         }
+        // 核心名单降级 / 跨赛季提示：仅在有提示时追加，不改变既有默认文案
+        const coreDoc = scope === SCOPE_RECAP ? latestRecap.doc : latestSnapshot.doc;
+        const coreNotice =
+          rangeMod && typeof rangeMod.coreNoticeText === 'function'
+            ? rangeMod.coreNoticeText(coreDoc)
+            : '';
+        if (coreNotice) refs.summary.textContent = `${refs.summary.textContent}｜${coreNotice}`;
       }
       renderHighlightNote([]);
       updateClearButtons(scope);

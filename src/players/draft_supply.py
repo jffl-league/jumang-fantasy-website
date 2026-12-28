@@ -15,6 +15,7 @@ import re
 import threading
 import unicodedata
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,8 @@ SNAPSHOT_ROUTE = "/data/center/draft-snapshot-2027.json"
 RECAP_SCHEMA = "wb04b3-recap-1"
 SNAPSHOT_QUERY_SCHEMA = "wb04b3-snapshot-query-1"
 RECAP_FILE_NAME = "draft-recap-2026.json"
+CORE_FILE_NAME = "core-roster.json"
+CORE_SCHEMA = "wb04b31-core-roster-1"
 RECAP_SEASON = 2026
 SNAPSHOT_SEASON = 2027
 SNAPSHOT_SURFACE = "public-center"
@@ -97,6 +100,8 @@ DRAFT_RESULT_FIELDS: tuple[str, ...] = (
 )
 
 _CACHE_LOCK = threading.Lock()
+_CORE_FILE_CACHE: dict[tuple[str, int, int], dict[str, Any] | None] = {}
+_BASE_LIST_FILE_CACHE: dict[tuple[str, int, int], dict[str, Any] | None] = {}
 _RECAP_FILE_CACHE: dict[tuple[str, int, int], tuple[dict[str, Any], str]] = {}
 _ATLAS_MAP_CACHE: dict[tuple[str, int, int], dict[str, str]] = {}
 # 渲染后的响应按环境 / 联盟 / 赛季 / 版本隔离
@@ -310,6 +315,275 @@ def _public_reconciliation(raw: Any) -> dict[str, Any]:
     }
 
 
+def _core_doc_info(doc: Any) -> dict[str, Any] | None:
+    """核心名单最小有效性校验（schema/赛季/成员/ESPN ID 非空/计数一致/发布授权）。"""
+    if not isinstance(doc, Mapping) or doc.get("schema") != CORE_SCHEMA:
+        return None
+    season = doc.get("season")
+    if not isinstance(season, int) or isinstance(season, bool):
+        return None
+    members = doc.get("members")
+    if not isinstance(members, list) or not members:
+        return None
+    ids: set[str] = set()
+    for item in members:
+        if not isinstance(item, Mapping):
+            return None
+        espn = str(item.get("espnId") or "").strip()
+        if espn:
+            ids.add(espn)
+        key = str(item.get("playerKey") or "").strip()
+        if key.startswith("espn:"):
+            ids.add(key[len("espn:") :])
+    if len(ids) != len(members):
+        return None
+    counts = doc.get("counts")
+    if isinstance(counts, Mapping):
+        member_count = counts.get("members")
+        if isinstance(member_count, int) and not isinstance(member_count, bool):
+            if member_count != len(members):
+                return None
+    # 正式发布授权：排名来源未发布/未获授权（对齐 G2/G3）时，含仅排名成员的名单不得对外提供
+    from src.players import core_roster as _core_roster
+
+    if _core_roster.publish_authorization_problems(doc):
+        return None
+    policy_raw = doc.get("policy")
+    policy: Mapping[str, Any] = policy_raw if isinstance(policy_raw, Mapping) else {}
+    raw_limit = policy.get("topRankedLimit")
+    limit = (
+        raw_limit
+        if isinstance(raw_limit, int) and not isinstance(raw_limit, bool) and raw_limit > 0
+        else 500
+    )
+    plan = str(doc.get("plan") or policy.get("plan") or "")
+    return {
+        "ids": frozenset(ids),
+        "season": season,
+        "topLimit": limit,
+        "plan": plan or None,
+        "members": len(ids),
+    }
+
+
+def _read_core_info(path: Path | str | None) -> tuple[dict[str, Any] | None, str, str]:
+    """读取核心名单；返回 (info, signature, error)。error ∈ missing/invalid/''。"""
+    if path is None or not str(path).strip():
+        return None, "absent", "missing"
+    target = Path(path)
+    try:
+        if target.is_symlink():
+            return None, "symlink", "invalid"
+        stat = target.stat()
+    except OSError:
+        return None, "missing", "missing"
+    sig = f"{int(stat.st_mtime_ns)}:{int(stat.st_size)}"
+    cache_key = (str(target.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
+    with _CACHE_LOCK:
+        if cache_key in _CORE_FILE_CACHE:
+            return _CORE_FILE_CACHE[cache_key], sig, ""
+    try:
+        doc = json.loads(target.read_bytes().decode("utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        with _CACHE_LOCK:
+            _CORE_FILE_CACHE[cache_key] = None
+        return None, sig, "invalid"
+    info = _core_doc_info(doc)
+    with _CACHE_LOCK:
+        _CORE_FILE_CACHE[cache_key] = info
+    return info, sig, "" if info is not None else "invalid"
+
+
+def _base_list_fallback_info(path: Path | str | None) -> tuple[dict[str, Any] | None, str]:
+    """已验证的精简基础名单：必须带 core_roster 来源与一致的 coreRoster 排除元数据。"""
+    if path is None or not str(path).strip():
+        return None, "absent"
+    target = Path(path)
+    try:
+        if target.is_symlink():
+            return None, "symlink"
+        stat = target.stat()
+    except OSError:
+        return None, "missing"
+    sig = f"{int(stat.st_mtime_ns)}:{int(stat.st_size)}"
+    cache_key = (str(target.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
+    with _CACHE_LOCK:
+        if cache_key in _BASE_LIST_FILE_CACHE:
+            return _BASE_LIST_FILE_CACHE[cache_key], sig
+    info: dict[str, Any] | None = None
+    try:
+        doc = json.loads(target.read_bytes().decode("utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        doc = None
+    if isinstance(doc, Mapping) and doc.get("schema") == "wb04a-base-list-1":
+        rows = doc.get("rows")
+        sources = doc.get("sources")
+        exclusions = doc.get("exclusions") if isinstance(doc.get("exclusions"), Mapping) else {}
+        core_meta = exclusions.get("coreRoster") if isinstance(exclusions, Mapping) else None
+        has_core_source = isinstance(sources, list) and any(
+            isinstance(item, Mapping) and item.get("type") == "core_roster" for item in sources
+        )
+        season = doc.get("season")
+        if (
+            isinstance(rows, list)
+            and rows
+            and isinstance(core_meta, Mapping)
+            and has_core_source
+            and isinstance(season, int)
+            and not isinstance(season, bool)
+            and core_meta.get("publishedRows") == len(rows)
+            and core_meta.get("publishable") is True
+        ):
+            ids: set[str] = set()
+            valid_rows = True
+            for row in rows:
+                if not isinstance(row, Mapping):
+                    valid_rows = False
+                    break
+                espn = str(row.get("espnId") or "").strip()
+                key = str(row.get("playerKey") or "").strip()
+                if not espn and key.startswith("espn:"):
+                    espn = key[len("espn:") :]
+                if not espn:
+                    valid_rows = False
+                    break
+                ids.add(espn)
+            if valid_rows and ids:
+                policy_raw = core_meta.get("policy")
+                policy: Mapping[str, Any] = policy_raw if isinstance(policy_raw, Mapping) else {}
+                raw_limit = policy.get("topRankedLimit")
+                limit = (
+                    raw_limit
+                    if isinstance(raw_limit, int)
+                    and not isinstance(raw_limit, bool)
+                    and raw_limit > 0
+                    else 500
+                )
+                info = {
+                    "ids": frozenset(ids),
+                    "season": season,
+                    "topLimit": limit,
+                    "plan": str(core_meta.get("plan") or "") or None,
+                    "members": len(ids),
+                }
+    with _CACHE_LOCK:
+        _BASE_LIST_FILE_CACHE[cache_key] = info
+    return info, sig
+
+
+@dataclass(frozen=True)
+class CoreMembership:
+    ids: frozenset[str] | None
+    signature: str
+    source: str
+    degraded: bool
+    reason: str | None
+    season: int | None
+    top_limit: int
+    plan: str | None
+    members: int
+
+    def status(self) -> dict[str, Any] | None:
+        if self.source == "legacy":
+            return None
+        return {
+            "source": self.source,
+            "degraded": self.degraded,
+            "reason": self.reason,
+            "season": self.season,
+            "topRankedLimit": self.top_limit,
+            "plan": self.plan,
+            "members": self.members,
+        }
+
+
+def resolve_core_membership(
+    core_roster_path: Path | str | None,
+    *,
+    previous_core_path: Path | str | None = None,
+    base_list_path: Path | str | None = None,
+) -> CoreMembership:
+    """解析核心名单：主文件 → 上一份有效核心名单 → 已验证精简基础名单 → 不可用。
+
+    ``core_roster_path is None`` 表示未配置核心模式（兼容旧调用，保持 legacy_pool）；
+    一旦传入路径（即使文件缺失）即视为已启用核心模式，绝不再自动回落 10,960 全量池。
+    """
+    if core_roster_path is None or not str(core_roster_path).strip():
+        return CoreMembership(None, "", "legacy", False, None, None, 500, None, 0)
+    primary = Path(core_roster_path)
+    info, sig, err = _read_core_info(primary)
+    if info is not None:
+        return CoreMembership(
+            info["ids"],
+            f"core:{sig}",
+            "core",
+            False,
+            None,
+            info["season"],
+            info["topLimit"],
+            info["plan"],
+            info["members"],
+        )
+    previous = (
+        Path(previous_core_path)
+        if previous_core_path
+        else primary.with_name(f"{primary.stem}.prev{primary.suffix or '.json'}")
+    )
+    prev_info, prev_sig, _ = _read_core_info(previous)
+    if prev_info is not None:
+        return CoreMembership(
+            prev_info["ids"],
+            f"previous:{prev_sig}",
+            "previous",
+            True,
+            "core_file_missing" if err == "missing" else "core_file_invalid",
+            prev_info["season"],
+            prev_info["topLimit"],
+            prev_info["plan"],
+            prev_info["members"],
+        )
+    base_target = Path(base_list_path) if base_list_path else primary.parent / "base-list.json"
+    base_info, base_sig = _base_list_fallback_info(base_target)
+    if base_info is not None:
+        return CoreMembership(
+            base_info["ids"],
+            f"base_list:{base_sig}",
+            "base_list",
+            True,
+            "core_unavailable_using_base_list",
+            base_info["season"],
+            base_info["topLimit"],
+            base_info["plan"],
+            base_info["members"],
+        )
+    return CoreMembership(
+        None,
+        f"unavailable:{err}:{sig}",
+        "unavailable",
+        True,
+        "core_roster_unavailable",
+        None,
+        500,
+        None,
+        0,
+    )
+
+
+def load_core_members(
+    core_roster_path: Path | str | None,
+    *,
+    previous_core_path: Path | str | None = None,
+    base_list_path: Path | str | None = None,
+) -> tuple[frozenset[str] | None, str]:
+    """兼容辅助：返回有效核心成员集合与签名；核心不可用时返回 (None, signature)。"""
+    membership = resolve_core_membership(
+        core_roster_path,
+        previous_core_path=previous_core_path,
+        base_list_path=base_list_path,
+    )
+    return membership.ids, membership.signature
+
+
 def _recap_unavailable(reason: str, league: str | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "schema": RECAP_SCHEMA,
@@ -330,8 +604,17 @@ def load_recap_payload(
     env_name: str,
     league: str | None,
     query: str | None = None,
+    core_roster_path: Path | str | None = None,
+    previous_core_path: Path | str | None = None,
+    base_list_path: Path | str | None = None,
 ) -> tuple[dict[str, Any], str | None]:
-    """读取并返回单个联盟的 2026 复盘（已白名单化与按需搜索）。"""
+    """读取并返回单个联盟的 2026 复盘（已白名单化与按需搜索）。
+
+    核心模式（传入 ``core_roster_path``）下按 主核心名单 → 上一有效核心 → 已验证精简
+    基础名单 的顺序解析成员；三者都不可用时禁用全库检索但实际选中事件照常返回，
+    绝不再回落到 10,960 全量池。实际选中事件永远按真实记录返回，不因核心名单删除、
+    重排或改价。
+    """
     root_path = Path(root)
     slug, league_id = resolve_league(root_path, league)
     q_raw = str(query or "")
@@ -345,6 +628,18 @@ def load_recap_payload(
         signature, source_doc, raw_sha = _load_recap_source(path)
     except FileNotFoundError:
         return _recap_unavailable("recap_not_provided", slug), None
+    membership = resolve_core_membership(
+        core_roster_path,
+        previous_core_path=previous_core_path,
+        base_list_path=base_list_path,
+    )
+    core_ids = membership.ids
+    core_sig = membership.signature
+    pool_scope = (
+        "core"
+        if core_ids is not None
+        else ("unavailable" if membership.source != "legacy" else "legacy_pool")
+    )
     cache_key = (
         str(root_path.resolve()),
         str(Path(draft_data_dir).resolve()),
@@ -352,6 +647,7 @@ def load_recap_payload(
         slug,
         signature,
         q,
+        core_sig,
     )
     with _CACHE_LOCK:
         cached = _RECAP_PAYLOAD_CACHE.get(cache_key)
@@ -367,13 +663,26 @@ def load_recap_payload(
         raise DraftDataError("recap_league_mapping_mismatch")
     pool = source_doc.get("searchPool")
     pool_map: dict[str, Mapping[str, Any]] = {}
-    pool_available = isinstance(pool, list) and len(pool) > 0
-    if isinstance(pool, list):
-        for item in pool:
-            if isinstance(item, Mapping):
-                pid = str(item.get("sourcePlayerId") or "").strip()
-                if pid:
-                    pool_map[pid] = item
+    pool_list = (
+        [item for item in pool if isinstance(item, Mapping)] if isinstance(pool, list) else []
+    )
+    if core_ids is not None:
+        pool_list = [
+            item for item in pool_list if str(item.get("sourcePlayerId") or "").strip() in core_ids
+        ]
+    elif membership.source != "legacy":
+        # 核心名单不可用且无精简基础名单：不得以全量池兜底公开检索
+        pool_list = []
+    for item in pool_list:
+        pid = str(item.get("sourcePlayerId") or "").strip()
+        if pid:
+            pool_map[pid] = item
+    pool_available = (
+        isinstance(pool, list)
+        and len(pool) > 0
+        and (core_ids is None or len(pool_map) > 0)
+        and (membership.source == "legacy" or core_ids is not None)
+    )
     atlas_map = _atlas_id_map(root_path)
     raw_events = [ev for ev in (raw_league.get("events") or []) if isinstance(ev, Mapping)]
     tokens = _query_tokens(q)
@@ -404,6 +713,9 @@ def load_recap_payload(
         "league": slug,
         "leagues": {slug: league_out},
     }
+    core_status = membership.status()
+    if core_status is not None:
+        payload["coreStatus"] = core_status
     if query_active:
         drafted = {str(ev.get("espnPlayerId") or "") for ev in events_all if ev.get("espnPlayerId")}
         unselected: list[dict[str, Any]] = []
@@ -429,6 +741,10 @@ def load_recap_payload(
             "unselectedTotal": unselected_total,
             "unselected": unselected,
             "poolAvailable": pool_available,
+            "scope": pool_scope,
+            "poolSize": len(pool_map),
+            "degraded": membership.degraded,
+            "source": membership.source,
         }
     compact = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     etag = f'"{_sha256_text(compact)[:32]}"'
@@ -484,6 +800,25 @@ def _public_snapshot_row(row: Mapping[str, Any], allowed_market: set[str]) -> di
     return out
 
 
+def _validated_rookie_rank_ids(rows: Sequence[Mapping[str, Any]], limit: int) -> set[str]:
+    """当季已验证的 Top N 排名球员：ID/姓名/位置/资格/排名均完整有效，才可自动准入。"""
+    out: set[str] = set()
+    for row in rows:
+        rank = row.get("displayRank")
+        if not isinstance(rank, int) or isinstance(rank, bool) or rank < 1 or rank > limit:
+            continue
+        pid = str(row.get("sourcePlayerId") or "").strip()
+        name = str(row.get("name") or "").strip()
+        position = str(row.get("position") or "").strip()
+        eligible = row.get("eligiblePositions")
+        if not pid or not name or not position:
+            continue
+        if not isinstance(eligible, list) or not [str(p) for p in eligible if str(p).strip()]:
+            continue
+        out.add(pid)
+    return out
+
+
 def load_snapshot_payload(
     *,
     root: Path | str,
@@ -492,8 +827,19 @@ def load_snapshot_payload(
     league: str | None,
     source: str | None = None,
     scoring: str | None = None,
+    core_roster_path: Path | str | None = None,
+    previous_core_path: Path | str | None = None,
+    base_list_path: Path | str | None = None,
 ) -> tuple[dict[str, Any], str | None, int]:
-    """按联盟/赛季调用 query_snapshot；返回 (payload, etag, http_status)。"""
+    """按联盟/赛季调用 query_snapshot；返回 (payload, etag, http_status)。
+
+    核心模式下按 主核心名单 → 上一有效核心 → 已验证精简基础名单 解析成员：
+    - 与快照同赛季：按核心名单投影；
+    - 跨赛季（如 2026 核心过滤 2027 快照）：不得用上一年度名单排除当季已验证的
+      Top N 排名新秀，按“原核心延续 ∪ 当季 Top N”自动准入投影；
+    - 核心不可用且无精简基础名单：返回空行并标注降级，不暴露全量名单。
+    旧调用未传 ``core_roster_path`` 时保持原有全量投影兼容。
+    """
     root_path = Path(root)
     slug, league_id = resolve_league(root_path, league)
     source_id = str(source).strip() if isinstance(source, str) and source.strip() else None
@@ -501,6 +847,13 @@ def load_snapshot_payload(
     for label, value in (("source", source_id), ("scoring", scoring_profile)):
         if value is not None and (len(value) > 64 or any(ord(ch) < 32 for ch in value)):
             raise DraftDataError(f"invalid_{label}")
+    membership = resolve_core_membership(
+        core_roster_path,
+        previous_core_path=previous_core_path,
+        base_list_path=base_list_path,
+    )
+    core_ids = membership.ids
+    core_sig = membership.signature
     result = snapshot_mod.query_snapshot(
         db_path,
         season=SNAPSHOT_SEASON,
@@ -561,11 +914,48 @@ def load_snapshot_payload(
         }
         return payload, None, 200
     allowed_market = _allowed_market_fields(header_raw)
-    rows = [
+    raw_rows = [
         _public_snapshot_row(row, allowed_market)
         for row in (result.get("rows") or [])
         if isinstance(row, Mapping)
     ]
+    total_rows = len(raw_rows)
+    core_status: dict[str, Any] | None = membership.status()
+    cross_season = False
+    if membership.source == "legacy":
+        rows = raw_rows
+        applied = False
+    elif membership.source == "unavailable" or core_ids is None:
+        rows = []
+        applied = True
+    else:
+        cross_season = membership.season is not None and membership.season < SNAPSHOT_SEASON
+        if cross_season:
+            limit = membership.top_limit if membership.top_limit > 0 else 500
+            rookie_ids = _validated_rookie_rank_ids(raw_rows, limit)
+            effective_ids = set(core_ids) | rookie_ids
+            rows = [
+                row for row in raw_rows if str(row.get("sourcePlayerId") or "") in effective_ids
+            ]
+            if core_status is not None:
+                core_status = {
+                    **core_status,
+                    "crossSeason": True,
+                    "projectionSeason": SNAPSHOT_SEASON,
+                    "rookieRankLimit": limit,
+                    "rolledIn": len(rookie_ids - set(core_ids)),
+                }
+        else:
+            rows = [row for row in raw_rows if str(row.get("sourcePlayerId") or "") in core_ids]
+            if core_status is not None:
+                core_status = {**core_status, "crossSeason": False}
+        applied = True
+    core_scope = {
+        "applied": applied,
+        "totalRows": total_rows,
+        "visibleRows": len(rows),
+        "excludedRows": total_rows - len(rows),
+    }
     draft_results = []
     for item in result.get("draftResults") or []:
         if isinstance(item, Mapping):
@@ -584,9 +974,12 @@ def load_snapshot_payload(
         "header": header,
         "recordCount": int(result.get("recordCount") or 0),
         "marketRecordCount": int(result.get("marketRecordCount") or 0),
+        "coreScope": core_scope,
         "rows": rows,
         "draftResults": draft_results,
     }
+    if core_status is not None:
+        payload["coreStatus"] = core_status
     cache_key = (
         str(root_path.resolve()),
         str(Path(db_path).resolve()),
@@ -598,6 +991,7 @@ def load_snapshot_payload(
         tuple(sorted(allowed_market)),
         source_id,
         scoring_profile,
+        core_sig,
     )
     with _CACHE_LOCK:
         cached = _SNAPSHOT_PAYLOAD_CACHE.get(cache_key)
