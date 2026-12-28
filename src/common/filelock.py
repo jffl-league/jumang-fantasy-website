@@ -19,25 +19,32 @@ if sys.platform != "win32":  # pragma: no cover - platform branch
         _POSIX_LOCK = (_fcntl, _fcntl.LOCK_EX, _fcntl.LOCK_UN, _fcntl.LOCK_NB)
 
 
-def _windows_lock(fh: IO[Any], *, unlock: bool) -> bool:
-    import msvcrt
-
-    mode = msvcrt.LK_UNLCK if unlock else msvcrt.LK_NBLCK
-    try:
-        fh.seek(0)
-        if not unlock and fh.read(1) == (b"" if _is_binary(fh) else ""):
-            fh.seek(0, 2)
-            fh.write(b"0" if _is_binary(fh) else "0")
-            fh.flush()
-        fh.seek(0)
-        msvcrt.locking(fh.fileno(), mode, 1)
-    except OSError:
-        return False
-    return True
-
-
 def _is_binary(fh: IO[Any]) -> bool:
     return "b" in str(getattr(fh, "mode", ""))
+
+
+if sys.platform == "win32":  # pragma: no cover - platform branch
+
+    def _windows_lock(fh: IO[Any], *, unlock: bool) -> bool:
+        import msvcrt
+
+        mode = msvcrt.LK_UNLCK if unlock else msvcrt.LK_NBLCK
+        try:
+            fh.seek(0)
+            if not unlock and fh.read(1) == (b"" if _is_binary(fh) else ""):
+                fh.seek(0, 2)
+                fh.write(b"0" if _is_binary(fh) else "0")
+                fh.flush()
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), mode, 1)
+        except OSError:
+            return False
+        return True
+
+else:  # pragma: no cover - platform branch
+
+    def _windows_lock(fh: IO[Any], *, unlock: bool) -> bool:
+        return False
 
 
 def try_acquire_exclusive(fh: IO[Any]) -> bool:
