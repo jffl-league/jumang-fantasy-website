@@ -17,6 +17,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from src.common.config import clean_subprocess_env, load_league_config
+from src.common.filelock import release_lock, try_acquire_exclusive
 from src.common.io import atomic_write
 from src.common.logging import collect_runtime_secrets
 from src.common.protocol import redact
@@ -28,11 +29,6 @@ from src.pbp.nflverse import (
     probe_release_etag,
     resolve_pbp_cache_dir,
 )
-
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None  # type: ignore[assignment]
 
 ET_TZ = ZoneInfo("America/New_York")
 BJT_TZ = ZoneInfo("Asia/Shanghai")
@@ -343,21 +339,11 @@ def _file_lock(lock_path: Path):
     fh = lock_path.open("a+", encoding="utf-8")
     acquired = False
     try:
-        if fcntl is not None:
-            try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                acquired = True
-            except BlockingIOError:
-                acquired = False
-        else:
-            acquired = True
+        acquired = try_acquire_exclusive(fh)
         yield acquired
     finally:
-        if acquired and fcntl is not None:
-            try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
+        if acquired:
+            release_lock(fh)
         fh.close()
 
 

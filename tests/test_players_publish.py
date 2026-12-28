@@ -966,3 +966,131 @@ class PublishSeasonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PublishPlayersPoolTests(_FixtureCase):
+    """B1：显式球员池合并、损坏/缺文件供应与失败保留上一有效版本。"""
+
+    def _pool_doc(self, *, season: int = 2026) -> dict[str, Any]:
+        return {
+            "schema": "wb04b3-pool-1",
+            "generatedAt": "2026-12-17T00:00:00Z",
+            "season": season,
+            "usage": "offline_only",
+            "source": {"fetchedAt": "2026-12-16T23:00:00Z"},
+            "counts": {
+                "rawRows": 2,
+                "excludedRows": 0,
+                "exclusionReasons": {},
+                "uniqueEntities": 2,
+                "ranked": 0,
+                "unranked": 2,
+            },
+            "rows": [
+                {
+                    "sourcePlayerId": "3001",
+                    "name": "Synthetic Pool WR",
+                    "position": "WR",
+                    "eligiblePositions": ["WR"],
+                    "teamAtRead": "BUF",
+                    "proTeamId": 2,
+                    "entityType": "player",
+                    "rankStatus": "unranked",
+                    "displayRank": None,
+                },
+                {
+                    "sourcePlayerId": "-16001",
+                    "name": "Synthetic Pool D/ST",
+                    "position": "DST",
+                    "eligiblePositions": ["DST"],
+                    "teamAtRead": "NE",
+                    "proTeamId": 17,
+                    "entityType": "team_entity",
+                    "rankStatus": "unranked",
+                    "displayRank": None,
+                },
+            ],
+        }
+
+    def test_explicit_valid_pool_merges_and_route_serves_full_document(self) -> None:
+        pool_doc = self._pool_doc()
+        result = self._publish(players_pool=pool_doc)
+        self.assertEqual(result["status"], "published", result)
+        self.assertEqual(result["counts"]["all"], 6)
+        doc = self._doc()
+        self.assertEqual(publish.validate_candidate_document(doc, expected_season=2026), [])
+        by_key = {row["playerKey"]: row for row in doc["rows"]}
+        self.assertEqual(by_key["espn:3001"]["status"], "base_only")
+        self.assertEqual(by_key["espn:3001"]["evidence"], [base_list.SOURCE_ESPN_POOL])
+        self.assertEqual(by_key["DST:NE"]["entityType"], "team_entity")
+        self.assertEqual(by_key["DST:NE"]["team"], "NE")
+        pool_source = next(s for s in doc["sources"] if s["type"] == base_list.SOURCE_ESPN_POOL)
+        self.assertEqual(pool_source["id"], base_list.SOURCE_ESPN_POOL)
+        self.assertEqual(doc["exclusions"]["espnPool"]["addedToBaseList"], 2)
+
+        app = fx.make_app(self.repo, self.ws["site"], self.runtime)
+        status, headers, body = fx.asgi_get(app, "/data/center/base-list.json")
+        self.assertEqual(status, 200)
+        served = json.loads(body)
+        self.assertEqual(len(served["rows"]), 6)
+        self.assertEqual(served["dataVersion"], doc["dataVersion"])
+        self.assertIn("etag", headers)
+
+    def test_missing_and_corrupt_published_files_return_404_then_recover(self) -> None:
+        clean = self.base / "clean_runtime"
+        clean.mkdir()
+        app_clean = fx.make_app(self.repo, self.ws["site"], clean)
+        status_clean, _, _ = fx.asgi_get(app_clean, "/data/center/base-list.json")
+        self.assertEqual(status_clean, 404)
+
+        self.assertEqual(self._publish()["status"], "published")
+        active = self._active()
+        valid_bytes = active.read_bytes()
+        active.write_bytes(b"{not-json")
+        app = fx.make_app(self.repo, self.ws["site"], self.runtime)
+        status_corrupt, _, _ = fx.asgi_get(app, "/data/center/base-list.json")
+        self.assertEqual(status_corrupt, 404)
+
+        # 损坏后重新发布应恢复为有效名单，且失败批次不会把文件覆盖为空/空壳
+        repaired = self._publish()
+        self.assertEqual(repaired["status"], "published")
+        status_ok, _, body = fx.asgi_get(app, "/data/center/base-list.json")
+        self.assertEqual(status_ok, 200)
+        self.assertEqual(len(json.loads(body)["rows"]), 4)
+        self.assertNotEqual(active.read_bytes(), valid_bytes[:0])
+
+    def test_invalid_pool_keeps_previous_valid_publish(self) -> None:
+        self.assertEqual(self._publish()["status"], "published")
+        before = self._doc()
+        before_raw = self._active().read_bytes()
+
+        bad_parse = self.base / "pool_corrupt.json"
+        bad_parse.write_text("{broken", encoding="utf-8")
+        kept1 = self._publish(players_pool=bad_parse)
+        self.assertEqual(kept1["status"], "kept_previous")
+        self.assertEqual(kept1["reason"], "players_pool_unreadable")
+        self.assertEqual(self._active().read_bytes(), before_raw)
+
+        wrong_season = self._pool_doc(season=2025)
+        kept2 = self._publish(players_pool=wrong_season)
+        self.assertEqual(kept2["status"], "kept_previous")
+        self.assertEqual(kept2["reason"], "players_pool_season_mismatch")
+        self.assertEqual(self._active().read_bytes(), before_raw)
+
+        bad_rows = self._pool_doc()
+        bad_rows["rows"] = [bad_rows["rows"][0], dict(bad_rows["rows"][0])]
+        kept3 = self._publish(players_pool=bad_rows)
+        self.assertEqual(kept3["status"], "kept_previous")
+        self.assertTrue(kept3["reason"].startswith("players_pool_invalid:"))
+        self.assertEqual(self._doc()["dataVersion"], before["dataVersion"])
+        self.assertEqual(self._active().read_bytes(), before_raw)
+
+    def test_without_explicit_pool_does_not_merge(self) -> None:
+        result = self._publish()
+        self.assertEqual(result["status"], "published")
+        doc = self._doc()
+        self.assertEqual(len(doc["rows"]), 4)
+        self.assertFalse(
+            any(source.get("type") == base_list.SOURCE_ESPN_POOL for source in doc["sources"])
+        )
+        self.assertNotIn("espn:3001", {row["playerKey"] for row in doc["rows"]})

@@ -115,7 +115,7 @@
           <h1 id="center-title">球员数据中心 · 基础列表</h1>
           <p class="center-sub">
             只读球员资料 · 图鉴球员按当前联盟赛季得分排名 · 基础名单仅展示已核实身份与资料状态 ·
-            不含 ADP、持有率、拍卖价或预计得分
+            2026 选秀复盘仅展示实际选秀记录 · 2027 选秀排名快照未录入时显示空态 · 不含 ADP 建议或持有率
           </p>
         </div>
 
@@ -123,43 +123,54 @@
           正在读取图鉴索引…
         </div>
 
-        <div
-          id="center-scope-tabs"
-          class="center-scope-tabs"
-          role="group"
-          aria-label="数据范围切换"
-        ></div>
+        <div class="center-toolbar" role="toolbar" aria-label="球员数据中心工具栏">
+          <div
+            id="center-scope-tabs"
+            class="center-scope-tabs"
+            role="group"
+            aria-label="数据中心模式与信息视图"
+          ></div>
 
-        <div class="center-controls" role="search" aria-label="筛选球员">
-          <label class="search center-search">
-            <span aria-hidden="true">⌕</span>
-            <input
-              id="center-search"
-              type="search"
-              placeholder="搜索姓名 / 球队 / 位置（多词用空格分隔）"
-              aria-label="搜索球员姓名、球队或位置"
-              autocomplete="off"
-            />
-          </label>
-          <select id="center-team" class="atlas-select center-team" aria-label="按球队筛选">
-            <option value="ALL">全部球队</option>
-          </select>
-          <button
-            type="button"
-            id="center-clear-search"
-            class="button ghost center-clear"
-            data-center-action="clear-search"
-          >
-            清空搜索
-          </button>
-          <button
-            type="button"
-            id="center-clear-all"
-            class="button ghost center-clear"
-            data-center-action="clear-all"
-          >
-            清空条件
-          </button>
+          <div class="center-controls" role="search" aria-label="筛选球员">
+            <label class="search center-search">
+              <span aria-hidden="true">⌕</span>
+              <input
+                id="center-search"
+                type="search"
+                placeholder="搜索姓名 / 位置 / 球队"
+                aria-label="搜索球员姓名、位置或球队"
+                autocomplete="off"
+              />
+            </label>
+            <select id="center-team" class="atlas-select center-team" aria-label="按球队筛选">
+              <option value="ALL">全部球队</option>
+            </select>
+            <button
+              type="button"
+              id="center-clear-search"
+              class="button ghost center-clear"
+              data-center-action="clear-search"
+            >
+              清空搜索
+            </button>
+            <button
+              type="button"
+              id="center-clear-all"
+              class="button ghost center-clear"
+              data-center-action="clear-all"
+            >
+              清空条件
+            </button>
+            <button
+              type="button"
+              id="center-compare-toggle"
+              class="button ghost center-compare-toggle"
+              data-center-action="compare-toggle"
+              aria-expanded="false"
+            >
+              多人对比（0/4）
+            </button>
+          </div>
         </div>
 
         <div
@@ -190,7 +201,7 @@
           <div id="center-sources-body" class="center-sources-body"></div>
         </details>
 
-        <div class="center-table-wrap">
+        <div id="center-table-wrap" class="center-table-wrap">
           <table class="center-table" aria-label="球员数据中心：图鉴球员 / 基础名单只读列表">
             <thead>
               <tr id="center-head-row">
@@ -303,6 +314,10 @@
             <tbody id="center-body"></tbody>
           </table>
         </div>
+
+        <div id="center-recap-panel" class="center-recap-panel" hidden></div>
+        <div id="center-compare-tray" class="center-compare-tray" hidden></div>
+        <div id="center-base-detail" class="center-base-detail" hidden></div>
       </section>
 
       <section id="atlas-controls" class="atlas-controls" aria-label="筛选与检索">

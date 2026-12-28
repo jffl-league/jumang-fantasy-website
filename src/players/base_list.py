@@ -20,6 +20,7 @@ BASE_LIST_SCHEMA = "wb04a-base-list-1"
 SOURCE_ATLAS = "atlas_index"
 SOURCE_ROSTER = "league_roster_snapshot"
 SOURCE_PARQUET = "nflverse_players_parquet"
+SOURCE_ESPN_POOL = "espn_player_pool"
 MARKET_ARCHIVE_NOTE = (
     "W13 ESPN 市场归档未纳入基础名单：不展示 ADP、持有率、拍卖价或预计得分，"
     "也不参与当前图鉴计分，不得标注为今日更新"
@@ -418,14 +419,217 @@ def build_base_list_from_registry(
     return payload
 
 
+def _recount_rows(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    status = Counter(str(row.get("status") or "") for row in rows)
+    return {
+        "all": len(rows),
+        "atlas": status.get("atlas", 0),
+        "baseOnly": status.get("base_only", 0),
+        "dst": status.get("team_entity", 0),
+        "personal": status.get("atlas", 0) + status.get("base_only", 0),
+        "missingPosition": sum(1 for row in rows if row.get("positionMissing")),
+        "freeAgentTeam": sum(1 for row in rows if row.get("teamState") == "free_agent"),
+        "missingTeam": sum(1 for row in rows if row.get("teamState") == "missing"),
+    }
+
+
+def _pool_source_entry(
+    base_doc: Mapping[str, Any], pool_doc: Mapping[str, Any], added: int
+) -> dict[str, Any]:
+    slugs: list[str] = []
+    shared_label = ""
+    for source in base_doc.get("sources") or []:
+        if not isinstance(source, Mapping):
+            continue
+        if source.get("type") == SOURCE_ROSTER:
+            for slug in source.get("appliesTo") or []:
+                if isinstance(slug, str) and slug and slug not in slugs:
+                    slugs.append(slug)
+        if not shared_label and source.get("appliesToLabel"):
+            shared_label = str(source.get("appliesToLabel"))
+    raw_source = pool_doc.get("source")
+    pool_source: Mapping[str, Any] = raw_source if isinstance(raw_source, Mapping) else {}
+    raw_counts = pool_doc.get("counts")
+    counts: Mapping[str, Any] = raw_counts if isinstance(raw_counts, Mapping) else {}
+    observed_at = str(pool_source.get("fetchedAt") or "").strip() or None
+    entities = counts.get("uniqueEntities", len(pool_doc.get("rows") or []))
+    return {
+        "id": SOURCE_ESPN_POOL,
+        "type": SOURCE_ESPN_POOL,
+        "label": "ESPN 赛季球员池（seasons/players · 全量合格实体）",
+        "appliesTo": slugs,
+        "appliesToLabel": shared_label or "全部已配置联盟",
+        "season": pool_doc.get("season", base_doc.get("season")),
+        "weeks": [],
+        "week": None,
+        "coverage": f"合格实体 {entities} 人（本次补齐 {added} 人）",
+        "observedAt": observed_at,
+        "timeNote": None if observed_at else "时间未提供",
+        "note": (
+            "仅用于球员身份、位置与 NFL 球队等基础资料补齐（含未排名、新秀、无图鉴球员与 32 支 D/ST）；"
+            "不展示选秀排名、ADP、参考价或成交价，也不作为图鉴入选门槛"
+        ),
+    }
+
+
+def merge_pool_into_base_list(
+    base_doc: Mapping[str, Any],
+    pool_doc: Mapping[str, Any],
+    *,
+    generated_at: str | None = None,
+) -> dict[str, Any]:
+    """把全量球员池按 ESPN ID 合并进基础名单（不按姓名猜配、不改写既有已核实行）。"""
+    if base_doc.get("schema") != BASE_LIST_SCHEMA:
+        raise ValueError("base_list_schema_mismatch")
+    pool_schema = pool_doc.get("schema")
+    if pool_schema not in (None, "wb04b3-pool-1"):
+        raise ValueError("pool_schema_mismatch")
+    rows = [dict(row) for row in (base_doc.get("rows") or []) if isinstance(row, Mapping)]
+    by_espn: dict[str, dict[str, Any]] = {
+        str(row.get("espnId")): row for row in rows if str(row.get("espnId") or "")
+    }
+    by_key: dict[str, dict[str, Any]] = {str(row.get("playerKey") or ""): row for row in rows}
+    added = 0
+    enriched = 0
+    skipped: Counter[str] = Counter()
+    for prow in pool_doc.get("rows") or []:
+        if not isinstance(prow, Mapping):
+            skipped["not_object"] += 1
+            continue
+        espn_id = str(prow.get("sourcePlayerId") or prow.get("espnId") or "").strip()
+        if not espn_id:
+            skipped["missing_id"] += 1
+            continue
+        existing = by_espn.get(espn_id)
+        if existing is not None:
+            evidence = list(existing.get("evidence") or [])
+            if SOURCE_ESPN_POOL not in evidence:
+                existing["evidence"] = [*evidence, SOURCE_ESPN_POOL]
+                enriched += 1
+            continue
+        name = str(prow.get("name") or "").strip() or f"ESPN {espn_id}"
+        primary = str(prow.get("position") or "").strip().upper()
+        team = str(prow.get("teamAtRead") or "").strip().upper()
+        entity_type = str(prow.get("entityType") or "player")
+        if entity_type == "team_entity" or primary == "DST":
+            if not team:
+                skipped["dst_missing_team_code"] += 1
+                continue
+            key = f"DST:{team}"
+            if key in by_key:
+                existing = by_key[key]
+                evidence = list(existing.get("evidence") or [])
+                if SOURCE_ESPN_POOL not in evidence:
+                    existing["evidence"] = [*evidence, SOURCE_ESPN_POOL]
+                    enriched += 1
+                if not existing.get("espnId"):
+                    existing["espnId"] = espn_id
+                continue
+            row: dict[str, Any] = {
+                "playerKey": key,
+                "entityType": "team_entity",
+                "status": "team_entity",
+                "hasAtlas": False,
+                "name": name,
+                "position": "D/ST",
+                "rawPosition": "D/ST",
+                "positionMissing": False,
+                "positionNote": None,
+                "team": team,
+                "teamState": "active",
+                "teamNote": None,
+                "espnId": espn_id,
+                "gsisId": None,
+                "atlasId": None,
+                "atlasRank": None,
+                "evidence": [SOURCE_ESPN_POOL],
+            }
+        else:
+            key = f"espn:{espn_id}"
+            if key in by_key:
+                skipped["duplicate_key"] += 1
+                continue
+            position = primary
+            missing_position = not position
+            pro_team_id = prow.get("proTeamId")
+            if team:
+                team_state = "active"
+                team_note: str | None = None
+            elif pro_team_id in (0, None):
+                team_state = "free_agent"
+                team_note = "ESPN 未登记球队"
+            else:
+                team_state = "missing"
+                team_note = "ESPN 球队未提供"
+            row = {
+                "playerKey": key,
+                "entityType": "player",
+                "status": "base_only",
+                "hasAtlas": False,
+                "name": name,
+                "position": position,
+                "rawPosition": position,
+                "positionMissing": missing_position,
+                "positionNote": "未提供位置" if missing_position else None,
+                "team": team,
+                "teamState": team_state,
+                "teamNote": team_note,
+                "espnId": espn_id,
+                "gsisId": None,
+                "atlasId": None,
+                "atlasRank": None,
+                "evidence": [SOURCE_ESPN_POOL],
+            }
+        rows.append(row)
+        by_espn[espn_id] = row
+        by_key[key] = row
+        added += 1
+    rows.sort(key=lambda row: (identity.normalize_name(row.get("name")), str(row.get("playerKey"))))
+    pool_source_entry = _pool_source_entry(base_doc, pool_doc, added)
+    sources = [
+        dict(source) for source in (base_doc.get("sources") or []) if isinstance(source, Mapping)
+    ]
+    sources = [source for source in sources if source.get("type") != SOURCE_ESPN_POOL]
+    sources.append(pool_source_entry)
+    exclusions = dict(base_doc.get("exclusions") or {})
+    raw_pool_counts = pool_doc.get("counts")
+    pool_counts: Mapping[str, Any] = raw_pool_counts if isinstance(raw_pool_counts, Mapping) else {}
+    exclusions["espnPool"] = {
+        "rawRows": pool_counts.get("rawRows"),
+        "excludedRows": pool_counts.get("excludedRows"),
+        "exclusionReasons": pool_counts.get("exclusionReasons"),
+        "uniqueEntities": pool_counts.get("uniqueEntities"),
+        "rankedCount": pool_counts.get("ranked"),
+        "unrankedCount": pool_counts.get("unranked"),
+        "addedToBaseList": added,
+        "enrichedExistingRows": enriched,
+        "skipped": dict(sorted(skipped.items())),
+    }
+    payload: dict[str, Any] = {
+        "schema": BASE_LIST_SCHEMA,
+        "generatedAt": generated_at or base_doc.get("generatedAt"),
+        "season": base_doc.get("season"),
+        "week": base_doc.get("week"),
+        "weekLabel": base_doc.get("weekLabel"),
+        "scope": base_doc.get("scope") or "verified_identity",
+        "counts": _recount_rows(rows),
+        "sources": sources,
+        "exclusions": exclusions,
+        "rows": rows,
+    }
+    payload["dataVersion"] = compute_data_version(payload)
+    return payload
+
+
 def build_base_list(
     repo_root: Path | str,
     *,
     players_parquet: Path | str | None = None,
     generated_at: str | None = None,
     season: int | None = None,
+    players_pool: Mapping[str, Any] | Path | str | None = None,
 ) -> dict[str, Any]:
-    """读取本地仓库数据构建基础名单；只读、零网络。"""
+    """读取本地仓库数据构建基础名单；只读、零网络。可选合并 ESPN 全量球员池。"""
     root = Path(repo_root)
     atlas = registry.load_atlas(root)
     registry_doc = registry.build_registry(
@@ -433,7 +637,15 @@ def build_base_list(
         players_parquet=Path(players_parquet) if players_parquet else None,
         season=season,
     )
-    return build_base_list_from_registry(registry_doc, atlas=atlas, generated_at=generated_at)
+    doc = build_base_list_from_registry(registry_doc, atlas=atlas, generated_at=generated_at)
+    if players_pool is not None:
+        pool_doc = (
+            json.loads(Path(players_pool).read_text(encoding="utf-8-sig"))
+            if isinstance(players_pool, (str, Path))
+            else players_pool
+        )
+        doc = merge_pool_into_base_list(doc, pool_doc, generated_at=generated_at)
+    return doc
 
 
 def validate_base_list(doc: Mapping[str, Any]) -> list[str]:
@@ -466,4 +678,5 @@ def validate_base_list(doc: Mapping[str, Any]) -> list[str]:
 
 
 def serialize_base_list(doc: Mapping[str, Any]) -> str:
-    return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+    """紧凑序列化：全量池合并后仍控制在发布体积上限内（约 3.9MB / 1.1 万实体）。"""
+    return json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n"

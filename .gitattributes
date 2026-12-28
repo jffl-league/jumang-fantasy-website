@@ -1,2 +1,5 @@
 # 独立静态资源模块要求逐字节原样分发（含 .md/.css/.js/.webp），禁止换行符转换
 preview-fusion/modules/nfl-intel/** -text
+
+# PBP 快照按原始字节哈希校验（manifest.snapshotSha256），禁止 CRLF 转换
+preview-fusion/data/pbp-snapshot.json -text

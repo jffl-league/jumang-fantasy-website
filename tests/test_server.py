@@ -232,7 +232,9 @@ class TestFastApiServer(unittest.TestCase):
                 ensure_ascii=False,
             )
             disk_sha = hashlib.sha256(pretty_snapshot.encode("utf-8")).hexdigest()
-            (data_dir / "pbp-snapshot.json").write_text(pretty_snapshot, encoding="utf-8")
+            (data_dir / "pbp-snapshot.json").write_text(
+                pretty_snapshot, encoding="utf-8", newline="\n"
+            )
             (data_dir / "pbp-manifest.json").write_text(
                 json.dumps(
                     {

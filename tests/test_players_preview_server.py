@@ -9,7 +9,12 @@ import threading
 import unittest
 from pathlib import Path
 
-from src.players.preview_server import BASE_LIST_ROUTE, create_server
+from src.players.preview_server import (
+    BASE_LIST_ROUTE,
+    RECAP_ROUTE,
+    SNAPSHOT_ROUTE,
+    create_server,
+)
 
 
 class PreviewServerTests(unittest.TestCase):
@@ -35,8 +40,20 @@ class PreviewServerTests(unittest.TestCase):
             server.server_close()  # type: ignore[attr-defined]
         self._tmp.cleanup()
 
-    def _start(self, *, data_dir: Path | str | None = None) -> tuple[str, int]:
-        server = create_server(self.dist, port=0, data_dir=data_dir)
+    def _start(
+        self,
+        *,
+        data_dir: Path | str | None = None,
+        recap_file: Path | str | None = None,
+        snapshot_file: Path | str | None = None,
+    ) -> tuple[str, int]:
+        server = create_server(
+            self.dist,
+            port=0,
+            data_dir=data_dir,
+            recap_file=recap_file,
+            snapshot_file=snapshot_file,
+        )
         self.servers.append(server)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -110,6 +127,28 @@ class PreviewServerTests(unittest.TestCase):
         status, _, body = self._request(host, port, "GET", BASE_LIST_ROUTE)
         self.assertEqual(status, 404)
         self.assertIn("not provisioned", body.decode("utf-8"))
+
+    def test_unmounted_recap_and_snapshot_return_plain_404(self) -> None:
+        host, port = self._start()
+        for path, label in ((RECAP_ROUTE, "draft recap"), (SNAPSHOT_ROUTE, "draft snapshot")):
+            with self.subTest(path=path):
+                status, headers, body = self._request(host, port, "GET", path)
+                self.assertEqual(status, 404)
+                self.assertIn("text/plain", headers.get("content-type", ""))
+                self.assertIn(f"{label} not provisioned", body.decode("utf-8"))
+
+    def test_provisioned_recap_route_serves_json_with_no_store(self) -> None:
+        recap = self.data_dir / "recap.json"
+        recap.write_text(json.dumps({"schema": "wb04b3-recap-1"}), encoding="utf-8")
+        host, port = self._start(recap_file=recap)
+        status, headers, body = self._request(host, port, "GET", RECAP_ROUTE)
+        self.assertEqual(status, 200)
+        self.assertIn("application/json", headers.get("content-type", ""))
+        self.assertEqual(headers.get("cache-control"), "no-store")
+        self.assertEqual(json.loads(body.decode("utf-8"))["schema"], "wb04b3-recap-1")
+        status, _, body = self._request(host, port, "GET", SNAPSHOT_ROUTE)
+        self.assertEqual(status, 404)
+        self.assertIn("draft snapshot not provisioned", body.decode("utf-8"))
 
     def test_directory_listing_is_disabled(self) -> None:
         (self.dist / "empty").mkdir()

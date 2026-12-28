@@ -609,7 +609,7 @@ test('renderRowMarkup builds safe original-atlas links without trial params', ()
     },
     { league: 'rookie' }
   );
-  assert.match(noImage, /<span class="avatar" aria-hidden="true"><span>A<\/span><\/span>/);
+  assert.match(noImage, /<span class="avatar avatar-empty" aria-hidden="true"><\/span>/);
   assert.match(noImage, /class="center-row is-unranked"/);
   assert.match(noImage, /<td class="c-bye">—<\/td>/);
 });
@@ -1919,11 +1919,16 @@ test('app center=1 base scope loads on first switch only and renders read-only r
   assert.match(tyreekRow, />FA</);
   assert.match(tyreekRow, /自由球员；nflverse 历史名录：MIA/);
 
-  // both Byron Young rows are independent and unlinked (base_only in fixture)
-  assert.ok(rowHtml(body, '00-0039137'));
-  assert.ok(rowHtml(body, '00-0038978'));
-  assert.doesNotMatch(body, /data-center-player-id="00-0039137"/);
-  assert.doesNotMatch(body, /data-center-player-id="00-0038978"/);
+  // both Byron Young rows remain independent (base_only in fixture); non-atlas rows open a base summary, not an atlas link
+  const byronRams = rowHtml(body, '00-0039137');
+  const byronEagles = rowHtml(body, '00-0038978');
+  assert.match(byronRams, /data-center-action="base-detail" data-center-player-id="00-0039137"/);
+  assert.match(byronEagles, /data-center-action="base-detail" data-center-player-id="00-0038978"/);
+  assert.notEqual(byronRams, byronEagles);
+  assert.doesNotMatch(
+    body,
+    /data-center-action="player"[^>]*00-0039137|00-0039137[^>]*data-center-action="player"/
+  );
 
   const sources = h.el('center-sources-body').innerHTML;
   assert.match(sources, /来源类型：图鉴索引/);
@@ -2183,4 +2188,227 @@ test('app center=1 base scope keeps rules retry separate from base retry', async
   assert.equal(baseCalls, 2);
   assert.equal(h.el('center-error').hidden, true);
   assert.match(h.el('center-body').innerHTML, /Joe Burrow/);
+});
+
+test('draft mode controller: 两级视图、按需比较勾选、托盘显示姓名位置与渐进渲染', () => {
+  const harness = createCenterHarness({
+    initial: {
+      scope: 'recap',
+      league: 'elite',
+      positions: [],
+      query: '',
+      sortKey: 'rank',
+      sortDir: 'asc',
+    },
+  });
+  const rows = [];
+  for (let i = 1; i <= 300; i += 1) {
+    rows.push({
+      sourcePlayerId: `p${i}`,
+      name: `Prospect ${i}`,
+      position: i % 2 ? 'QB' : 'WR',
+      eligiblePositions: [i % 2 ? 'QB' : 'WR'],
+      teamAtCaptured: 'CIN',
+      rawRank: i,
+      displayRank: i,
+      adp: i === 1 ? 0 : null,
+      referencePrice: null,
+      currency: 'USD',
+    });
+  }
+  const recapDoc = {
+    schema: 'wb04b3-recap-1',
+    state: 'ok',
+    leagues: {
+      elite: {
+        leagueId: '101',
+        name: '精英盟',
+        draftType: 'SNAKE',
+        pickCount: 2,
+        teamCount: 2,
+        rounds: 1,
+        reconciliation: { reconciled: true, diffs: [] },
+        events: [
+          {
+            sourceEventId: 'e1',
+            sourceOrder: 1,
+            overallPickNumber: 1,
+            roundId: 1,
+            roundPickNumber: 1,
+            playerName: 'Bijan Robinson',
+            position: 'RB',
+            teamName: 'Team One',
+            espnPlayerId: '1',
+            hasAtlas: false,
+          },
+          {
+            sourceEventId: 'e2',
+            sourceOrder: 2,
+            overallPickNumber: 2,
+            roundId: 1,
+            roundPickNumber: 2,
+            playerName: 'JaMarr Chase',
+            position: 'WR',
+            teamName: 'Team Two',
+            espnPlayerId: '2',
+            hasAtlas: false,
+          },
+        ],
+      },
+    },
+  };
+  const updateDraft = (scope) => {
+    harness.ctrl.update({
+      index: sampleIndex(),
+      league: 'elite',
+      leagueName: '精英盟',
+      rulesState: 'ready',
+      rulesMode: 'snapshot',
+      recap: { status: 'ready', doc: recapDoc },
+      snapshot: {
+        status: 'ready',
+        doc: {
+          schema: 'wb04b3-snapshot-query-1',
+          state: 'ok',
+          snapshotId: 'snap-1',
+          header: {
+            season: 2027,
+            leagueId: '101',
+            draftType: 'SNAKE',
+            scoringProfile: 'PPR_1QB',
+            capturedAtUTC: '2027-08-01T10:00:00Z',
+            sourceAsOf: '2027-08-01T09:00:00Z',
+            displayScope: { surfaces: ['public-center'], fields: ['displayRank', 'adp'] },
+          },
+          rows,
+        },
+      },
+    });
+    harness.click({ 'data-center-action': 'scope', 'data-center-scope': scope });
+  };
+
+  updateDraft('recap');
+  const tabs = harness.el('center-scope-tabs').innerHTML;
+  assert.match(tabs, /data-center-action="mode" data-center-mode="draft" aria-pressed="true"/);
+  assert.match(tabs, /data-center-mode="season" aria-pressed="false"/);
+  assert.match(tabs, /data-center-scope="recap" aria-pressed="true"/);
+  assert.match(tabs, /data-center-scope="rank" aria-pressed="false"/);
+  assert.match(harness.el('center-recap-panel').innerHTML, /Bijan Robinson/);
+  // 比较托盘关闭时不显示左侧勾选框
+  assert.doesNotMatch(harness.el('center-recap-panel').innerHTML, /compare-check/);
+  harness.click({ 'data-center-action': 'compare-toggle' });
+  assert.equal(harness.el('center-compare-tray').hidden, false);
+  harness.click({
+    'data-center-action': 'compare-check',
+    'data-base-key': 'espn:1',
+    'data-name': 'Bijan Robinson',
+    'data-pos': 'RB',
+  });
+  assert.match(harness.el('center-recap-panel').innerHTML, /data-center-action="compare-check"/);
+  assert.match(harness.el('center-compare-tray').innerHTML, /Bijan Robinson/);
+  assert.match(harness.el('center-compare-tray').textContent, /Bijan Robinson（RB）/);
+  assert.doesNotMatch(harness.el('center-compare-tray').textContent, /espn:1/);
+  harness.click({ 'data-center-action': 'clear-compare' });
+  assert.doesNotMatch(harness.el('center-compare-tray').textContent, /Bijan Robinson/);
+  harness.click({ 'data-center-action': 'close-compare' });
+  assert.equal(harness.el('center-compare-tray').hidden, true);
+
+  // 2027 排名：默认渐进渲染前 120 行，DOM 不一次生成 300 行；滚动后追加
+  harness.click({ 'data-center-action': 'scope', 'data-center-scope': 'rank' });
+  const rankHtml = harness.el('center-recap-panel').innerHTML;
+  assert.match(rankHtml, /蛇形选秀设置/);
+  assert.match(rankHtml, /data-snake-pick="5"[^>]*>第 5 轮 · #65/);
+  const rowCount = (rankHtml.match(/center-snapshot-row/g) || []).length;
+  assert.ok(rowCount > 0 && rowCount <= 120, `expected <=120 rows, got ${rowCount}`);
+  assert.match(rankHtml, /data-progressive-more="true"/);
+  assert.match(rankHtml, /data-snake-line="1"/);
+  assert.match(
+    harness.el('center-scope-tabs').innerHTML,
+    /data-center-scope="rank" aria-pressed="true"/
+  );
+
+  // 切换回赛季模式保留共享搜索与位置筛选
+  harness.search('Prospect');
+  harness.click({ 'data-center-action': 'pos', 'data-center-pos': 'QB' });
+  harness.click({ 'data-center-action': 'mode', 'data-center-mode': 'season' });
+  assert.equal(harness.calls.state.at(-1).centerScope, '');
+  assert.equal(harness.calls.state.at(-1).q, 'Prospect');
+  assert.equal(harness.calls.state.at(-1).pos, 'QB');
+  assert.match(
+    harness.el('center-scope-tabs').innerHTML,
+    /data-center-mode="season" aria-pressed="true"/
+  );
+  assert.match(
+    harness.el('center-scope-tabs').innerHTML,
+    /data-center-scope="atlas" aria-pressed="true"/
+  );
+});
+
+test('app draft mode requests recap by league/q, snapshot by league, and never loads base-list for draft scopes', async () => {
+  const recapDoc = {
+    schema: 'wb04b3-recap-1',
+    state: 'ok',
+    leagues: {
+      salarycap: {
+        leagueId: '1677762573',
+        draftType: 'AUCTION',
+        pickCount: 0,
+        teamCount: 14,
+        rounds: 19,
+        reconciliation: { reconciled: true, diffs: [] },
+        events: [],
+      },
+      elite: {
+        leagueId: '1669256142',
+        draftType: 'SNAKE',
+        pickCount: 0,
+        teamCount: 16,
+        rounds: 21,
+        reconciliation: { reconciled: true, diffs: [] },
+        events: [],
+      },
+    },
+  };
+  const snapDoc = {
+    schema: 'wb04b3-snapshot-query-1',
+    state: 'empty',
+    reason: 'no_snapshot_for_query',
+    rows: [],
+  };
+  const h = createAppHarness({
+    search: '?center=1&league=elite&centerScope=recap&centerLeague=salarycap',
+    fetchHook: async (text) => {
+      if (text.includes('draft-recap-2026.json'))
+        return { ok: true, status: 200, text: async () => JSON.stringify(recapDoc) };
+      if (text.includes('draft-snapshot-2027.json'))
+        return { ok: true, status: 200, text: async () => JSON.stringify(snapDoc) };
+      return null;
+    },
+  });
+  await h.flush();
+  const recapCalls = () => h.fetchCalls.filter((u) => u.includes('draft-recap-2026.json'));
+  assert.equal(recapCalls().length, 1);
+  assert.match(recapCalls()[0], /league=salarycap/);
+  assert.equal(h.fetchCalls.filter((u) => u.includes('center/base-list.json')).length, 0);
+  assert.match(h.el('center-recap-panel').innerHTML, /全盟合计/);
+
+  await h.searchCenter('Josh');
+  await h.flush();
+  assert.ok(recapCalls().some((u) => u.includes('league=salarycap') && u.includes('q=Josh')));
+  assert.equal(h.fetchCalls.filter((u) => u.includes('center/base-list.json')).length, 0);
+
+  // 复盘内切联盟应按新联盟重新请求
+  h.centerClick({
+    'data-center-action': 'recap-league',
+    'data-recap-league': 'elite',
+  });
+  await h.flush();
+  assert.ok(recapCalls().some((u) => u.includes('league=elite')));
+
+  // 切 2027 排名：仅快照请求，按当前联盟；不请求整份基础名单
+  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'rank' });
+  await h.flush();
+  assert.ok(h.fetchCalls.some((u) => u.includes('draft-snapshot-2027.json?league=elite')));
+  assert.equal(h.fetchCalls.filter((u) => u.includes('center/base-list.json')).length, 0);
+  assert.match(h.el('center-recap-panel').innerHTML, /选秀快照尚未录入/);
 });

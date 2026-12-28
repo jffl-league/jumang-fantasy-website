@@ -56,6 +56,7 @@ class ServerConfig:
     pause_file: Path | None = None
     ops_token: str | None = None
     base_list_dir: Path | None = None
+    draft_data_dir: Path | None = None
 
 
 def _resolve_site_dir(root: Path, site_dir: Path | None) -> Path:
@@ -116,6 +117,12 @@ def resolve_server_config(
     )
     raw_base_list_dir = os.environ.get("JFFL_BASE_LIST_DIR", "").strip()
     base_list_dir = Path(raw_base_list_dir).expanduser() if raw_base_list_dir else None
+    raw_draft_dir = os.environ.get("JFFL_DRAFT_DATA_DIR", "").strip()
+    draft_data_dir = (
+        Path(raw_draft_dir).expanduser()
+        if raw_draft_dir
+        else (work_root / "data" / "draft-center" / resolved_env)
+    )
     return ServerConfig(
         root=work_root,
         db_path=resolved_db,
@@ -127,6 +134,7 @@ def resolve_server_config(
         pause_file=pause_file,
         ops_token=resolved_ops_token,
         base_list_dir=base_list_dir,
+        draft_data_dir=draft_data_dir,
     )
 
 
@@ -522,6 +530,121 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
             raise HTTPException(status_code=404, detail="Not found")
         digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
         return _raw_json_response(raw_text, digest, request)
+
+    def _draft_error(
+        status_code: int,
+        reason: str,
+        *,
+        schema: str,
+        league: Any = None,
+    ) -> JSONResponse:
+        payload: dict[str, Any] = {"schema": schema, "state": "error", "reason": reason}
+        if league is not None:
+            payload["league"] = league
+        return JSONResponse(
+            payload,
+            status_code=status_code,
+            headers={"Cache-Control": "no-store", "X-JFFL-Env": config.env_name},
+        )
+
+    def _draft_json(raw_payload: dict[str, Any], etag: str | None, request: Request) -> Response:
+        headers = {"Cache-Control": "no-cache", "X-JFFL-Env": config.env_name}
+        if etag:
+            headers["ETag"] = etag
+            # 条件请求命中同一版本时返回 304，避免重复传输整份复盘 / 快照正文
+            if _etag_matches(request.headers.get("if-none-match"), etag):
+                return Response(status_code=304, headers=headers)
+        raw = json.dumps(raw_payload, ensure_ascii=False, separators=(",", ":"))
+        return Response(content=raw, media_type="application/json; charset=utf-8", headers=headers)
+
+    @app.get("/data/center/draft-recap-2026.json")
+    def draft_recap_2026(
+        request: Request,
+        league: str | None = Query(default=None),
+        q: str | None = Query(default=None),
+    ) -> Response:
+        from src.players import draft_supply
+
+        if league is None or not str(league).strip():
+            return _draft_error(400, "missing_league", schema=draft_supply.RECAP_SCHEMA)
+        if q is not None and len(q) > draft_supply.MAX_QUERY_LENGTH:
+            return _draft_error(
+                400, "query_too_long", schema=draft_supply.RECAP_SCHEMA, league=league
+            )
+        try:
+            payload, etag = draft_supply.load_recap_payload(
+                config.root,
+                draft_data_dir=config.draft_data_dir,
+                env_name=config.env_name,
+                league=league,
+                query=q,
+            )
+        except draft_supply.UnknownLeague:
+            return _draft_error(
+                404, "unknown_league", schema=draft_supply.RECAP_SCHEMA, league=league
+            )
+        except draft_supply.DraftDataError as err:
+            return _draft_error(
+                503,
+                str(err) or "recap_unavailable",
+                schema=draft_supply.RECAP_SCHEMA,
+                league=league,
+            )
+        except Exception:  # noqa: BLE001 - 数据供给失败不回退其他联盟或 200 伪造空态
+            return _draft_error(
+                503, "recap_read_failed", schema=draft_supply.RECAP_SCHEMA, league=league
+            )
+        return _draft_json(payload, etag, request)
+
+    @app.get("/data/center/draft-snapshot-2027.json")
+    def draft_snapshot_2027(
+        request: Request,
+        league: str | None = Query(default=None),
+        source: str | None = Query(default=None),
+        scoring: str | None = Query(default=None),
+    ) -> Response:
+        from src.players import draft_supply
+
+        if league is None or not str(league).strip():
+            return _draft_error(400, "missing_league", schema=draft_supply.SNAPSHOT_QUERY_SCHEMA)
+        try:
+            payload, etag, status_code = draft_supply.load_snapshot_payload(
+                root=config.root,
+                db_path=config.db_path,
+                env_name=config.env_name,
+                league=league,
+                source=source,
+                scoring=scoring,
+            )
+        except draft_supply.UnknownLeague:
+            return _draft_error(
+                404,
+                "unknown_league",
+                schema=draft_supply.SNAPSHOT_QUERY_SCHEMA,
+                league=league,
+            )
+        except draft_supply.DraftDataError as err:
+            return _draft_error(
+                503,
+                str(err) or "snapshot_unavailable",
+                schema=draft_supply.SNAPSHOT_QUERY_SCHEMA,
+                league=league,
+            )
+        except Exception:  # noqa: BLE001
+            return _draft_error(
+                503,
+                "snapshot_read_failed",
+                schema=draft_supply.SNAPSHOT_QUERY_SCHEMA,
+                league=league,
+            )
+        if status_code != 200:
+            return _draft_error(
+                status_code,
+                str(payload.get("reason") or "snapshot_unavailable"),
+                schema=draft_supply.SNAPSHOT_QUERY_SCHEMA,
+                league=league,
+            )
+        return _draft_json(payload, etag, request)
 
     @app.get("/data/{slug}/{filename}")
     def data_league_compat(slug: str, filename: str, request: Request) -> Response:

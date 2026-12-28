@@ -22,14 +22,10 @@ from pathlib import Path
 from typing import Any, TypeGuard
 
 from src.common.config import load_dotenv_if_present
+from src.common.filelock import release_lock, try_acquire_exclusive
 from src.common.io import atomic_write, sha256_file
 from src.pbp import nflverse
 from src.players import base_list, registry
-
-try:  # pragma: no cover - platform branch
-    import fcntl
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None  # type: ignore[assignment]
 
 BASE_LIST_FILENAME = "base-list.json"
 BASE_LIST_SCHEMA = base_list.BASE_LIST_SCHEMA
@@ -44,7 +40,12 @@ LOG_RELPATH = ("logs", "base_list_publish.jsonl")
 LOG_MAX_BYTES = 2 * 1024 * 1024
 
 ALLOWED_EVIDENCE = frozenset(
-    {base_list.SOURCE_ATLAS, base_list.SOURCE_ROSTER, base_list.SOURCE_PARQUET}
+    {
+        base_list.SOURCE_ATLAS,
+        base_list.SOURCE_ROSTER,
+        base_list.SOURCE_PARQUET,
+        base_list.SOURCE_ESPN_POOL,
+    }
 )
 TOP_LEVEL_KEYS = frozenset(
     {
@@ -565,37 +566,6 @@ def _result(
     return payload
 
 
-def _try_lock(fh: Any) -> None:
-    if fcntl is not None:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return
-    if sys.platform != "win32":
-        raise RuntimeError("File locking unavailable")
-    import msvcrt  # pragma: no cover - Windows
-
-    fh.seek(0)
-    if fh.read(1) == b"":
-        fh.write(b"0")
-        fh.flush()
-    fh.seek(0)
-    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-
-
-def _unlock(fh: Any) -> None:
-    if fcntl is not None:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-        return
-    if sys.platform != "win32":
-        raise RuntimeError("File locking unavailable")
-    import msvcrt  # pragma: no cover - Windows
-
-    try:
-        fh.seek(0)
-        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-    except OSError:
-        pass
-
-
 @contextmanager
 def _publish_lock(lock_path: Path, wait_seconds: float) -> Iterator[bool]:
     fh: Any = None
@@ -605,14 +575,12 @@ def _publish_lock(lock_path: Path, wait_seconds: float) -> Iterator[bool]:
         fh = lock_path.open("a+b")
         deadline = time.monotonic() + max(0.0, wait_seconds)
         while True:
-            try:
-                _try_lock(fh)
+            if try_acquire_exclusive(fh):
                 acquired = True
                 break
-            except (BlockingIOError, OSError):
-                if time.monotonic() >= deadline:
-                    break
-                time.sleep(LOCK_POLL_SECONDS)
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(LOCK_POLL_SECONDS)
     except OSError:
         acquired = False
     try:
@@ -620,10 +588,7 @@ def _publish_lock(lock_path: Path, wait_seconds: float) -> Iterator[bool]:
     finally:
         if fh is not None:
             if acquired:
-                try:
-                    _unlock(fh)
-                except OSError:
-                    pass
+                release_lock(fh)
             try:
                 fh.close()
             except OSError:
@@ -662,6 +627,33 @@ def _write_publish_log(
         pass
 
 
+def _validate_players_pool(
+    players_pool: Mapping[str, Any] | Path | str | None,
+    *,
+    season: int,
+) -> Mapping[str, Any] | None:
+    """显式传入的球员池须通过池合同校验且赛季一致；未传时保持既有合法来源，不自动合并。"""
+    if players_pool is None:
+        return None
+    from src.players import pool as pool_mod
+
+    if isinstance(players_pool, (str, Path)):
+        try:
+            doc = json.loads(Path(players_pool).read_text(encoding="utf-8-sig"))
+        except Exception as err:  # noqa: BLE001
+            raise InputRejected("players_pool_unreadable", season) from err
+    else:
+        doc = players_pool
+    if not isinstance(doc, Mapping):
+        raise InputRejected("players_pool_not_object", season)
+    problems = pool_mod.validate_pool_doc(doc)
+    if problems:
+        raise InputRejected(f"players_pool_invalid:{problems[0]}", season)
+    if doc.get("season") != season:
+        raise InputRejected("players_pool_season_mismatch", season)
+    return doc
+
+
 def _publish_locked(
     root: Path,
     *,
@@ -671,6 +663,7 @@ def _publish_locked(
     now_dt: datetime,
     max_age_hours: float | None,
     forbidden_names: Sequence[str],
+    players_pool: Mapping[str, Any] | Path | str | None = None,
 ) -> dict[str, Any]:
     if active_path.is_symlink():
         return _result("failed", reason="published_file_symlink", target_season=None)
@@ -688,11 +681,13 @@ def _publish_locked(
         )
         warnings = list(batch["warnings"])
         hashes_before = dict(batch["inputHashes"])
+        pool_doc = _validate_players_pool(players_pool, season=batch["season"])
         candidate = base_list.build_base_list(
             root,
             players_parquet=parquet_path,
             generated_at=_iso_seconds(now_dt),
             season=batch["season"],
+            players_pool=pool_doc,
         )
         for path_text, digest in hashes_before.items():
             input_path = Path(path_text)
@@ -864,8 +859,13 @@ def publish_base_list(
     now: datetime | None = None,
     max_age_hours: float | None = None,
     lock_wait_seconds: float | None = None,
+    players_pool: Mapping[str, Any] | Path | str | None = None,
 ) -> dict[str, Any]:
-    """生成并原子发布基础名单；任何失败都不抛出，返回结构化状态并写脱敏日志。"""
+    """生成并原子发布基础名单；任何失败都不抛出，返回结构化状态并写脱敏日志。
+
+    ``players_pool`` 默认 None（不合并全量池）；只有显式传入通过校验且赛季一致的
+    球员池文档/路径时才合并，未获许可时保持既有合法来源。
+    """
     root_path = Path(root)
     now_dt = _utc_now(now)
     env_label = (
@@ -907,6 +907,7 @@ def publish_base_list(
                 now_dt=now_dt,
                 max_age_hours=max_age_hours,
                 forbidden_names=forbidden_names,
+                players_pool=players_pool,
             )
         else:
             previous_doc, _state = _read_existing(
@@ -952,6 +953,11 @@ def _build_parser() -> Any:
     parser.add_argument("--root", required=True, help="工作区根目录")
     parser.add_argument("--env-name", default=None, help="环境标识（prod / dev）")
     parser.add_argument("--parquet", default=None, help="可选本地 players.parquet 路径")
+    parser.add_argument(
+        "--players-pool",
+        default=None,
+        help="可选：显式传入通过校验的全量球员池 JSON（默认不合并）",
+    )
     return parser
 
 
@@ -965,7 +971,12 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     root = Path(args.root).resolve()
     load_dotenv_if_present(root)
-    result = publish_after_sync(root, env_name=args.env_name, parquet=args.parquet)
+    result = publish_after_sync(
+        root,
+        env_name=args.env_name,
+        parquet=args.parquet,
+        players_pool=args.players_pool,
+    )
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 

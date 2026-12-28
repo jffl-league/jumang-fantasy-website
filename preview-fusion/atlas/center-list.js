@@ -22,6 +22,15 @@
   const baseMod =
     root.JFFLAtlasCenterBase ||
     (typeof require === 'function' ? require('./center-base.js') : null);
+  const rangeMod =
+    root.JFFLAtlasCenterRange ||
+    (typeof require === 'function' ? require('./center-range.js') : null);
+  const followMod =
+    root.JFFLAtlasCenterFollow ||
+    (typeof require === 'function' ? require('./center-follow.js') : null);
+  const recapMod =
+    root.JFFLAtlasCenterRecap ||
+    (typeof require === 'function' ? require('./center-recap.js') : null);
 
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
   const SALARYCAP_LEAGUE = 'salarycap';
@@ -66,6 +75,11 @@
 
   const SCOPE_ATLAS = 'atlas';
   const SCOPE_BASE = 'base';
+  const SCOPE_RECAP = 'recap';
+  const SCOPE_RANK = 'rank';
+  const PANEL_SCOPES = [SCOPE_RECAP, SCOPE_RANK];
+  const RECAP_LEAGUES = ['elite', 'salarycap'];
+  const DEFAULT_RANGE = rangeMod ? rangeMod.DEFAULT_RANGE : 400;
   const BASE_POS_ORDER = [...POS_ORDER, 'D/ST'];
   const BASE_COLUMNS = [
     {
@@ -97,11 +111,66 @@
   const SORT_KEYS = [...new Set([...COLUMN_KEYS, ...BASE_SORT_KEYS])];
 
   function normalizeScope(scope) {
-    return scope === SCOPE_BASE ? SCOPE_BASE : SCOPE_ATLAS;
+    if (scope === SCOPE_BASE) return SCOPE_BASE;
+    if (scope === SCOPE_RECAP) return SCOPE_RECAP;
+    if (scope === SCOPE_RANK) return SCOPE_RANK;
+    return SCOPE_ATLAS;
+  }
+
+  function isPanelScope(scope) {
+    return PANEL_SCOPES.includes(scope);
+  }
+
+  function normalizeRecapLeague(value) {
+    const raw = String(value ?? '')
+      .trim()
+      .toLowerCase();
+    return RECAP_LEAGUES.includes(raw) ? raw : 'elite';
+  }
+
+  function normalizePriceSort(value) {
+    const raw = String(value ?? '')
+      .trim()
+      .toLowerCase();
+    return raw === 'asc' || raw === 'desc' ? raw : '';
+  }
+
+  function normalizeDisplayRange(value) {
+    return rangeMod ? rangeMod.normalizeRange(value) : DEFAULT_RANGE;
   }
 
   function normalizeBaseFilter(value) {
     return baseMod ? baseMod.normalizeBaseFilter(value) : 'all';
+  }
+
+  const SNAKE_DEFAULT = { teams: 16, slot: 1, rounds: 5, jump: 1 };
+  const SNAPSHOT_PAGE = 120;
+
+  function normalizeRecapRound(value) {
+    const num = Number(String(value ?? '').trim());
+    return Number.isInteger(num) && num > 0 ? String(num) : '';
+  }
+
+  function normalizeRecapTeam(value) {
+    return String(value ?? '')
+      .trim()
+      .replace(/\s+/g, ' ');
+  }
+
+  function normalizeBidBound(value) {
+    if (value === '' || value === null || value === undefined) return null;
+    const num = Number(value);
+    return Number.isFinite(num) && num >= 0 ? num : null;
+  }
+
+  function normalizeSnakeState(raw) {
+    const source = raw && typeof raw === 'object' ? raw : {};
+    const out = { ...SNAKE_DEFAULT };
+    for (const key of Object.keys(SNAKE_DEFAULT)) {
+      const num = Number(source[key]);
+      if (Number.isInteger(num) && num >= 1) out[key] = num;
+    }
+    return out;
   }
 
   function columnsForScope(scope) {
@@ -122,6 +191,20 @@
 
   function normalizePositionsForScope(raw, scope) {
     if (scope === SCOPE_BASE && baseMod) return baseMod.normalizeBasePositions(raw);
+    if (scope === SCOPE_RANK || scope === SCOPE_RECAP) {
+      const list = Array.isArray(raw) ? raw : [raw];
+      const chosen = new Set();
+      for (const item of list) {
+        for (const part of String(item ?? '').split(',')) {
+          const pos = part.trim().toUpperCase();
+          if (pos === 'D/ST' || pos === 'DST') chosen.add('D/ST');
+          else if (POS_ORDER.includes(pos)) chosen.add(pos);
+        }
+      }
+      const ordered = POS_ORDER.filter((pos) => chosen.has(pos));
+      if (chosen.has('D/ST')) ordered.push('D/ST');
+      return ordered;
+    }
     return normalizePositions(raw);
   }
 
@@ -548,8 +631,19 @@
   function parseCenterState(search) {
     const params = typeof search === 'string' ? new URLSearchParams(search) : search;
     const scope = normalizeScope(params?.get?.('centerScope'));
-    const allowedPositions = scope === SCOPE_BASE ? BASE_POS_ORDER : POS_ORDER;
-    const positions = normalizePositionsForScope(params?.get?.('centerPos'), scope);
+    const allowedPositions =
+      scope === SCOPE_BASE
+        ? BASE_POS_ORDER
+        : scope === SCOPE_RECAP
+          ? [...POS_ORDER, 'D/ST']
+          : POS_ORDER;
+    const rawPositions =
+      scope === SCOPE_RANK
+        ? `${params?.get?.('centerPos') || ''},${params?.get?.('pos') || ''}`
+        : scope === SCOPE_RECAP
+          ? params?.get?.('pos') || params?.get?.('centerPos') || ''
+          : params?.get?.('centerPos') || '';
+    const positions = normalizePositionsForScope(rawPositions, scope);
     let chosen = positions;
     if (!chosen.length) {
       const single = String(params?.get?.('pos') || '')
@@ -567,17 +661,36 @@
     const dirRaw = String(params?.get?.('centerDir') || '').trim();
     const sortDir =
       dirRaw === 'asc' || dirRaw === 'desc' ? dirRaw : defaultDirForScope(scope, sortKey);
+    const panel = isPanelScope(scope);
     return {
       scope,
       positions: chosen,
-      team: /^[A-Z0-9]{2,4}$/.test(teamRaw) ? teamRaw : 'ALL',
+      team: !panel && /^[A-Z0-9]{2,4}$/.test(teamRaw) ? teamRaw : 'ALL',
       query: String(params?.get?.('q') || '').trim(),
       sortKey,
       sortDir,
       subPos: 'ALL',
       eligibility:
-        scope === SCOPE_BASE ? [] : normalizeEligibilityCodes(params?.get?.('centerElig') || ''),
+        scope === SCOPE_BASE || panel
+          ? []
+          : normalizeEligibilityCodes(params?.get?.('centerElig') || ''),
       baseFilter: normalizeBaseFilter(params?.get?.('centerBase')),
+      league: normalizeRecapLeague(params?.get?.('centerLeague')),
+      priceSort: scope === SCOPE_RECAP ? normalizePriceSort(params?.get?.('centerPriceSort')) : '',
+      range:
+        scope === SCOPE_RANK ? normalizeDisplayRange(params?.get?.('centerRange')) : DEFAULT_RANGE,
+      round: scope === SCOPE_RECAP ? normalizeRecapRound(params?.get?.('centerRound')) : '',
+      recapTeam: scope === SCOPE_RECAP ? normalizeRecapTeam(params?.get?.('centerRecapTeam')) : '',
+      recapHighlight:
+        scope === SCOPE_RECAP ? normalizeRecapTeam(params?.get?.('centerRecapHighlight')) : '',
+      bidMin: scope === SCOPE_RECAP ? normalizeBidBound(params?.get?.('centerBidMin')) : null,
+      bidMax: scope === SCOPE_RECAP ? normalizeBidBound(params?.get?.('centerBidMax')) : null,
+      snake: normalizeSnakeState({
+        teams: params?.get?.('centerSnakeN'),
+        slot: params?.get?.('centerSnakeS'),
+        rounds: params?.get?.('centerSnakeRounds'),
+        jump: params?.get?.('centerSnakeJump'),
+      }),
     };
   }
 
@@ -586,16 +699,42 @@
     const positions = normalizePositionsForScope(state?.positions, scope);
     const query = String(state?.query ?? '').trim();
     const baseFilter = scope === SCOPE_BASE ? normalizeBaseFilter(state?.baseFilter) : 'all';
+    const panel = isPanelScope(scope);
     const params = {
       pos: positions.length === 1 ? positions[0] : '',
       centerPos: positions.length > 1 ? positions.join(',') : '',
-      centerTeam: state?.team && state.team !== 'ALL' ? String(state.team).toUpperCase() : '',
+      centerTeam:
+        !panel && state?.team && state.team !== 'ALL' ? String(state.team).toUpperCase() : '',
       q: query,
       centerSort: '',
       centerDir: '',
-      centerScope: scope === SCOPE_BASE ? SCOPE_BASE : '',
+      centerScope: scope === SCOPE_ATLAS ? '' : scope,
       centerBase: baseFilter !== 'all' ? baseFilter : '',
     };
+    if (scope === SCOPE_RECAP) {
+      params.centerLeague = normalizeRecapLeague(state?.league);
+      const priceSort = normalizePriceSort(state?.priceSort);
+      if (priceSort) params.centerPriceSort = priceSort;
+      const round = normalizeRecapRound(state?.round);
+      if (round) params.centerRound = round;
+      const recapTeam = normalizeRecapTeam(state?.recapTeam);
+      if (recapTeam) params.centerRecapTeam = recapTeam;
+      const recapHighlight = normalizeRecapTeam(state?.recapHighlight);
+      if (recapHighlight) params.centerRecapHighlight = recapHighlight;
+      const bidMin = normalizeBidBound(state?.bidMin);
+      if (bidMin !== null) params.centerBidMin = String(bidMin);
+      const bidMax = normalizeBidBound(state?.bidMax);
+      if (bidMax !== null) params.centerBidMax = String(bidMax);
+    }
+    if (scope === SCOPE_RANK) {
+      const range = normalizeDisplayRange(state?.range);
+      if (range !== DEFAULT_RANGE) params.centerRange = String(range);
+      const snake = normalizeSnakeState(state?.snake);
+      if (snake.teams !== SNAKE_DEFAULT.teams) params.centerSnakeN = String(snake.teams);
+      if (snake.slot !== SNAKE_DEFAULT.slot) params.centerSnakeS = String(snake.slot);
+      if (snake.rounds !== SNAKE_DEFAULT.rounds) params.centerSnakeRounds = String(snake.rounds);
+      if (snake.jump !== SNAKE_DEFAULT.jump) params.centerSnakeJump = String(snake.jump);
+    }
     const sortKeys = sortableKeysForScope(scope);
     const fallbackSort = defaultSortForScope(scope);
     const sortKey = sortKeys.includes(state?.sortKey) ? state.sortKey : fallbackSort.key;
@@ -604,7 +743,8 @@
       params.centerSort = sortKey;
       params.centerDir = sortDir;
     }
-    const eligibility = scope === SCOPE_BASE ? [] : normalizeEligibilityCodes(state?.eligibility);
+    const eligibility =
+      scope === SCOPE_BASE || panel ? [] : normalizeEligibilityCodes(state?.eligibility);
     if (eligibility.length) params.centerElig = eligibility.join(',');
     return params;
   }
@@ -621,14 +761,17 @@
     return String(rowId ?? '').trim();
   }
 
+  function compareCheckboxMarkup(key, name, pos, opts = {}) {
+    if (!opts.compareOpen) return '';
+    const label = String(name || '该球员').replace(/[<>"&]/g, '');
+    return `<input type="checkbox" class="center-row-check" data-center-action="compare-check" data-base-key="${esc(key)}" data-name="${esc(name || '')}" data-pos="${esc(pos || '')}" aria-label="将${esc(label)}加入对比" ${opts.compared ? 'checked' : ''} />`;
+  }
+
   function renderBaseRowMarkup(row, opts = {}) {
     const highlighted = opts.highlighted ? ' is-highlighted' : '';
     const isAtlas = row.status === 'atlas' && row.hasAtlas;
     const rank = isAtlas && row.atlasRank != null ? String(row.atlasRank) : '—';
-    const initial = String(row.name || '?')
-      .slice(0, 1)
-      .toUpperCase();
-    let nameCell = `<span class="center-player-static" aria-disabled="true" title="${esc(row.statusLabel)}">${esc(row.name || '（未知球员）')}</span>`;
+    let nameCell = `<button type="button" class="center-player-button" data-center-action="base-detail" data-center-player-id="${esc(row.playerKey)}" title="查看基础摘要（暂无球员图鉴）">${esc(row.name || '（未知球员）')}</button>`;
     if (isAtlas) {
       const atlasId = row.atlasId || resolveOfficialAtlasId(row.playerKey, opts.identityIndex);
       const league = encodeURIComponent(String(opts.league || ''));
@@ -644,7 +787,7 @@
     return (
       `<tr class="center-row center-row-base center-row-${esc(row.status)}${highlighted}" data-center-row-id="${esc(row.playerKey)}" data-center-row-status="${esc(row.status)}"${entityFlag}>` +
       `<td class="c-rank">${esc(rank)}</td>` +
-      `<td class="c-name"><div class="center-player-cell"><span class="avatar" aria-hidden="true"><span>${esc(initial)}</span></span>${nameCell}${teamTag}</div></td>` +
+      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(row.playerKey, row.name, row.pos, opts)}<span class="avatar avatar-empty" aria-hidden="true"></span>${nameCell}${teamTag}</div></td>` +
       `<td class="c-pos"><span class="atlas-pos-badge${row.positionMissing ? ' is-missing' : ''}"${posTitle}>${esc(row.pos || '—')}</span></td>` +
       `<td class="c-team">${esc(row.teamLabel || row.team || '—')}</td>` +
       `<td class="c-status"><span class="center-status-tag" data-center-row-state="${esc(row.statusLabel)}">${esc(row.statusLabel)}</span></td>` +
@@ -746,17 +889,11 @@
     const highlighted = opts.highlighted ? ' is-highlighted' : '';
     const tag = status === 'team_entity' ? '球队防守组' : '暂无完整图鉴';
     const stateLabel = entityStateLabel(row);
-    const avatar = row.headshot
-      ? `<img src="${esc(row.headshot)}" alt="" loading="lazy">`
-      : `<span>${esc(
-          String(row.name || '?')
-            .slice(0, 1)
-            .toUpperCase()
-        )}</span>`;
+    const avatar = row.headshot ? `<img src="${esc(row.headshot)}" alt="" loading="lazy">` : '';
     return (
       `<tr class="center-row center-row-${esc(status)}${highlighted}" data-center-row-id="${esc(row.id)}" data-center-row-status="${esc(status)}">` +
       `<td class="c-rank">—</td>` +
-      `<td class="c-name"><div class="center-player-cell"><span class="avatar" aria-hidden="true">${avatar}</span>` +
+      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
       `<span class="center-player-static" aria-disabled="true" title="${esc(stateLabel)}">${esc(row.name || '（未知球员）')}</span>` +
       `<span class="center-status-tag" data-center-row-state="${esc(stateLabel)}">${esc(tag)}</span></div></td>` +
       `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>` +
@@ -777,19 +914,13 @@
     const href = `./?league=${league}&player=${encodeURIComponent(atlasId)}`;
     const highlighted = opts.highlighted ? ' is-highlighted' : '';
     const unranked = row.valid ? '' : ' is-unranked';
-    const avatar = row.headshot
-      ? `<img src="${esc(row.headshot)}" alt="" loading="lazy">`
-      : `<span>${esc(
-          String(row.name || '?')
-            .slice(0, 1)
-            .toUpperCase()
-        )}</span>`;
+    const avatar = row.headshot ? `<img src="${esc(row.headshot)}" alt="" loading="lazy">` : '';
     const rank = row.rank == null ? '—' : String(row.rank);
     const posRank = row.posRank == null ? '—' : String(row.posRank);
     return (
       `<tr class="center-row${highlighted}${unranked}" data-center-row-id="${esc(row.id)}">` +
       `<td class="c-rank">${esc(rank)}</td>` +
-      `<td class="c-name"><div class="center-player-cell"><span class="avatar" aria-hidden="true">${avatar}</span>` +
+      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
       `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.id)}">${esc(row.name || '（未知球员）')}</a></div></td>` +
       `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>` +
       `<td class="c-team">${esc(row.team || '—')}</td>` +
@@ -824,6 +955,11 @@
       highlightNote: el('center-highlight-note'),
       error: el('center-error'),
       body: el('center-body'),
+      tableWrap: el('center-table-wrap'),
+      recapPanel: el('center-recap-panel'),
+      baseDetail: el('center-base-detail'),
+      compareTray: el('center-compare-tray'),
+      compareToggle: el('center-compare-toggle'),
       th: {},
       arrow: {},
     };
@@ -854,20 +990,43 @@
           ? initial.sortDir
           : defaultDirForScope(initialScope, initialKey),
       baseFilter: normalizeBaseFilter(initial.baseFilter),
+      league: normalizeRecapLeague(initial.league),
+      priceSort: normalizePriceSort(initial.priceSort),
+      range: normalizeDisplayRange(initial.range),
+      round: normalizeRecapRound(initial.round),
+      recapTeam: normalizeRecapTeam(initial.recapTeam),
+      recapHighlight: normalizeRecapTeam(initial.recapHighlight),
+      bidMin: normalizeBidBound(initial.bidMin),
+      bidMax: normalizeBidBound(initial.bidMax),
+      snake: normalizeSnakeState(initial.snake),
+      compareOpen: false,
+      recapDetailKey: '',
+      snapshotLimit: SNAPSHOT_PAGE,
+      selectedBaseKey: '',
+      followNotice: '',
       highlight:
         initial.highlight && typeof initial.highlight === 'object' ? initial.highlight : null,
     };
 
     let latestModel = null;
     let latestBase = { status: 'idle', doc: null, error: null };
+    let latestRecap = { status: 'idle', doc: null, error: null };
+    let latestSnapshot = { status: 'idle', doc: null, error: null };
     let baseModel = null;
     let baseDocRef = null;
+    const followStore = followMod
+      ? followMod.createFollowStore(
+          typeof root.localStorage !== 'undefined' ? root.localStorage : null
+        )
+      : null;
     let loadError = '';
     let byeCacheDoc = null;
     let byeCacheMap = {};
     let teamSignature = '';
     let lastLeague = '';
     let searchTimer = null;
+    let snapshotSig = '';
+    const savedLeagueFilters = {};
     const searchDelay = Number.isFinite(options.searchDelay) ? Number(options.searchDelay) : 120;
 
     function emit() {
@@ -894,20 +1053,48 @@
     function renderScopeTabs() {
       const host = refs.scopeTabs;
       if (!host) return;
-      const tabs = [
-        { value: SCOPE_ATLAS, label: '图鉴球员', hint: '按当前联盟赛季得分排名的图鉴名录' },
-        {
-          value: SCOPE_BASE,
-          label: '基础名单',
-          hint: '已核实身份、资料状态与图鉴排名（仅在图鉴内有效，只读）',
-        },
-      ];
-      host.innerHTML = tabs
+      const draftMode = isPanelScope(uiState.scope);
+      const mode = draftMode ? 'draft' : 'season';
+      const modeTabs = [
+        { value: 'season', label: '赛季模式', hint: '图鉴球员与基础名单：按当前联盟赛季得分排名' },
+        { value: 'draft', label: '选秀模式', hint: '2026 选秀复盘与 2027 选秀排名' },
+      ]
+        .map((tab) => {
+          const active = mode === tab.value ? 'true' : 'false';
+          return `<button type="button" class="atlas-sub-pill center-mode-tab" data-center-action="mode" data-center-mode="${tab.value}" aria-pressed="${active}" title="${esc(tab.hint)}">${esc(tab.label)}</button>`;
+        })
+        .join('');
+      const views =
+        mode === 'draft'
+          ? [
+              {
+                value: SCOPE_RECAP,
+                label: '2026 选秀复盘',
+                hint: '2026 两盟真实选秀记录：精英盟按实际顺位，工资帽盟按实际成交',
+              },
+              {
+                value: SCOPE_RANK,
+                label: '2027 选秀排名',
+                hint: '2027 选秀快照排名：默认前 400，搜索覆盖全库；未录入时显示空态',
+              },
+            ]
+          : [
+              { value: SCOPE_ATLAS, label: '图鉴球员', hint: '按当前联盟赛季得分排名的图鉴名录' },
+              {
+                value: SCOPE_BASE,
+                label: '基础名单',
+                hint: '已核实身份、资料状态与图鉴排名（仅在图鉴内有效，只读）',
+              },
+            ];
+      const viewTabs = views
         .map((tab) => {
           const active = uiState.scope === tab.value ? 'true' : 'false';
           return `<button type="button" class="atlas-pos-tab center-scope-tab" data-center-action="scope" data-center-scope="${tab.value}" aria-pressed="${active}" title="${esc(tab.hint)}">${esc(tab.label)}</button>`;
         })
         .join('');
+      host.innerHTML =
+        `<div class="center-mode-tabs" role="group" aria-label="数据中心模式">${modeTabs}</div>` +
+        `<div class="center-view-tabs" role="group" aria-label="${draftMode ? '选秀模式年份视图' : '赛季模式视图'}">${viewTabs}</div>`;
     }
 
     function renderBaseFilters() {
@@ -1165,6 +1352,8 @@
             league: model.league,
             highlighted: row.id === highlightId,
             identityIndex: model.identityIndex,
+            compareOpen: uiState.compareOpen,
+            compared: followStore ? followStore.isCompared(base ? row.playerKey : row.id) : false,
           };
           return base ? renderBaseRowMarkup(row, opts) : renderRowMarkup(row, opts);
         })
@@ -1181,9 +1370,303 @@
           uiState.team !== 'ALL' ||
           uiState.subPos !== 'ALL' ||
           uiState.eligibility.length ||
+          uiState.range !== DEFAULT_RANGE ||
+          uiState.priceSort ||
           (scope === SCOPE_BASE && uiState.baseFilter !== 'all')
         );
       }
+    }
+
+    function baseLookup() {
+      const map = {};
+      if (!baseModel) return map;
+      for (const row of baseModel.rows) {
+        if (row.espnId) map[row.espnId] = { name: row.name, position: row.pos };
+      }
+      return map;
+    }
+
+    function renderBaseDetail() {
+      const host = refs.baseDetail;
+      if (!host) return;
+      if (uiState.scope !== SCOPE_BASE || !uiState.selectedBaseKey || !baseModel) {
+        host.hidden = true;
+        host.innerHTML = '';
+        return;
+      }
+      const row = baseModel.rows.find((item) => item.playerKey === uiState.selectedBaseKey);
+      if (!row) {
+        host.hidden = true;
+        host.innerHTML = '';
+        return;
+      }
+      host.hidden = false;
+      host.innerHTML = recapMod
+        ? recapMod.renderBaseDetail({
+            row,
+            league: latestModel?.league || '',
+            followList: followStore ? followStore.follows() : [],
+            compareList: followStore ? followStore.compares() : [],
+            meta: followStore ? followStore.meta() : {},
+            lookup: centerLookup(),
+            notice: uiState.followNotice,
+          })
+        : '';
+    }
+
+    function centerLookup() {
+      const map = baseLookup();
+      const put = (key, info) => {
+        if (key && !map[key]) map[key] = info;
+      };
+      if (latestModel && Array.isArray(latestModel.rows)) {
+        for (const row of latestModel.rows) {
+          const rankText = row.rank == null ? '—' : String(row.rank);
+          put(row.id, {
+            name: row.name,
+            position: row.pos,
+            team: row.team,
+            summary: `图鉴球员 · 赛季排名 ${rankText} · 球队 ${row.team || '—'}`,
+          });
+        }
+      }
+      if (baseModel && Array.isArray(baseModel.rows)) {
+        for (const row of baseModel.rows) {
+          put(row.playerKey, {
+            name: row.name,
+            position: row.pos,
+            team: row.teamLabel || row.team,
+            summary: `${row.statusLabel || '基础名单'} · 球队 ${row.teamLabel || row.team || 'FA'}`,
+          });
+        }
+      }
+      const snapshotDoc =
+        latestSnapshot && latestSnapshot.status === 'ready' ? latestSnapshot.doc : null;
+      if (snapshotDoc && snapshotDoc.state === 'ok' && Array.isArray(snapshotDoc.rows)) {
+        for (const row of snapshotDoc.rows) {
+          const id = String(row.sourcePlayerId ?? '').trim();
+          if (!id) continue;
+          const position =
+            row.position ||
+            (Array.isArray(row.eligiblePositions) && row.eligiblePositions[0]) ||
+            '—';
+          const rank = row.displayRank == null ? '未排名' : `排名 ${row.displayRank}`;
+          put(`espn:${id}`, {
+            name: row.name || row.playerName || `ESPN 球员 ${id}`,
+            position,
+            team: row.teamAtCaptured || '—',
+            summary: `2027 选秀快照 · ${rank} · 当时球队 ${row.teamAtCaptured || '—'}`,
+          });
+        }
+      }
+      const recapDoc = latestRecap && latestRecap.status === 'ready' ? latestRecap.doc : null;
+      if (recapDoc && recapDoc.leagues && typeof recapDoc.leagues === 'object') {
+        for (const slug of Object.keys(recapDoc.leagues)) {
+          const league = recapDoc.leagues[slug];
+          const events = league && Array.isArray(league.events) ? league.events : [];
+          const auction = String(league && league.draftType).toUpperCase() === 'AUCTION';
+          for (const event of events) {
+            const id = String(event.espnPlayerId ?? '').trim();
+            const key = id ? `espn:${id}` : `event:${String(event.sourceEventId ?? '').trim()}`;
+            const detail = auction
+              ? `2026 选秀复盘 · 成交 ${recapMod && recapMod.moneyText ? recapMod.moneyText(event.bidAmount) : String(event.bidAmount ?? '—')} · ${event.teamName || event.teamAbbrev || '—'}`
+              : `2026 选秀复盘 · 总顺位 #${event.overallPickNumber ?? '—'} · ${event.teamName || event.teamAbbrev || '—'}`;
+            put(key, {
+              name: event.playerName,
+              position: event.position,
+              team: event.teamName || event.teamAbbrev,
+              summary: detail,
+            });
+          }
+        }
+      }
+      return map;
+    }
+
+    function renderCompareTray() {
+      const host = refs.compareTray;
+      if (refs.compareToggle) {
+        const count = followStore ? followStore.compares().length : 0;
+        refs.compareToggle.textContent = `多人对比（${count}/4）`;
+        refs.compareToggle.setAttribute('aria-expanded', uiState.compareOpen ? 'true' : 'false');
+      }
+      if (!host) return;
+      if (!uiState.compareOpen) {
+        host.hidden = true;
+        host.innerHTML = '';
+        return;
+      }
+      host.hidden = false;
+      const follows = followStore ? followStore.follows() : [];
+      const compares = followStore ? followStore.compares() : [];
+      const meta = followStore ? followStore.meta() : {};
+      const lookup = centerLookup();
+      const describe = (key) => {
+        if (followMod && typeof followMod.describeKey === 'function') {
+          return followMod.describeKey(key, meta, lookup);
+        }
+        const known = lookup[key] || {};
+        return {
+          name: known.name || '未载入球员',
+          position: String(known.position || '—').toUpperCase(),
+        };
+      };
+      const followItems = follows.length
+        ? `<ul class="center-tray-list">${follows
+            .map((key) => {
+              const info = describe(key);
+              return `<li data-tray-key="${esc(key)}"><span>${esc(info.name)}（${esc(info.position)}）</span><button type="button" class="atlas-sub-pill" data-center-action="toggle-follow" data-base-key="${esc(key)}">取消关注</button></li>`;
+            })
+            .join('')}</ul>`
+        : '<p class="center-recap-empty">暂无关注球员，可在复盘行或基础摘要中关注。</p>';
+      const compareItems = compares.length
+        ? `<ul class="center-tray-list">${compares
+            .map((key) => {
+              const info = describe(key);
+              return `<li data-tray-key="${esc(key)}"><span>${esc(info.name)}（${esc(info.position)}）</span><button type="button" class="atlas-sub-pill" data-center-action="toggle-compare" data-base-key="${esc(key)}">移出</button></li>`;
+            })
+            .join('')}</ul>`
+        : '<p class="center-recap-empty">勾选列表左侧复选框加入对比（最多 4 人，无图鉴也可选择）。</p>';
+      const rows = compares
+        .map((key) => {
+          const info = describe(key);
+          const known = lookup[key] || {};
+          return (
+            `<tr data-compare-row="${esc(key)}"><td>${esc(info.name)}</td><td>${esc(info.position)}</td>` +
+            `<td>${esc(known.team || '—')}</td><td>${esc(known.summary || '仅已接入的姓名与位置字段')}</td></tr>`
+          );
+        })
+        .join('');
+      const table = compares.length
+        ? `<div class="center-table-wrap"><table class="center-table center-compare-table" aria-label="多人对比（仅当前口径已接入字段）"><thead><tr><th scope="col">球员</th><th scope="col">位置</th><th scope="col">球队</th><th scope="col">当前口径已接入字段</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : '';
+      host.innerHTML =
+        '<div class="center-compare-tray-head"><strong>关注与多人对比</strong>' +
+        `<span>对比 ${compares.length}/4 · 同一口径已接入字段 · 本地记忆</span>` +
+        '<button type="button" class="button ghost" data-center-action="close-compare">关闭多人对比</button></div>' +
+        '<div class="center-compare-tray-cols">' +
+        `<div data-tray-section="follow"><h4>关注（${follows.length}）</h4>${followItems}</div>` +
+        `<div data-tray-section="compare"><h4>对比（${compares.length}/4）</h4>${compareItems}` +
+        (compares.length
+          ? '<button type="button" class="button ghost" data-center-action="clear-compare">清空对比</button>'
+          : '') +
+        '</div></div>' +
+        table +
+        '<p class="center-source-note">仅比较同一榜单口径下已接入的字段；不推算缺失字段，不显示内部 ID。</p>';
+    }
+
+    function renderPanelScope(scope) {
+      if (refs.tableWrap) refs.tableWrap.hidden = true;
+      if (refs.baseFilters) {
+        refs.baseFilters.hidden = true;
+        refs.baseFilters.innerHTML = '';
+      }
+      if (refs.posTabs) refs.posTabs.innerHTML = '';
+      if (refs.subPos) {
+        refs.subPos.hidden = true;
+        refs.subPos.innerHTML = '';
+      }
+      if (refs.error) {
+        refs.error.hidden = true;
+        refs.error.innerHTML = '';
+      }
+      if (refs.baseDetail) {
+        refs.baseDetail.hidden = true;
+        refs.baseDetail.innerHTML = '';
+      }
+      if (refs.status) {
+        refs.status.textContent =
+          scope === SCOPE_RECAP
+            ? '2026 选秀复盘：仅展示两盟实际选秀记录（不展示模拟顺位设置与预测红线）'
+            : '2027 选秀排名快照：内部只读数据；未录入时仅显示空态，不回退到 2026 或赛季得分';
+      }
+      if (!recapMod) {
+        if (refs.summary) refs.summary.textContent = '选秀组件未能加载';
+        if (refs.recapPanel) {
+          refs.recapPanel.hidden = false;
+          refs.recapPanel.innerHTML =
+            '<p class="center-recap-empty" data-recap-state="unavailable">选秀组件未能加载，请刷新重试。</p>';
+        }
+        return;
+      }
+      if (refs.recapPanel) {
+        const lookup = centerLookup();
+        const follows = followStore ? followStore.follows() : [];
+        const compares = followStore ? followStore.compares() : [];
+        const meta = followStore ? followStore.meta() : {};
+        if (scope === SCOPE_RANK) {
+          const sig = [
+            uiState.league,
+            uiState.range,
+            uiState.query,
+            uiState.positions.join(','),
+            uiState.team,
+            uiState.sortKey,
+            uiState.sortDir,
+            JSON.stringify(uiState.snake),
+            latestSnapshot.doc?.dataVersion || latestSnapshot.status,
+          ].join('|');
+          if (sig !== snapshotSig) {
+            snapshotSig = sig;
+            uiState.snapshotLimit = SNAPSHOT_PAGE;
+          }
+        }
+        refs.recapPanel.hidden = false;
+        refs.recapPanel.innerHTML =
+          scope === SCOPE_RECAP
+            ? recapMod.renderRecapPanel({
+                status: latestRecap.status,
+                doc: latestRecap.doc,
+                error: latestRecap.error,
+                league: uiState.league,
+                query: uiState.query,
+                priceSort: uiState.priceSort,
+                round: uiState.round,
+                positions: uiState.positions,
+                team: uiState.recapTeam,
+                highlightTeam: uiState.recapHighlight,
+                bidMin: uiState.bidMin,
+                bidMax: uiState.bidMax,
+                compareOpen: uiState.compareOpen,
+                followList: follows,
+                compareList: compares,
+                meta,
+                lookup,
+                detailKey: uiState.recapDetailKey,
+              })
+            : recapMod.renderSnapshotPanel({
+                status: latestSnapshot.status,
+                doc: latestSnapshot.doc,
+                error: latestSnapshot.error,
+                range: uiState.range,
+                query: uiState.query,
+                positions: uiState.positions,
+                team: uiState.team,
+                sortKey: uiState.sortKey,
+                sortDir: uiState.sortDir,
+                snake: uiState.snake,
+                limit: uiState.snapshotLimit,
+                compareOpen: uiState.compareOpen,
+                followList: follows,
+                compareList: compares,
+                meta,
+                lookup,
+              });
+      }
+      if (refs.summary) {
+        if (scope === SCOPE_RECAP) {
+          refs.summary.textContent = uiState.query
+            ? `选秀复盘搜索：${uiState.query}（实际选中与未选中分列，未选中不写入成交记录）`
+            : '2026 选秀复盘 · 仅实际选秀记录 · 精英盟按总顺位 / 工资帽盟按成交顺序与成交价';
+        } else {
+          refs.summary.textContent = uiState.query
+            ? `2027 快照全库搜索：${uiState.query}（含范围外 / 未排名）`
+            : '2027 选秀排名快照 · 默认前 400 · 可切换范围或搜索全库';
+        }
+      }
+      renderHighlightNote([]);
+      updateClearButtons(scope);
+      renderCompareTray();
     }
 
     function render() {
@@ -1192,6 +1675,21 @@
       const scope = uiState.scope;
       if (uiState.subPos !== 'ALL' && !subPosApplicable(model.league, uiState.positions)) {
         uiState.subPos = 'ALL';
+      }
+      if (isPanelScope(scope)) {
+        renderScopeTabs();
+        if (rootEl.classList) {
+          if (typeof rootEl.classList.remove === 'function')
+            rootEl.classList.remove('is-base-scope');
+        }
+        if (refs.search && refs.search.value !== uiState.query) refs.search.value = uiState.query;
+        renderPanelScope(scope);
+        return;
+      }
+      if (refs.tableWrap) refs.tableWrap.hidden = false;
+      if (refs.recapPanel) {
+        refs.recapPanel.hidden = true;
+        refs.recapPanel.innerHTML = '';
       }
       let activeModel = model;
       let scopeRows = [];
@@ -1266,6 +1764,10 @@
         renderBaseFilters();
         if (refs.posTabs) refs.posTabs.innerHTML = '';
         renderHighlightNote([]);
+        if (refs.baseDetail) {
+          refs.baseDetail.hidden = true;
+          refs.baseDetail.innerHTML = '';
+        }
         if (refs.body) {
           refs.body.innerHTML = `<tr><td colspan="6" class="empty-state center-empty">${esc(pendingText)}</td></tr>`;
         }
@@ -1284,7 +1786,9 @@
       renderPosTabs(activeModel.rows, posCounts);
       renderHighlightNote(activeModel.rows);
       renderRows(activeModel, sorted, matched, scope);
+      renderBaseDetail();
       updateClearButtons(scope);
+      renderCompareTray();
     }
 
     function renderLoadError() {
@@ -1351,6 +1855,132 @@
         return;
       }
       const selector = dataSelector(hit);
+      if (action === 'base-detail') {
+        uiState.selectedBaseKey = String(hit.getAttribute('data-center-player-id') || '');
+        uiState.followNotice = '';
+        render();
+        return;
+      }
+      if (action === 'close-base-detail') {
+        uiState.selectedBaseKey = '';
+        uiState.followNotice = '';
+        render();
+        return;
+      }
+      if (action === 'toggle-follow') {
+        const key = String(hit.getAttribute('data-base-key') || '');
+        const info = {
+          name: hit.getAttribute('data-name') || '',
+          position: hit.getAttribute('data-pos') || '',
+        };
+        if (followStore && key) {
+          const list = followStore.toggleFollow(key, info);
+          uiState.followNotice = list.includes(key) ? '已加入关注' : '已取消关注';
+        }
+        render();
+        return;
+      }
+      if (action === 'toggle-compare' || action === 'compare-check') {
+        const key = String(hit.getAttribute('data-base-key') || '');
+        const info = {
+          name: hit.getAttribute('data-name') || '',
+          position: hit.getAttribute('data-pos') || '',
+        };
+        if (followStore && key) {
+          const wasCompared = followStore.compares().includes(key);
+          const result = followStore.toggleCompare(key, info);
+          uiState.followNotice = wasCompared
+            ? '已移出对比'
+            : result.limitReached
+              ? `对比最多 ${followMod ? followMod.MAX_COMPARE : 4} 人，请先移出一人`
+              : '已加入对比';
+        }
+        render();
+        return;
+      }
+      if (action === 'compare-toggle') {
+        uiState.compareOpen = !uiState.compareOpen;
+        render();
+        return;
+      }
+      if (action === 'close-compare') {
+        uiState.compareOpen = false;
+        render();
+        return;
+      }
+      if (action === 'clear-compare') {
+        if (followStore) {
+          for (const key of followStore.compares()) followStore.toggleCompare(key);
+          uiState.followNotice = '已清空对比';
+        }
+        render();
+        return;
+      }
+      if (action === 'mode') {
+        const mode = String(hit.getAttribute('data-center-mode') || '').trim();
+        let next = uiState.scope;
+        if (mode === 'season') next = isPanelScope(uiState.scope) ? SCOPE_ATLAS : uiState.scope;
+        else if (mode === 'draft') next = isPanelScope(uiState.scope) ? uiState.scope : SCOPE_RECAP;
+        if (next === uiState.scope) return;
+        applyScopeChange(next);
+        emit();
+        render();
+        if (typeof options.onScopeChange === 'function') options.onScopeChange(next);
+        return;
+      }
+      if (action === 'recap-detail') {
+        uiState.recapDetailKey =
+          String(hit.getAttribute('data-recap-key') || '') ||
+          `event:${String(hit.getAttribute('data-recap-detail') || '')}`;
+        render();
+        return;
+      }
+      if (action === 'close-recap-detail') {
+        uiState.recapDetailKey = '';
+        render();
+        return;
+      }
+      if (action === 'recap-league') {
+        const nextLeague = normalizeRecapLeague(hit.getAttribute('data-recap-league'));
+        if (nextLeague !== uiState.league) {
+          savedLeagueFilters[uiState.league] = {
+            round: uiState.round,
+            recapTeam: uiState.recapTeam,
+            recapHighlight: uiState.recapHighlight,
+            bidMin: uiState.bidMin,
+            bidMax: uiState.bidMax,
+            priceSort: uiState.priceSort,
+            positions: [...uiState.positions],
+          };
+          const restored = savedLeagueFilters[nextLeague] || {};
+          uiState.league = nextLeague;
+          uiState.round = normalizeRecapRound(restored.round);
+          uiState.recapTeam = normalizeRecapTeam(restored.recapTeam);
+          uiState.recapHighlight = normalizeRecapTeam(restored.recapHighlight);
+          uiState.bidMin = normalizeBidBound(restored.bidMin);
+          uiState.bidMax = normalizeBidBound(restored.bidMax);
+          uiState.priceSort = normalizePriceSort(restored.priceSort);
+          uiState.recapDetailKey = '';
+          // 轮次/成交价等专属条件按联盟分别记忆；共用搜索与位置保留（新联盟无记忆位置时保留共用值）
+          if (Array.isArray(restored.positions) && restored.positions.length)
+            uiState.positions = normalizePositionsForScope(restored.positions, uiState.scope);
+          emit();
+          render();
+        }
+        return;
+      }
+      if (action === 'recap-price-sort') {
+        uiState.priceSort = normalizePriceSort(hit.getAttribute('data-recap-sort'));
+        emit();
+        render();
+        return;
+      }
+      if (action === 'range') {
+        uiState.range = normalizeDisplayRange(hit.getAttribute('data-center-range'));
+        emit();
+        render();
+        return;
+      }
       if (action === 'sort') {
         const key = hit.getAttribute('data-center-sort-btn');
         if (!sortableKeysForScope(uiState.scope).includes(key)) return;
@@ -1370,9 +2000,7 @@
         applyScopeChange(next);
         emit();
         render();
-        if (next === SCOPE_BASE && typeof options.onScopeChange === 'function') {
-          options.onScopeChange(next);
-        }
+        if (typeof options.onScopeChange === 'function') options.onScopeChange(next);
         refocus(hit, selector);
         return;
       }
@@ -1423,6 +2051,17 @@
         uiState.team = 'ALL';
         uiState.query = '';
         uiState.baseFilter = 'all';
+        uiState.range = DEFAULT_RANGE;
+        uiState.priceSort = '';
+        uiState.round = '';
+        uiState.recapTeam = '';
+        uiState.recapHighlight = '';
+        uiState.bidMin = null;
+        uiState.bidMax = null;
+        uiState.recapDetailKey = '';
+        uiState.snake = { ...SNAKE_DEFAULT };
+        uiState.selectedBaseKey = '';
+        uiState.followNotice = '';
         if (refs.search) refs.search.value = '';
         if (refs.team) refs.team.value = 'ALL';
         emit();
@@ -1436,9 +2075,16 @@
       if (action === 'retry-base') {
         if (typeof options.onRetryBase === 'function') options.onRetryBase();
       }
+      if (action === 'retry-recap') {
+        if (typeof options.onRetryRecap === 'function') options.onRetryRecap(uiState.league);
+      }
+      if (action === 'retry-snapshot') {
+        if (typeof options.onRetrySnapshot === 'function') options.onRetrySnapshot();
+      }
     }
 
     function applyScopeChange(next) {
+      const previousScope = uiState.scope;
       uiState.scope = normalizeScope(next);
       const sortKeys = sortableKeysForScope(uiState.scope);
       if (!sortKeys.includes(uiState.sortKey)) {
@@ -1446,8 +2092,15 @@
         uiState.sortKey = fallback.key;
         uiState.sortDir = fallback.dir;
       }
+      // 共用位置筛选跨模式保留（不可用于新范围的 D/ST 等由 normalize 剔除）
       uiState.positions = normalizePositionsForScope(uiState.positions, uiState.scope);
       uiState.subPos = 'ALL';
+      uiState.selectedBaseKey = '';
+      uiState.followNotice = '';
+      uiState.recapDetailKey = '';
+      if (isPanelScope(uiState.scope) && !isPanelScope(previousScope)) {
+        uiState.team = 'ALL';
+      }
       if (uiState.scope !== SCOPE_BASE) uiState.baseFilter = 'all';
     }
 
@@ -1467,17 +2120,74 @@
     }
 
     function onChange(event) {
-      if (!refs.team || event?.target !== refs.team) return;
-      const team = String(refs.team.value || 'ALL').toUpperCase();
-      if (team === uiState.team) return;
-      uiState.team = team;
+      const target = event?.target;
+      if (refs.team && target === refs.team) {
+        const team = String(refs.team.value || 'ALL').toUpperCase();
+        if (team === uiState.team) return;
+        uiState.team = team;
+        emit();
+        render();
+        return;
+      }
+      if (!target || typeof target.getAttribute !== 'function') return;
+      const snakeField = target.getAttribute('data-snake-field');
+      if (snakeField && ['teams', 'slot', 'rounds', 'jump'].includes(snakeField)) {
+        const raw = String(target.value ?? '').trim();
+        const num = raw === '' ? '' : Number(raw);
+        uiState.snake = { ...uiState.snake, [snakeField]: num };
+        emit();
+        render();
+        return;
+      }
+      const filter = target.getAttribute('data-recap-filter');
+      if (!filter) return;
+      const value = String(target.value ?? '').trim();
+      if (filter === 'round') {
+        uiState.round = normalizeRecapRound(value);
+        uiState.recapDetailKey = '';
+      } else if (filter === 'position') {
+        const pos = value.toUpperCase();
+        uiState.positions = pos ? normalizePositionsForScope([pos], SCOPE_RECAP) : [];
+        uiState.recapDetailKey = '';
+      } else if (filter === 'team') {
+        uiState.recapTeam = normalizeRecapTeam(value);
+        uiState.recapDetailKey = '';
+      } else if (filter === 'highlightTeam') {
+        uiState.recapHighlight = normalizeRecapTeam(value);
+      } else if (filter === 'bidMin') {
+        uiState.bidMin = normalizeBidBound(value);
+        uiState.recapDetailKey = '';
+      } else if (filter === 'bidMax') {
+        uiState.bidMax = normalizeBidBound(value);
+        uiState.recapDetailKey = '';
+      } else {
+        return;
+      }
       emit();
       render();
+    }
+
+    function onScroll() {
+      if (uiState.scope !== SCOPE_RANK || !uiState.snapshotLimit) return;
+      const doc = latestSnapshot && latestSnapshot.status === 'ready' ? latestSnapshot.doc : null;
+      if (!doc || doc.state !== 'ok' || !Array.isArray(doc.rows)) return;
+      const totalRows = doc.rows.length;
+      if (uiState.snapshotLimit >= totalRows) return;
+      const docEl = root.document && root.document.documentElement;
+      if (!docEl || !Number.isFinite(Number(root.innerHeight))) return;
+      const y = Number(root.scrollY) || 0;
+      if (y + Number(root.innerHeight) >= Number(docEl.scrollHeight || 0) - 320) {
+        uiState.snapshotLimit += SNAPSHOT_PAGE;
+        render();
+      }
     }
 
     rootEl.addEventListener('click', onClick);
     rootEl.addEventListener('input', onInput);
     rootEl.addEventListener('change', onChange);
+    if (typeof root.addEventListener === 'function') {
+      root.addEventListener('scroll', onScroll, { passive: true });
+    }
 
     function update(input = {}) {
       const index = input.index || null;
@@ -1488,6 +2198,23 @@
       }
       lastLeague = league;
 
+      const recapInput = input.recap && typeof input.recap === 'object' ? input.recap : null;
+      if (recapInput) {
+        latestRecap = {
+          status: recapInput.status || (recapInput.doc ? 'ready' : 'idle'),
+          doc: recapInput.doc || null,
+          error: recapInput.error || null,
+        };
+      }
+      const snapshotInput =
+        input.snapshot && typeof input.snapshot === 'object' ? input.snapshot : null;
+      if (snapshotInput) {
+        latestSnapshot = {
+          status: snapshotInput.status || (snapshotInput.doc ? 'ready' : 'idle'),
+          doc: snapshotInput.doc || null,
+          error: snapshotInput.error || null,
+        };
+      }
       const baseInput =
         input.baseList && typeof input.baseList === 'object' ? input.baseList : null;
       if (baseInput) {
@@ -1590,6 +2317,9 @@
     DEFAULT_SORT,
     SCOPE_ATLAS,
     SCOPE_BASE,
+    SCOPE_RECAP,
+    SCOPE_RANK,
+    PANEL_SCOPES,
     BASE_POS_ORDER,
     BASE_COLUMNS,
     BASE_DEFAULT_SORT,
@@ -1597,6 +2327,10 @@
     normalizePositions,
     normalizeEligibilityCodes,
     normalizeScope,
+    normalizeRecapLeague,
+    normalizePriceSort,
+    normalizeDisplayRange,
+    isPanelScope,
     normalizeBaseFilter,
     normalizePositionsForScope,
     entityStatus,

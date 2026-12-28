@@ -33,6 +33,9 @@
     await import('./center-base.js');
     await import('./center-identity.js');
     await import('./center-idp.js');
+    await import('./center-range.js');
+    await import('./center-follow.js');
+    await import('./center-recap.js');
     await import('./center-list.js');
     centerListMod = root.JFFLAtlasCenterList || centerListMod;
     return centerListMod;
@@ -225,6 +228,11 @@
     let byeWeeksLoading = false;
     let baseStore = null;
     let baseListState = { status: 'idle', doc: null, error: null, key: '' };
+    let recapStore = null;
+    let recapState = { status: 'idle', doc: null, error: null, key: '' };
+    let recapToken = 0;
+    let snapshotState = { status: 'idle', doc: null, error: null, key: '' };
+    let snapshotToken = 0;
     let baseRequestToken = 0;
     let bootListenersBound = false;
     let oldControlsBound = false;
@@ -430,7 +438,11 @@
             state.rulesState = 'loading';
             setSpotlight('正在更新联盟计分…');
             renderLeagueBar();
-            if (centerMode) ensureCenterBaseList();
+            if (centerMode) {
+              ensureCenterBaseList();
+              ensureRecap();
+              ensureSnapshot();
+            }
             renderTable();
             void loadRules();
             syncUrl();
@@ -515,7 +527,11 @@
 
     function ensureCenterBaseList({ force = false } = {}) {
       if (!centerMode || !state.index || !baseStore) return;
-      if (!centerParams || centerParams.centerScope !== 'base') return;
+      const scope = centerParams ? centerParams.centerScope : '';
+      if (scope !== 'base') {
+        baseRequestToken += 1;
+        return;
+      }
       const key = centerBaseKey();
       if (!force) {
         if (
@@ -544,6 +560,97 @@
         });
     }
 
+    function ensureDraftStore() {
+      if (recapStore) return recapStore;
+      const mod = root.JFFLAtlasCenterRecap || null;
+      if (!mod || typeof mod.createDraftStore !== 'function') return null;
+      recapStore = mod.createDraftStore({
+        fetchImpl: (url, opts) => fetch(url, opts),
+      });
+      return recapStore;
+    }
+
+    function ensureRecap({ force = false } = {}) {
+      if (!centerMode || !centerParams) return;
+      const store = ensureDraftStore();
+      if (!store) return;
+      if (centerParams.centerScope !== 'recap') {
+        if (typeof store.cancel === 'function') store.cancel('recap');
+        return;
+      }
+      const league = centerParams.centerLeague || 'elite';
+      const query = String(centerParams.q || '').trim();
+      const key = `${league}|${query}`;
+      if (
+        !force &&
+        recapState.key === key &&
+        ['loading', 'ready', 'error'].includes(recapState.status)
+      ) {
+        return;
+      }
+      const token = ++recapToken;
+      recapState = {
+        status: 'loading',
+        doc: recapState.key === key ? recapState.doc || null : null,
+        error: null,
+        key,
+      };
+      renderCenter();
+      store.loadRecap({ league, query }).then(
+        (doc) => {
+          if (token !== recapToken) return;
+          recapState = { status: 'ready', doc, error: null, key };
+          renderCenter();
+        },
+        (err) => {
+          if (token !== recapToken) return;
+          if (err && err.code === 'aborted') return;
+          recapState = { status: 'error', doc: null, error: err || null, key };
+          renderCenter();
+        }
+      );
+    }
+
+    function ensureSnapshot({ force = false } = {}) {
+      if (!centerMode || !centerParams) return;
+      const store = ensureDraftStore();
+      if (!store) return;
+      if (centerParams.centerScope !== 'rank') {
+        if (typeof store.cancel === 'function') store.cancel('snapshot');
+        return;
+      }
+      const league = centerParams.centerLeague || state.activeLeague || 'elite';
+      const key = league;
+      if (
+        !force &&
+        snapshotState.key === key &&
+        ['loading', 'ready', 'error'].includes(snapshotState.status)
+      ) {
+        return;
+      }
+      const token = ++snapshotToken;
+      snapshotState = {
+        status: 'loading',
+        doc: snapshotState.key === key ? snapshotState.doc || null : null,
+        error: null,
+        key,
+      };
+      renderCenter();
+      store.loadSnapshot({ league }).then(
+        (doc) => {
+          if (token !== snapshotToken) return;
+          snapshotState = { status: 'ready', doc, error: null, key };
+          renderCenter();
+        },
+        (err) => {
+          if (token !== snapshotToken) return;
+          if (err && err.code === 'aborted') return;
+          snapshotState = { status: 'error', doc: null, error: err || null, key };
+          renderCenter();
+        }
+      );
+    }
+
     function renderCenter() {
       if (!centerMode || !centerApi || !state.index) return;
       const info = activeLeagueInfo();
@@ -557,6 +664,8 @@
         getScore: centerScoreFor,
         season: state.index.season,
         baseList: baseListState,
+        recap: recapState,
+        snapshot: snapshotState,
       });
     }
 
@@ -621,9 +730,13 @@
           centerParams = params || {};
           syncUrl();
           ensureCenterBaseList();
+          ensureRecap();
+          ensureSnapshot();
         },
         onScopeChange: () => {
           ensureCenterBaseList();
+          ensureRecap();
+          ensureSnapshot();
         },
         onRetry: () => {
           if (!state.index) void boot();
@@ -633,6 +746,8 @@
           }
         },
         onRetryBase: () => ensureCenterBaseList({ force: true }),
+        onRetryRecap: () => ensureRecap({ force: true }),
+        onRetrySnapshot: () => ensureSnapshot({ force: true }),
         onPlayerNavigate: (id) => {
           centerNavState = { scrollY: Math.max(0, Number(root.scrollY) || 0), focusId: id || '' };
           syncUrl();
@@ -649,6 +764,9 @@
         });
       }
       loadCenterByeWeeks();
+      ensureCenterBaseList();
+      ensureRecap();
+      ensureSnapshot();
     }
 
     function renderTable() {

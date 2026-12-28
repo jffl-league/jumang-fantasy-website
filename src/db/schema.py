@@ -96,6 +96,42 @@ CREATE TABLE IF NOT EXISTS sync_runs (
 
 CREATE INDEX IF NOT EXISTS idx_sync_runs_league_started
     ON sync_runs (league_slug, started_at DESC);
+
+-- WB-04B.3：2027 选秀快照（追加式；仅新增表，不改既有表结构，向后兼容 schema_version=1）
+CREATE TABLE IF NOT EXISTS draft_snapshots (
+    snapshot_id TEXT PRIMARY KEY,
+    season INTEGER NOT NULL,
+    league_id TEXT NOT NULL,
+    draft_type TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    scoring_profile TEXT NOT NULL,
+    captured_at_utc TEXT NOT NULL,
+    source_as_of TEXT,
+    content_hash TEXT NOT NULL,
+    record_count INTEGER NOT NULL,
+    market_record_count INTEGER NOT NULL DEFAULT 0,
+    publish_status TEXT NOT NULL,
+    display_scope_json TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    revision_of TEXT,
+    imported_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_draft_snapshots_lookup
+    ON draft_snapshots (season, league_id, source_id, captured_at_utc DESC);
+
+CREATE TABLE IF NOT EXISTS draft_snapshot_conflicts (
+    conflict_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    season INTEGER,
+    league_id TEXT,
+    source_id TEXT,
+    existing_snapshot_id TEXT,
+    incoming_snapshot_id TEXT,
+    existing_hash TEXT,
+    incoming_hash TEXT,
+    detail_json TEXT NOT NULL,
+    quarantined_at TEXT NOT NULL
+);
 """
 
 
