@@ -16,7 +16,12 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from src.common.config import clean_subprocess_env, load_league_config
+from src.common.config import (
+    clean_subprocess_env,
+    list_configured_leagues,
+    load_league_config,
+    resolve_league_context,
+)
 from src.common.filelock import release_lock, try_acquire_exclusive
 from src.common.io import atomic_write
 from src.common.logging import collect_runtime_secrets
@@ -47,9 +52,11 @@ STARTUP_GRACE_RANGE_SECONDS: tuple[float, float] = (55.0, 95.0)
 COOLDOWN_RATE_LIMIT_SECONDS = 6 * 3600
 WEEK_OPEN_ET_START_MIN = 6 * 60 + 5  # 06:05 ET (EDT=18:05 BJT / EST=19:05 BJT)
 WEEK_OPEN_ET_END_MIN = 6 * 60 + 25  # 06:25 ET (EDT=18:25 BJT / EST=19:25 BJT)
-WEEK_ROLLOVER_ET_START_MIN = 5 * 60 + 25  # 05:25 ET (EDT=17:25 BJT / EST=18:25 BJT)
-WEEK_ROLLOVER_ET_END_MIN = 5 * 60 + 55  # 05:55 ET (EDT=17:55 BJT / EST=18:55 BJT)
+WEEK_ROLLOVER_ET_START_MIN = 3 * 60 + 25  # 03:25 ET (EDT=15:25 BJT / EST=16:25 BJT)
+WEEK_ROLLOVER_ET_END_MIN = 3 * 60 + 50  # 03:50 ET (EDT=15:50 BJT / EST=16:50 BJT)
 WEEK_ROLLOVER_WINDOW_HOURS = 6
+WEEK_ROLLOVER_MAX_RETRIES = 2
+WEEK_ROLLOVER_RETRY_RANGE_SECONDS: tuple[float, float] = (30.0 * 60.0, 45.0 * 60.0)
 STAT_CORRECTION_ET_START_MIN = 5 * 60 + 30  # 05:30 ET (after Thu 05:00 ET stat corrections)
 STAT_CORRECTION_ET_END_MIN = 5 * 60 + 55  # 05:55 ET
 STAT_CORRECTION_WINDOW_HOURS = 2
@@ -204,6 +211,38 @@ def check_gameday_pbp_coverage(
     return True, f"已覆盖 {len(expected_ids)}/{len(expected_ids)} 场"
 
 
+def check_rollover_settled(root: Path) -> tuple[bool | None, str]:
+    """核验所有启用联盟的 league.json 是否均已进入本周结算态（phase == 'closed'）。"""
+    try:
+        slugs = list_configured_leagues(root, enabled_only=True)
+    except Exception:
+        return None, "无法解析启用联盟列表"
+    checked = 0
+    unsettled: list[str] = []
+    for slug in slugs:
+        try:
+            league_path = resolve_league_context(root, league=slug).data_dir / "league.json"
+        except Exception:
+            continue
+        if not league_path.is_file():
+            continue
+        try:
+            data = json.loads(league_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        checked += 1
+        phase = str(data.get("phase") or "").strip().lower()
+        if phase != "closed":
+            unsettled.append(f"{slug}:w{data.get('week')}/{phase or 'unknown'}")
+    if checked == 0:
+        return None, "未找到联盟数据文件"
+    if unsettled:
+        return False, f"仍有联盟未结算 ({','.join(unsettled)})"
+    return True, f"全部 {checked} 盟已结算"
+
+
 def compute_probe_start_utc(
     game_date: date,
     latest_kickoff_utc: datetime,
@@ -290,7 +329,7 @@ def compute_week_rollover_utc(
     season: int,
     salt: str = "jffl-week-rollover",
 ) -> datetime:
-    """计算周二翻周收官刷新时间：美东当日 05:25..05:55 ET 随机抖动（稳吃 nflverse 05:00 ET 日更）。"""
+    """计算周二翻周收官刷新时间：美东当日 03:25..03:50 ET 随机抖动（对齐 ESPN 周二 03:00 ET 翻周结算批次）。"""
     unit = _deterministic_unit(salt, season, rollover_date.isoformat())
     offset_min = WEEK_ROLLOVER_ET_START_MIN + unit * (
         WEEK_ROLLOVER_ET_END_MIN - WEEK_ROLLOVER_ET_START_MIN
@@ -907,6 +946,7 @@ class AutoSyncScheduler:
         atlas_runner: Callable[[], dict[str, Any]] | None = None,
         stat_correction_runner: Callable[[], dict[str, Any]] | None = None,
         coverage_checker: Callable[[Path, Path, int, date], tuple[bool | None, str]] | None = None,
+        rollover_settled_checker: Callable[[Path], tuple[bool | None, str]] | None = None,
         clock: Callable[[], datetime] | None = None,
         rng: random.Random | None = None,
         startup_grace_range: tuple[float, float] = STARTUP_GRACE_RANGE_SECONDS,
@@ -940,6 +980,7 @@ class AutoSyncScheduler:
         self._custom_atlas_runner = atlas_runner
         self._custom_stat_correction_runner = stat_correction_runner
         self._coverage_checker = coverage_checker or check_gameday_pbp_coverage
+        self._rollover_settled_checker = rollover_settled_checker or check_rollover_settled
         self._sync_runner = sync_runner or (
             lambda: run_prod_sync_pipeline(
                 self.root,
@@ -964,6 +1005,9 @@ class AutoSyncScheduler:
         self._retry_attempt = 0
         self._exhausted_date: date | None = None
         self._daily_fallback_date: date | None = None
+        self._rollover_retry_date: str | None = None
+        self._rollover_retry_attempt: int = 0
+        self._rollover_next_check_at: datetime | None = None
 
         persisted = self._load_state()
         self._state_file_mtime: float | None = _stat_mtime(self.state_file)
@@ -1365,23 +1409,87 @@ class AutoSyncScheduler:
             self._save_state()
             return "stat_correction_synced"
 
+    def _effective_rollover_utc_locked(self, rollover_date: date) -> datetime:
+        if (
+            self._rollover_retry_date == rollover_date.isoformat()
+            and self._rollover_next_check_at is not None
+        ):
+            return self._rollover_next_check_at
+        return compute_week_rollover_utc(rollover_date, season=self.season)
+
+    def _clear_rollover_retry_locked(self) -> None:
+        self._rollover_retry_date = None
+        self._rollover_retry_attempt = 0
+        self._rollover_next_check_at = None
+
+    def _schedule_rollover_retry_locked(
+        self,
+        now: datetime,
+        rollover_date: date,
+        detail: str,
+        *,
+        base_rollover_utc: datetime,
+    ) -> bool:
+        next_attempt = self._rollover_retry_attempt + 1
+        if next_attempt > WEEK_ROLLOVER_MAX_RETRIES:
+            return False
+        lo, hi = WEEK_ROLLOVER_RETRY_RANGE_SECONDS
+        wait_sec = round(self._rng.uniform(lo, hi) if hi > lo else lo)
+        next_check = now + timedelta(seconds=wait_sec)
+        if next_check >= base_rollover_utc + timedelta(hours=WEEK_ROLLOVER_WINDOW_HOURS):
+            return False
+        iso_day = rollover_date.isoformat()
+        self._rollover_retry_date = iso_day
+        self._rollover_retry_attempt = next_attempt
+        self._rollover_next_check_at = next_check
+        self._target_gameday = rollover_date
+        self._next_check_at = next_check
+        self._retry_attempt = next_attempt
+        self._phase = "retry_scheduled"
+        self._last_logged_wait_key = None
+        self._last_run_detail = f"{detail}（{round(wait_sec / 60)} 分钟后第 {next_attempt}/{WEEK_ROLLOVER_MAX_RETRIES} 次复查）"
+        self._log(
+            "INFO",
+            f"tuesday rollover retry scheduled: date={iso_day} attempt={next_attempt}/{WEEK_ROLLOVER_MAX_RETRIES} wait={round(wait_sec / 60)}m nextCheckAtUtc={format_utc_iso(next_check)} detail={detail}",
+            now=now,
+        )
+        self._save_state()
+        return True
+
     def _handle_tuesday_rollover(
-        self, now: datetime, bjt_today: date, *, explicit_now_utc: datetime | None = None
+        self, now: datetime, et_today: date, *, explicit_now_utc: datetime | None = None
     ) -> str | None:
-        iso_day = bjt_today.isoformat()
+        iso_day = et_today.isoformat()
+        base_rollover_utc = compute_week_rollover_utc(et_today, season=self.season)
         with self._lock:
+            if self._rollover_retry_date is not None and self._rollover_retry_date != iso_day:
+                self._clear_rollover_retry_locked()
             if self._last_week_rollover_date == iso_day:
                 return None
-            rollover_utc = compute_week_rollover_utc(bjt_today, season=self.season)
-            if now < rollover_utc or now >= rollover_utc + timedelta(
-                hours=WEEK_ROLLOVER_WINDOW_HOURS
-            ):
+            effective_utc = self._effective_rollover_utc_locked(et_today)
+            if now < effective_utc:
+                return None
+            if now >= base_rollover_utc + timedelta(hours=WEEK_ROLLOVER_WINDOW_HOURS):
+                if self._rollover_retry_date == iso_day:
+                    self._clear_rollover_retry_locked()
                 return None
             self._phase = "syncing"
-            self._target_gameday = bjt_today
+            self._target_gameday = et_today
             self._last_logged_wait_key = None
-            self._last_run_detail = f"正在执行周二翻周收官同步 ({iso_day})"
-            self._log("INFO", f"tuesday rollover sync triggered: date={iso_day}", now=now)
+            attempt_label = (
+                f" (重试 {self._rollover_retry_attempt}/{WEEK_ROLLOVER_MAX_RETRIES})"
+                if self._rollover_retry_attempt > 0
+                else ""
+            )
+            self._last_run_detail = f"正在执行周二翻周收官同步 ({iso_day}){attempt_label}"
+            attempt_log = (
+                f" attempt={self._rollover_retry_attempt}/{WEEK_ROLLOVER_MAX_RETRIES}"
+                if self._rollover_retry_attempt > 0
+                else ""
+            )
+            self._log(
+                "INFO", f"tuesday rollover sync triggered: date={iso_day}{attempt_log}", now=now
+            )
 
         try:
             res = self._invoke_sync(
@@ -1395,16 +1503,46 @@ class AutoSyncScheduler:
             raise
 
         done_now = self._resolve_now(explicit_now_utc)
-        with self._lock:
-            if res.get("circuitTripped"):
+        status = str(res.get("status") or "OK")
+        exit_code = int(res.get("exitCode") or 0)
+        fail_detail = str(res.get("detail") or "")
+        if res.get("circuitTripped"):
+            with self._lock:
+                self._clear_rollover_retry_locked()
                 self._apply_circuit_result(done_now, res)
                 return "circuit_tripped"
-            self._last_week_rollover_date = iso_day
+
+        settled: bool | None = None
+        settled_detail = ""
+        if exit_code == 0 and status != "BUSY_LOCKED":
+            try:
+                settled, settled_detail = self._rollover_settled_checker(self.root)
+            except Exception:
+                settled, settled_detail = None, ""
+
+        with self._lock:
             self._last_run_at = done_now
-            self._last_run_status = str(res.get("status") or "OK")
-            exit_code = int(res.get("exitCode") or 0)
-            fail_detail = str(res.get("detail") or "")
-            if exit_code == 0:
+            self._last_run_status = status
+            retry_reason: str | None = None
+            if exit_code == 0 and status == "BUSY_LOCKED":
+                retry_reason = "周二翻周同步锁被占用 (BUSY_LOCKED)"
+            elif exit_code != 0:
+                retry_reason = f"周二翻周同步异常 ({fail_detail or status})"
+            elif settled is False:
+                retry_reason = f"ESPN 暂未完成周二结算 ({settled_detail})"
+
+            if retry_reason is not None and self._schedule_rollover_retry_locked(
+                done_now, et_today, retry_reason, base_rollover_utc=base_rollover_utc
+            ):
+                return "retry_scheduled"
+
+            self._clear_rollover_retry_locked()
+            self._last_week_rollover_date = iso_day
+            if exit_code == 0 and settled is False:
+                self._last_run_detail = (
+                    f"周二翻周收官同步 ({iso_day}) 复查已满但仍未结算：{settled_detail}"
+                )
+            elif exit_code == 0:
                 self._last_run_detail = f"周二翻周收官同步 ({iso_day})"
             elif fail_detail:
                 self._last_run_detail = f"周二翻周收官同步 ({iso_day}) 异常：{fail_detail}"
@@ -1416,9 +1554,10 @@ class AutoSyncScheduler:
             self._next_check_at = None
             self._retry_attempt = 0
             self._phase = "week_rollover"
+            settled_log = f" settled=False detail={settled_detail}" if settled is False else ""
             self._log(
-                "INFO" if exit_code == 0 else "WARN",
-                f"tuesday rollover sync finished: date={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')}",
+                "INFO" if (exit_code == 0 and settled is not False) else "WARN",
+                f"tuesday rollover sync finished: date={iso_day} status={self._last_run_status} exitCode={res.get('exitCode')}{settled_log}",
                 now=done_now,
             )
             self._save_state()
@@ -1587,8 +1726,9 @@ class AutoSyncScheduler:
                     return rollover_res
                 with self._lock:
                     if self._last_week_rollover_date != et_today.isoformat():
-                        r_utc = compute_week_rollover_utc(et_today, season=self.season)
-                        if now < r_utc:
+                        base_r_utc = compute_week_rollover_utc(et_today, season=self.season)
+                        r_utc = self._effective_rollover_utc_locked(et_today)
+                        if now < r_utc < base_r_utc + timedelta(hours=WEEK_ROLLOVER_WINDOW_HOURS):
                             pending_rollover_utc = r_utc
 
             has_stat_correction_day = _has_recent_gameday_for_stat_corrections(schedule, et_today)
@@ -1668,7 +1808,16 @@ class AutoSyncScheduler:
                         if next_special_utc is not None and next_special_utc < effective_start:
                             self._target_gameday = special_target
                             self._next_check_at = next_special_utc
-                            self._phase = "waiting_window"
+                            is_rollover_retry = (
+                                special_kind == "rollover"
+                                and self._rollover_retry_date == et_today.isoformat()
+                                and self._rollover_retry_attempt > 0
+                            )
+                            if is_rollover_retry:
+                                self._phase = "retry_scheduled"
+                                self._retry_attempt = self._rollover_retry_attempt
+                            else:
+                                self._phase = "waiting_window"
                             next_iso = format_utc_iso(next_special_utc)
                             if special_kind == "weekly_open":
                                 self._log_wait_once(
@@ -1682,6 +1831,13 @@ class AutoSyncScheduler:
                                     ("waiting_stat_correction", f"{special_day}@{next_iso}"),
                                     "INFO",
                                     f"waiting thursday stat correction: date={special_day} nextCheckAtUtc={next_iso}",
+                                    now=now,
+                                )
+                            elif is_rollover_retry:
+                                self._log_wait_once(
+                                    ("waiting_rollover_retry", f"{special_day}@{next_iso}"),
+                                    "INFO",
+                                    f"waiting tuesday rollover retry: date={et_today.isoformat()} attempt={self._rollover_retry_attempt}/{WEEK_ROLLOVER_MAX_RETRIES} nextCheckAtUtc={next_iso}",
                                     now=now,
                                 )
                             else:
@@ -1973,13 +2129,29 @@ class AutoSyncScheduler:
                 if next_idle_special is not None:
                     self._target_gameday = et_today
                     self._next_check_at = next_idle_special
-                    self._phase = "waiting_window"
+                    is_rollover_retry = (
+                        idle_special_kind == "rollover"
+                        and self._rollover_retry_date == et_today.isoformat()
+                        and self._rollover_retry_attempt > 0
+                    )
+                    if is_rollover_retry:
+                        self._phase = "retry_scheduled"
+                        self._retry_attempt = self._rollover_retry_attempt
+                    else:
+                        self._phase = "waiting_window"
                     next_iso = format_utc_iso(next_idle_special)
                     if idle_special_kind == "stat_correction":
                         self._log_wait_once(
                             ("waiting_stat_correction", f"{et_today.isoformat()}@{next_iso}"),
                             "INFO",
                             f"waiting thursday stat correction: date={et_today.isoformat()} nextCheckAtUtc={next_iso}",
+                            now=now,
+                        )
+                    elif is_rollover_retry:
+                        self._log_wait_once(
+                            ("waiting_rollover_retry", f"{et_today.isoformat()}@{next_iso}"),
+                            "INFO",
+                            f"waiting tuesday rollover retry: date={et_today.isoformat()} attempt={self._rollover_retry_attempt}/{WEEK_ROLLOVER_MAX_RETRIES} nextCheckAtUtc={next_iso}",
                             now=now,
                         )
                     else:
