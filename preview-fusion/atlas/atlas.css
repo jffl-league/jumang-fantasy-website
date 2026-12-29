@@ -3984,14 +3984,14 @@ body.has-center-compare-tray {
   overflow-x: auto;
   font-variant-numeric: tabular-nums;
 }
-#atlas-center #center-table-wrap tr[data-player-pos='RB'] { --player-tone: #7bddb7; }
-#atlas-center #center-table-wrap tr[data-player-pos='QB'] { --player-tone: #ff9eb9; }
-#atlas-center #center-table-wrap tr[data-player-pos='WR'] { --player-tone: #8cc8ff; }
-#atlas-center #center-table-wrap tr[data-player-pos='TE'] { --player-tone: #ffd08b; }
-#atlas-center #center-table-wrap tr[data-player-pos='DL'] { --player-tone: #ff9879; }
-#atlas-center #center-table-wrap tr[data-player-pos='LB'] { --player-tone: #c2afff; }
-#atlas-center #center-table-wrap tr[data-player-pos='DB'] { --player-tone: #71dbdf; }
-#atlas-center #center-table-wrap tr[data-player-pos='K'] { --player-tone: #ebe782; }
+#atlas-center #center-table-wrap tr[data-player-role='RB'] { --player-tone: #7bddb7; }
+#atlas-center #center-table-wrap tr[data-player-role='QB'] { --player-tone: #ff9eb9; }
+#atlas-center #center-table-wrap tr[data-player-role='WR'] { --player-tone: #8cc8ff; }
+#atlas-center #center-table-wrap tr[data-player-role='TE'] { --player-tone: #ffd08b; }
+#atlas-center #center-table-wrap tr[data-player-role='DL'] { --player-tone: #ff9879; }
+#atlas-center #center-table-wrap tr[data-player-role='LB'] { --player-tone: #c2afff; }
+#atlas-center #center-table-wrap tr[data-player-role='DB'] { --player-tone: #71dbdf; }
+#atlas-center #center-table-wrap tr[data-player-role='K'] { --player-tone: #ebe782; }
 #atlas-center #center-table-wrap .center-player-link,
 #atlas-center #center-table-wrap .atlas-pos-badge {
   color: var(--player-tone, #d3dfef);
@@ -4210,4 +4210,8 @@ body.has-center-compare-tray {
   #atlas-center .center-title-row .center-scope-tabs { gap:6px; }
   #atlas-center .center-mode-tab { min-height:38px; font-size:15px; padding:0 12px; }
   #atlas-center #center-table-wrap[data-view-active='1'] table.center-table .center-player-link {font-size:14px;}
+}
+
+#atlas-center #center-status[data-quiet="1"] {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); padding:0; border:0;
 }

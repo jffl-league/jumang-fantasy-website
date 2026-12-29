@@ -1011,7 +1011,7 @@
     const posRank = row.posRank == null ? '—' : String(row.posRank);
     const fullNameTitle = opts.viewMode ? ` title="${esc(row.name || '（未知球员）')}"` : '';
     const fixedPart =
-      `<tr class="center-row${highlighted}${unranked}" data-center-row-id="${esc(row.id)}" data-player-pos="${esc(row.pos)}">` +
+      `<tr class="center-row${highlighted}${unranked}" data-center-row-id="${esc(row.id)}" data-player-role="${esc(row.pos)}">` +
       `<td class="c-rank">${esc(rank)}</td>` +
       `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
       `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.id)}"${fullNameTitle}${opts.showTotal && Number.isFinite(row.total) ? ` data-season-total="${esc(fixed(row.total))} 分"` : ''}>${esc(row.name || '（未知球员）')}</a></div></td>` +
@@ -3877,6 +3877,10 @@
 
     function render() {
       const model = latestModel;
+      refs.status?.setAttribute?.(
+        'data-quiet',
+        uiState.scope === SCOPE_ATLAS && model?.rulesState === 'ready' ? '1' : '0'
+      );
       if (!model) {
         renderViewUi();
         return;
@@ -4005,7 +4009,7 @@
         if (refs.summary) refs.summary.textContent = baseSummaryText(model, matched);
       } else {
         if (refs.status) {
-          refs.status.textContent = model.rulesState === 'ready' ? '' : rulesStatusText(model);
+          refs.status.textContent = rulesStatusText(model);
         }
         if (refs.summary) refs.summary.textContent = summaryText(model, matched);
       }
@@ -4020,6 +4024,7 @@
     }
 
     function renderLoadError() {
+      refs.status?.setAttribute?.('data-quiet', '0');
       if (refs.status) refs.status.textContent = '无法读取图鉴索引';
       if (refs.summary) refs.summary.textContent = '名录尚未载入';
       if (refs.highlightNote) {
