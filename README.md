@@ -260,12 +260,11 @@ npm run check:all
   sudo rm -f /etc/jffl/sync.paused   # 恢复自动同步
   ```
 
-### 5.3 海外出口代理加速（零代码方案）
+### 5.3 海外出口代理加速与直连故障日志
 
-中国大陆云服务器直连 `lm-api-reads.fantasy.espn.com` 偶发跨境链路极慢或超时；可通过一台海外常驻主机建立反向 SSH 隧道提供本机回环 HTTP/CONNECT 代理，**业务代码零改动、零新增依赖**：
+中国大陆云服务器直连 `lm-api-reads.fantasy.espn.com` 偶发跨境链路极慢或超时；可通过一台海外常驻主机建立反向 SSH 隧道提供本机回环 HTTP/CONNECT 代理。HTTPS 请求经 `CONNECT` 隧道透传，ESPN Cookie 全程端到端 TLS 加密。
 
-- **生效原理**：Python `requests` / `urllib` 原生读取标准环境变量 `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`；`src/common/config.py` 会自动加载 `/etc/jffl/env.d/*.env` 并经 `clean_subprocess_env()` 透传给全部子进程（`fetch` / `pbp` / `atlas` / `discover` / `avatars` 等全覆盖）。HTTPS 请求通过 `CONNECT` 隧道透传，ESPN Cookie 全程端到端 TLS 加密。
-- **对比实测参考**：开启 gzip 后，云服务器直连 `lm-api-reads.fantasy.espn.com` 约 `9.1s`（偶发卡死），经海外主机反向隧道约 `1.3s–1.6s`；而 `site.api.espn.com` 直连仅约 `0.24s`，建议放入 `NO_PROXY` 直连。
+- **对比实测参考**：开启 gzip 后，云服务器直连 `lm-api-reads.fantasy.espn.com` 约 `9.1s`（偶发卡死），经海外主机反向隧道约 `1.3s–1.6s`；而 `site.api.espn.com` 直连仅约 `0.24s`。
 
 **1. 出口节点部署（海外常驻主机 + PM2 + SSH 反向隧道）**
 
@@ -284,20 +283,34 @@ npm run check:all
     <server-ssh-alias>
   ```
 
-**2. 云服务器侧启用**
+**2. 云服务器侧启用（二选一）**
 
-新建 `/etc/jffl/env.d/proxy.env` 并重启 `jffl-prod`（`NO_PROXY` 必须保留本机回环与国内域名；若希望全部 ESPN 请求均走代理，可去掉 `site.api.espn.com`）：
+- **方案 A（默认推荐）：直连优先 + 超时切换备用代理 + 落盘统计**
+  仅配置 `JFFL_ESPN_FALLBACK_PROXY`：第 1 次尝试强制直连（忽略系统代理，硬超时默认 `20s`，可用 `JFFL_ESPN_DIRECT_TIMEOUT` 调整）；仅在超时 / 断流 / `5xx` 重试时自动切换至备用代理（`401/403/404/429` 仍立即熔断不切代理），并将每次路由、耗时与脱敏错误写入 `logs/espn-network.jsonl`（滚动保留最近 500 条），用于长期分析云服务器直连 ESPN 的异常时段。
 
-```bash
-sudo tee /etc/jffl/env.d/proxy.env >/dev/null <<'EOF'
-HTTPS_PROXY=http://127.0.0.1:18080
-HTTP_PROXY=http://127.0.0.1:18080
-NO_PROXY=localhost,127.0.0.1,::1,.cn,.tencentcloudapi.com,.qcloud.com,.edgeone.ai,site.api.espn.com
-EOF
-sudo chown --reference=/etc/jffl/env.d /etc/jffl/env.d/proxy.env
-sudo chmod 640 /etc/jffl/env.d/proxy.env
-sudo -u jffl -H pm2 restart jffl-prod --update-env
-```
+  ```bash
+  sudo tee /etc/jffl/env.d/proxy.env >/dev/null <<'EOF'
+  JFFL_ESPN_FALLBACK_PROXY=http://127.0.0.1:18080
+  JFFL_ESPN_DIRECT_TIMEOUT=20
+  EOF
+  sudo chown --reference=/etc/jffl/env.d /etc/jffl/env.d/proxy.env
+  sudo chmod 640 /etc/jffl/env.d/proxy.env
+  sudo -u jffl -H pm2 restart jffl-prod --update-env
+  ```
+
+- **方案 B（备选）：全量环境变量 `HTTPS_PROXY` 零代码代理**
+  利用 Python `requests` / `urllib` 原生环境变量支持，无需任何额外参数，所有子进程（`fetch` / `pbp` / `atlas` / `discover` / `avatars` 等）自动生效（`NO_PROXY` 必须保留本机回环与国内域名；若希望全部 ESPN 请求均走代理，可去掉 `site.api.espn.com`）：
+
+  ```bash
+  sudo tee /etc/jffl/env.d/proxy.env >/dev/null <<'EOF'
+  HTTPS_PROXY=http://127.0.0.1:18080
+  HTTP_PROXY=http://127.0.0.1:18080
+  NO_PROXY=localhost,127.0.0.1,::1,.cn,.tencentcloudapi.com,.qcloud.com,.edgeone.ai,site.api.espn.com
+  EOF
+  sudo chown --reference=/etc/jffl/env.d /etc/jffl/env.d/proxy.env
+  sudo chmod 640 /etc/jffl/env.d/proxy.env
+  sudo -u jffl -H pm2 restart jffl-prod --update-env
+  ```
 
 **3. 服务端 `sshd` 心跳保活（推荐）**
 
@@ -311,7 +324,7 @@ EOF
 sudo sshd -t && sudo systemctl reload ssh
 ```
 
-**4. 连通性与延迟验收**
+**4. 连通性验收与直连故障统计**
 
 在云服务器确认监听端口并对比直连与代理耗时：
 
@@ -323,6 +336,29 @@ curl --compressed --max-time 15 -o /dev/null -sS \
 curl --compressed --max-time 20 -x http://127.0.0.1:18080 -o /dev/null -sS \
   -w "proxy:  %{time_total}s HTTP=%{http_code}\n" \
   "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026"
+```
+
+启用方案 A 后，可用以下命令查看最近记录及按北京时间小时统计的直连失败率：
+
+```bash
+# 查看最近 10 条直连/代理路由日志
+tail -n 10 /srv/jffl/.live-release/logs/espn-network.jsonl
+
+# 按北京时间小时统计直连失败次数与代理兜底次数
+python3 -c '
+import collections, json
+path = "/srv/jffl/.live-release/logs/espn-network.jsonl"
+stats = collections.defaultdict(lambda: [0, 0, 0])
+for line in open(path, encoding="utf-8"):
+    r = json.loads(line)
+    h = stats[r["hourBjt"]]
+    h[0] += 1
+    h[1] += int(bool(r.get("directFailed")))
+    h[2] += int(bool(r.get("usedFallbackProxy")))
+for hour in sorted(stats):
+    total, df, fb = stats[hour]
+    print(f"{hour:02d}:00 BJT  total={total}  direct_failed={df}  fallback={fb}")
+'
 ```
 
 **5. 随时回退直连**

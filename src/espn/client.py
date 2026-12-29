@@ -27,6 +27,7 @@ except ImportError:  # 极端情况下退回标准库
 DEFAULT_CONNECT_TIMEOUT = 15.0
 DEFAULT_READ_TIMEOUT = 25.0
 DEFAULT_TOTAL_TIMEOUT = 60.0
+DEFAULT_DIRECT_TIMEOUT = 20.0
 DEFAULT_PROGRESS_INTERVAL = 5.0
 _STREAM_CHUNK_SIZE = 16384
 
@@ -279,12 +280,22 @@ def _http_get_bytes(
     headers: dict[str, str],
     swid: str,
     espn_s2: str,
+    *,
+    proxy: str | None = None,
+    disable_env_proxy: bool = False,
+    total_timeout_override: float | None = None,
 ) -> bytes:
     connect_timeout = _read_env_float("JFFL_ESPN_CONNECT_TIMEOUT", DEFAULT_CONNECT_TIMEOUT)
     read_timeout = _read_env_float("JFFL_ESPN_READ_TIMEOUT", DEFAULT_READ_TIMEOUT)
-    total_timeout = _read_env_float(
-        "JFFL_ESPN_TOTAL_TIMEOUT", DEFAULT_TOTAL_TIMEOUT, allow_zero=True
-    )
+    if total_timeout_override is not None and total_timeout_override > 0:
+        total_timeout = float(total_timeout_override)
+    else:
+        total_timeout = _read_env_float(
+            "JFFL_ESPN_TOTAL_TIMEOUT", DEFAULT_TOTAL_TIMEOUT, allow_zero=True
+        )
+    if total_timeout > 0:
+        connect_timeout = min(connect_timeout, total_timeout)
+        read_timeout = min(read_timeout, total_timeout)
     progress_interval = _read_env_float("JFFL_ESPN_PROGRESS_INTERVAL", DEFAULT_PROGRESS_INTERVAL)
     stream_progress = _should_stream_progress()
 
@@ -294,14 +305,18 @@ def _http_get_bytes(
     chunks: list[bytes] = []
 
     if requests is not None:
-        with requests.get(
-            url,
-            params=params,
-            headers=headers,
-            cookies={"SWID": swid, "espn_s2": espn_s2},
-            timeout=(connect_timeout, read_timeout),
-            stream=True,
-        ) as resp:
+        req_kwargs: dict[str, Any] = {
+            "params": params,
+            "headers": headers,
+            "cookies": {"SWID": swid, "espn_s2": espn_s2},
+            "timeout": (connect_timeout, read_timeout),
+            "stream": True,
+        }
+        if proxy:
+            req_kwargs["proxies"] = {"http": proxy, "https": proxy}
+
+        def _consume_response(resp: Any) -> bytes:
+            nonlocal last_progress, total_bytes
             if resp.status_code >= 400:
                 # 转成 urllib 的 HTTPError，让调用方沿用同一套 401/403/404/429 分类
                 raise urllib.error.HTTPError(
@@ -321,14 +336,32 @@ def _http_get_bytes(
                 if stream_progress and now - last_progress >= progress_interval:
                     _emit_espn_progress(total_bytes, elapsed)
                     last_progress = now
-        return b"".join(chunks)
+            return b"".join(chunks)
+
+        if not proxy and disable_env_proxy:
+            with requests.Session() as sess:
+                sess.trust_env = False
+                with sess.get(url, **req_kwargs) as resp:
+                    return _consume_response(resp)
+        with requests.get(url, **req_kwargs) as resp:
+            return _consume_response(resp)
 
     body = urllib.parse.urlencode(params)
     req = urllib.request.Request(
         url + "?" + body,
         headers=dict(headers, **{"Cookie": "SWID=%s; espn_s2=%s" % (swid, espn_s2)}),
     )
-    with urllib.request.urlopen(req, timeout=read_timeout) as resp:
+    if proxy:
+        opener: Any = urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+        )
+        cm = opener.open(req, timeout=read_timeout)
+    elif disable_env_proxy:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        cm = opener.open(req, timeout=read_timeout)
+    else:
+        cm = urllib.request.urlopen(req, timeout=read_timeout)
+    with cm as resp:
         while True:
             chunk = resp.read(_STREAM_CHUNK_SIZE)
             if not chunk:
@@ -366,12 +399,22 @@ def fetch_league_payload(
     *,
     compact: bool = True,
     shared_injuries: Mapping[int, str] | None = None,
+    proxy: str | None = None,
+    disable_env_proxy: bool = False,
+    total_timeout_override: float | None = None,
 ) -> bytes:
     url = (
         "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/"
         f"seasons/{season}/segments/0/leagues/{league_id}"
     )
     headers = dict(ESPN_BROWSER_HEADERS)
+    extra_kwargs: dict[str, Any] = {}
+    if proxy is not None:
+        extra_kwargs["proxy"] = proxy
+    if disable_env_proxy:
+        extra_kwargs["disable_env_proxy"] = True
+    if total_timeout_override is not None:
+        extra_kwargs["total_timeout_override"] = total_timeout_override
 
     if compact:
         compact_params = list(COMPACT_LEAGUE_VIEWS)
@@ -398,7 +441,14 @@ def fetch_league_payload(
             headers, **{"x-fantasy-filter": json.dumps(filter_payload, separators=(",", ":"))}
         )
         try:
-            raw_compact = _http_get_bytes(url, compact_params, compact_headers, swid, espn_s2)
+            raw_compact = _http_get_bytes(
+                url,
+                compact_params,
+                compact_headers,
+                swid,
+                espn_s2,
+                **extra_kwargs,
+            )
             parsed = json.loads(raw_compact.decode("utf-8"))
             if isinstance(parsed, dict):
                 hydrated, complete = hydrate_boxscore_payload(
@@ -415,4 +465,11 @@ def fetch_league_payload(
     params = list(LEGACY_LEAGUE_VIEWS)
     if week is not None:
         params.append(("scoringPeriodId", str(week)))
-    return _http_get_bytes(url, params, headers, swid, espn_s2)
+    return _http_get_bytes(
+        url,
+        params,
+        headers,
+        swid,
+        espn_s2,
+        **extra_kwargs,
+    )
