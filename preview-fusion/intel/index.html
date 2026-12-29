@@ -109,8 +109,8 @@
         <div class="eyebrow">JFFL · AI ANTI-HALLUCINATION FACT PACK</div>
         <h1>AI 个人情报包生成器</h1>
         <p>
-          选定联盟与球队，一键导出高密度压缩的去幻觉 Markdown（含全量 69 项计分与顶部 Glossary
-          词典），直接喂给任意 AI 对话助手即可分析阵容与补强。
+          选定联盟与球队，一键导出纯客观、零提示词冗余的高密度 Markdown（含 Glossary
+          词典、赛制、全量 69 项计分与球员 P25–P90 上下限），上传后即可向任意 AI 自由提问。
         </p>
       </section>
 
@@ -160,7 +160,7 @@
           <div class="intel-mode-head">
             <label class="intel-mode-radio" id="intel-mode-preset-label">
               <input type="radio" name="intel-mode" value="preset" checked />
-              <span>模式 A · 一站式场景套餐（自带 AI 开场 Prompt）</span>
+              <span>模式 A · 一键快捷方案（免勾选纯数据包）</span>
             </label>
             <span class="intel-mode-pill" id="intel-mode-preset-pill">● 当前启用</span>
           </div>
@@ -175,7 +175,7 @@
                 <span class="intel-preset-name">🎯 排兵布阵专用</span>
                 <span class="intel-preset-size" id="intel-size-lineup">— KB</span>
               </div>
-              <p>万能基座 + 联盟排名概率 + 内嵌「评估本周首发/替补取舍与伤病替代」提问指令。</p>
+              <p>万能基座（全量 69 项计分 + 赛制 + 阵容 P25–P90 上下限 + 本周对阵态势）+ 联盟排名与期望胜场。</p>
             </button>
             <button
               type="button"
@@ -187,7 +187,7 @@
                 <span class="intel-preset-name">🧲 捡人 / 自由球员综合推荐</span>
                 <span class="intel-preset-size" id="intel-size-waiver">— KB</span>
               </div>
-              <p>万能基座 + 9 位置默认 Top10（D/ST 全量）+ 全盟黑名单 + 补强提问指令。</p>
+              <p>万能基座 + 联盟排名概率 + 全盟 9 位置黑名单 + 9 位置默认 Top10 候选池（D/ST 全量）。</p>
             </button>
           </div>
         </div>
@@ -214,7 +214,7 @@
           <div class="intel-base-locked">
             <div>
               <strong>🔒 单一万能极简基座</strong>
-              <span>（时效头 + Glossary + 全量 69 项计分 + 我方完整名册 + 对手首发）</span>
+              <span>（时效头 + Glossary + 赛制 + 全量 69 项计分 + 我方/对手阵容与 P25–P90）</span>
             </div>
             <span class="intel-lock-pill">必选锁定</span>
           </div>
@@ -224,7 +224,7 @@
               <input type="checkbox" id="intel-opt-standings" checked />
               <div>
                 <div class="intel-extra-title">联盟战绩与季后赛概率表</div>
-                <div class="intel-extra-sub">助 AI 判断该稳健保底还是博高上限</div>
+                <div class="intel-extra-sub">含 PF/PA/期望胜场/季后赛概率，助 AI 判定战绩含金量与冲冠/保级策略</div>
               </div>
             </label>
             <label class="intel-extra-card">
