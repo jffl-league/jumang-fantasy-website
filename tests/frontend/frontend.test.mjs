@@ -1608,6 +1608,120 @@ test('shared/utils and shared/site-nav expose reusable helpers for MPA pages', (
   const items = SiteNav.buildSiteNavItems({ basePath: '../', includeAtlas: true });
   assert.equal(items.length, 5);
   assert.equal(items[4].href, '../atlas/');
+  const withIntel = SiteNav.buildSiteNavItems({
+    basePath: '../',
+    includeAtlas: true,
+    includeIntel: true,
+  });
+  assert.equal(withIntel.length, 6);
+  assert.equal(withIntel[5].id, 'intel');
+  assert.equal(withIntel[5].href, '../intel/');
+});
+
+test('index.html and atlas/index.html collapse homepage anchors into hover dropdown nav', () => {
+  const indexHtml = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8');
+  const atlasHtml = fs.readFileSync(path.join(SITE_DIR, 'atlas', 'index.html'), 'utf8');
+
+  for (const [name, html, prefix] of [
+    ['index.html', indexHtml, '#'],
+    ['atlas/index.html', atlasHtml, '../index.html#'],
+  ]) {
+    assert.match(html, /class="nav-dropdown"/, `${name} should wrap anchors in .nav-dropdown`);
+    assert.match(html, /周报首页/, `${name} should render 周报首页 trigger`);
+    const menuMatch = html.match(/<div class="nav-menu"[\s\S]*?<\/div>/);
+    assert.ok(menuMatch, `${name} should define .nav-menu`);
+    for (const anchor of ['overview', 'matchups', 'standings', 'league']) {
+      assert.ok(
+        menuMatch[0].includes(`href="${prefix}${anchor}"`),
+        `${name} .nav-menu should contain ${prefix}${anchor}`
+      );
+    }
+    assert.match(html, /球员图鉴/, `${name} should keep 球员图鉴 beside dropdown`);
+  }
+});
+
+test('SiteNav.bindNavDropdowns handles touch click, Escape, and outside click', () => {
+  function makeEmitter() {
+    const map = new Map();
+    return {
+      attrs: new Map(),
+      classes: new Set(),
+      getAttribute(k) {
+        return this.attrs.get(k) ?? null;
+      },
+      setAttribute(k, v) {
+        this.attrs.set(k, String(v));
+      },
+      classList: {
+        add(c) {
+          this.parent.classes.add(c);
+        },
+        remove(c) {
+          this.parent.classes.delete(c);
+        },
+        contains(c) {
+          return this.parent.classes.has(c);
+        },
+      },
+      addEventListener(type, fn) {
+        if (!map.has(type)) map.set(type, []);
+        map.get(type).push(fn);
+      },
+      emit(type, ev = {}) {
+        for (const fn of map.get(type) || []) fn(ev);
+      },
+    };
+  }
+  const dd = makeEmitter();
+  dd.classList.parent = dd;
+  const trigger = makeEmitter();
+  trigger.classList.parent = trigger;
+  dd.querySelector = (sel) => (sel === '.nav-trigger' ? trigger : null);
+  dd.contains = (node) => node === trigger || node === dd;
+
+  const doc = makeEmitter();
+  doc.documentElement = makeEmitter();
+  doc.documentElement.classList.parent = doc.documentElement;
+  doc.querySelectorAll = (sel) => (sel === '.nav-dropdown' ? [dd] : []);
+
+  SiteNav.bindNavDropdowns(doc);
+
+  // Desktop hover toggles aria-expanded
+  dd.emit('mouseenter');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  dd.emit('mouseleave');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+
+  // First touch click opens menu and prevents navigation
+  let prevented = false;
+  trigger.emit('pointerdown', { pointerType: 'touch' });
+  trigger.emit('click', {
+    preventDefault() {
+      prevented = true;
+    },
+  });
+  assert.equal(prevented, true);
+  assert.equal(dd.classList.contains('is-open'), true);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+
+  // Escape closes menu
+  doc.emit('keydown', { key: 'Escape' });
+  assert.equal(dd.classList.contains('is-open'), false);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+
+  // Open again and close via outside click
+  trigger.emit('pointerdown', { pointerType: 'touch' });
+  trigger.emit('click', { preventDefault() {} });
+  assert.equal(dd.classList.contains('is-open'), true);
+  doc.emit('click', { target: { closest: () => null } });
+  assert.equal(dd.classList.contains('is-open'), false);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+
+  // Calling bindNavDropdowns twice is idempotent
+  SiteNav.bindNavDropdowns(doc);
+  trigger.emit('pointerdown', { pointerType: 'touch' });
+  trigger.emit('click', { preventDefault() {} });
+  assert.equal(dd.classList.contains('is-open'), true);
 });
 
 test('match-detail slotDuel computes cents-rounded diffs, mixed actual/projected, and slot ordering', () => {

@@ -86,6 +86,7 @@ class TestOpsMonitorBackend(unittest.TestCase):
                     "lastWeekOpenDate": "2026-12-17",
                     "lastWeekRolloverDate": "2026-12-22",
                     "lastAtlasSyncDate": "2026-12-24",
+                    "lastStatCorrectionDate": "2026-12-17",
                     "cooldownReason": None,
                     "cooldownUntilUtc": None,
                     "lastRunAtUtc": "2026-12-15T06:00:00Z",
@@ -168,6 +169,7 @@ class TestOpsMonitorBackend(unittest.TestCase):
             self.assertEqual(data["scheduler"]["lastSyncedGameday"], "2026-12-14")
             self.assertEqual(data["scheduler"]["lastWeekRolloverDate"], "2026-12-22")
             self.assertEqual(data["scheduler"]["lastAtlasSyncDate"], "2026-12-24")
+            self.assertEqual(data["scheduler"]["lastStatCorrectionDate"], "2026-12-17")
             self.assertTrue(data["database"]["ready"])
             self.assertNotIn("dbPath", data["database"])
             self.assertEqual(data["database"]["dbName"], "prod.db")
@@ -188,6 +190,7 @@ class TestOpsMonitorBackend(unittest.TestCase):
             self.assertEqual(data["scheduler"]["lastPbpEtag"], '"etag-abc123456789"')
             self.assertEqual(data["scheduler"]["lastWeekRolloverDate"], "2026-12-22")
             self.assertEqual(data["scheduler"]["lastAtlasSyncDate"], "2026-12-24")
+            self.assertEqual(data["scheduler"]["lastStatCorrectionDate"], "2026-12-17")
 
     def test_ops_logs_parse_filter_missing_and_redact(self) -> None:
         parsed = parse_auto_sync_log_line(

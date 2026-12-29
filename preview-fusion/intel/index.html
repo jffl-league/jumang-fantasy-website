@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="description"
+      content="JFFL 巨蟒橄榄球范特西联盟 AI 个人情报包生成器：纯前端零 Cookie，导出高压缩去幻觉 Markdown。"
+    />
+    <meta name="theme-color" content="#080d18" />
+    <title>AI 情报包生成器 · JFFL 巨蟒橄榄球范特西联盟</title>
+    <link rel="manifest" href="../manifest.json" />
+    <link rel="icon" href="../favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="../assets/icons/favicon-32x32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../assets/icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="../style.css?v=20261215a" />
+    <link rel="stylesheet" href="../theme.css?v=20261215a" />
+    <link rel="stylesheet" href="../skin-friend.css?v=20261215c" />
+    <link rel="stylesheet" href="../skin-classic.css?v=20261215b" />
+    <link rel="stylesheet" href="./intel.css" />
+  </head>
+  <body class="skin-friend">
+    <script>
+      (function () {
+        var q = new URLSearchParams(location.search),
+          pick = q.get('skin') || (q.get('theme') === 'original' ? 'classic' : null),
+          saved = null;
+        try {
+          saved = localStorage.getItem('jfflSkin');
+        } catch (e) {}
+        var skin = (pick || saved || 'glory') === 'classic' ? 'classic' : 'glory';
+        function paint() {
+          document.body.classList.toggle('skin-classic', skin === 'classic');
+          var tc = document.querySelector('meta[name="theme-color"]');
+          if (tc) tc.setAttribute('content', skin === 'classic' ? '#181e2e' : '#080d18');
+          var n = document.getElementById('skin-toggle-name');
+          if (n) n.textContent = skin === 'classic' ? '经典版' : '荣耀版';
+          var b = document.getElementById('skin-toggle');
+          if (b)
+            b.setAttribute(
+              'aria-label',
+              '当前' +
+                (skin === 'classic' ? '经典版（蓝色）' : '荣耀版（黄色）') +
+                '，点击切换到' +
+                (skin === 'classic' ? '荣耀版' : '经典版')
+            );
+          window.JFFLSkin = skin;
+        }
+        window.JFFLSkinSet = function (s) {
+          skin = s === 'classic' ? 'classic' : 'glory';
+          try {
+            localStorage.setItem('jfflSkin', skin);
+          } catch (e) {}
+          paint();
+        };
+        paint();
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint);
+        document.addEventListener('click', function (e) {
+          var t = e.target && e.target.closest ? e.target.closest('#skin-toggle') : null;
+          if (t) {
+            e.preventDefault();
+            window.JFFLSkinSet(window.JFFLSkin === 'classic' ? 'glory' : 'classic');
+          }
+        });
+      })();
+    </script>
+    <header>
+      <a class="brand" href="../index.html#overview">
+        <img src="../assets/jffl-logo.webp" alt="JFFL 联盟徽标" />
+        <span class="brand-title"
+          >巨蟒橄榄球范特西联盟<small>JFFL · EST. 2026</small></span
+        >
+      </a>
+      <nav aria-label="主要导航">
+        <div class="nav-dropdown">
+          <a
+            href="../index.html#overview"
+            class="nav-trigger"
+            aria-haspopup="true"
+            aria-expanded="false"
+            >周报首页 <span class="nav-caret" aria-hidden="true">▾</span></a
+          >
+          <div class="nav-menu" role="menu" aria-label="周报首页导航">
+            <a href="../index.html#overview" role="menuitem">赛周总览</a>
+            <a href="../index.html#matchups" role="menuitem">本周对阵</a>
+            <a href="../index.html#standings" role="menuitem">球队排名</a>
+            <a href="../index.html#league" role="menuitem">关于联盟</a>
+          </div>
+        </div>
+        <a href="../atlas/">球员图鉴</a>
+        <a href="./" class="active">AI 情报包</a>
+      </nav>
+      <a class="header-book" href="../index.html#handbook">联盟手册 <span>↗</span></a>
+    </header>
+
+    <main id="intel-app" class="intel-main">
+      <div hidden class="friend-only fusion-version">
+        <span>巨蟒橄榄球范特西 · AI 个人情报包生成器（纯前端零 Cookie）</span>
+        <div class="fusion-version-actions">
+          <button type="button" id="skin-toggle" class="skin-toggle" aria-label="切换皮肤">
+            <span class="skin-swatch" aria-hidden="true"></span>
+            <span id="skin-toggle-name">荣耀版</span>
+            <span class="skin-hint" aria-hidden="true">⇄ 切换</span>
+          </button>
+        </div>
+      </div>
+
+      <section class="intel-hero">
+        <div class="eyebrow">JFFL · AI ANTI-HALLUCINATION FACT PACK</div>
+        <h1>AI 个人情报包生成器</h1>
+        <p>
+          选定联盟与球队，一键导出高密度压缩的去幻觉 Markdown（含全量 69 项计分与顶部 Glossary
+          词典），直接喂给任意 AI 对话助手即可分析阵容与补强。
+        </p>
+      </section>
+
+      <div class="intel-fresh-banner" id="intel-fresh-banner" role="status">
+        <div class="intel-fresh-icon" aria-hidden="true">⏰</div>
+        <div>
+          <div class="intel-fresh-main">
+            数据快照时间：<span class="intel-ts" id="intel-sync-time">正在读取…</span>
+            <span id="intel-week-badge"></span>
+          </div>
+          <div class="intel-fresh-sub">
+            自由球员候选池为同步时刻「图鉴活跃名单 − 全盟在册」差集；D/ST 为「32 支 NFL 队 − 已占
+            D/ST」差集（暂无图鉴 PPG）。临场伤病与最新 Waiver 变动请以 ESPN 实时页面为准。
+          </div>
+        </div>
+      </div>
+
+      <div class="intel-error" id="intel-error" role="alert" hidden></div>
+
+      <section class="intel-card" aria-labelledby="intel-step1-title">
+        <div class="intel-step-head">
+          <h2 id="intel-step1-title"><span class="intel-step-dot">1</span>选择联盟与我的球队</h2>
+          <span class="intel-hint" id="intel-scoring-source">自动加载对应联盟全量 69 项计分</span>
+        </div>
+        <div class="intel-selector-row">
+          <div id="intel-league-bar" class="intel-seg-group" role="tablist" aria-label="选择联盟"></div>
+          <select id="intel-team-select" class="intel-select" aria-label="选择我的球队">
+            <option value="">正在读取球队列表…</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="intel-card" aria-labelledby="intel-step2-title">
+        <div class="intel-step-head">
+          <h2 id="intel-step2-title">
+            <span class="intel-step-dot">2</span>选择生成模式（严格互斥二选一）
+          </h2>
+          <span class="intel-hint">选 A 则 B 置灰 · 选 B 则 A 置灰 · 切换保留勾选记忆</span>
+        </div>
+
+        <div
+          id="intel-mode-preset"
+          class="intel-mode-box is-active"
+          role="group"
+          aria-labelledby="intel-mode-preset-label"
+        >
+          <div class="intel-mode-head">
+            <label class="intel-mode-radio" id="intel-mode-preset-label">
+              <input type="radio" name="intel-mode" value="preset" checked />
+              <span>模式 A · 一站式场景套餐（自带 AI 开场 Prompt）</span>
+            </label>
+            <span class="intel-mode-pill" id="intel-mode-preset-pill">● 当前启用</span>
+          </div>
+          <div class="intel-preset-grid">
+            <button
+              type="button"
+              class="intel-preset-card is-selected"
+              data-preset-id="lineup"
+              aria-pressed="true"
+            >
+              <div class="intel-preset-top">
+                <span class="intel-preset-name">🎯 排兵布阵专用</span>
+                <span class="intel-preset-size" id="intel-size-lineup">— KB</span>
+              </div>
+              <p>万能基座 + 联盟排名概率 + 内嵌「评估本周首发/替补取舍与伤病替代」提问指令。</p>
+            </button>
+            <button
+              type="button"
+              class="intel-preset-card"
+              data-preset-id="waiver"
+              aria-pressed="false"
+            >
+              <div class="intel-preset-top">
+                <span class="intel-preset-name">🧲 捡人 / 自由球员综合推荐</span>
+                <span class="intel-preset-size" id="intel-size-waiver">— KB</span>
+              </div>
+              <p>万能基座 + 9 位置默认 Top10（D/ST 全量）+ 全盟黑名单 + 补强提问指令。</p>
+            </button>
+          </div>
+        </div>
+
+        <div class="intel-mutex-sep" id="intel-mutex-sep">
+          ⇅ 严格互斥 · 当前激活模式 A，下方模式 B 已自动置灰
+        </div>
+
+        <div
+          id="intel-mode-custom"
+          class="intel-mode-box is-disabled"
+          role="group"
+          aria-labelledby="intel-mode-custom-label"
+          aria-disabled="true"
+        >
+          <div class="intel-mode-head">
+            <label class="intel-mode-radio" id="intel-mode-custom-label">
+              <input type="radio" name="intel-mode" value="custom" />
+              <span>模式 B · 自由模块拼接（精准控制维度与每位置深度）</span>
+            </label>
+            <span class="intel-mode-pill" id="intel-mode-custom-pill">未启用 · 点击切换</span>
+          </div>
+
+          <div class="intel-base-locked">
+            <div>
+              <strong>🔒 单一万能极简基座</strong>
+              <span>（时效头 + Glossary + 全量 69 项计分 + 我方完整名册 + 对手首发）</span>
+            </div>
+            <span class="intel-lock-pill">必选锁定</span>
+          </div>
+
+          <div class="intel-extra-grid">
+            <label class="intel-extra-card">
+              <input type="checkbox" id="intel-opt-standings" checked />
+              <div>
+                <div class="intel-extra-title">联盟战绩与季后赛概率表</div>
+                <div class="intel-extra-sub">助 AI 判断该稳健保底还是博高上限</div>
+              </div>
+            </label>
+            <label class="intel-extra-card">
+              <input type="checkbox" id="intel-opt-blacklist" checked />
+              <div>
+                <div class="intel-extra-title">全盟已占球员黑名单（独立开关）</div>
+                <div class="intel-extra-sub">不选候选池也能封死 AI 瞎推已占球星</div>
+              </div>
+            </label>
+          </div>
+
+          <div class="intel-pos-panel">
+            <div class="intel-pos-head">
+              <span id="intel-pos-summary">附加位置可用候选池（已选 0 / 9）</span>
+              <div class="intel-pos-actions">
+                <button type="button" class="intel-mini-btn" id="intel-btn-all-pos">一键全选</button>
+                <button type="button" class="intel-mini-btn" id="intel-btn-clear-pos">清空</button>
+                <button type="button" class="intel-mini-btn" id="intel-btn-top10">全设 Top10</button>
+                <button type="button" class="intel-mini-btn is-power" id="intel-btn-max-all">
+                  ⚡ 满血 ALL
+                </button>
+              </div>
+            </div>
+            <div id="intel-pos-grid" class="intel-pos-grid"></div>
+            <p class="intel-pos-note">
+              提示：DL / DB 图鉴池人数较多，轻模型可设 Top 10~20；若使用长上下文高配 AI，点击「⚡
+              满血 ALL」即可导出全部未占活跃球员 + 全部未占 D/ST。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="intel-output-bar" aria-label="导出操作">
+        <div class="intel-size-meter">
+          <span id="intel-size-text">正在计算导出体积…</span>
+          <span class="intel-size-badge" id="intel-size-badge">—</span>
+        </div>
+        <div class="intel-meter-track" aria-hidden="true">
+          <div class="intel-meter-fill" id="intel-meter-fill"></div>
+        </div>
+        <div class="intel-btn-row">
+          <button type="button" class="intel-btn-primary" id="intel-download-btn" disabled>
+            ⬇ 下载 .md 文件（推荐，直接传给 AI）
+          </button>
+          <button type="button" class="intel-btn-secondary" id="intel-copy-btn" disabled>
+            📋 复制纯文本
+          </button>
+        </div>
+        <div class="intel-copy-meta">
+          <span id="intel-filename">文件名：—</span>
+          <span id="intel-copy-hint">提示：超 8 KB 建议直接下载附件上传，防手机输入框截断</span>
+        </div>
+        <p class="intel-toast" id="intel-toast" role="status" aria-live="polite" hidden></p>
+      </section>
+
+      <details class="intel-preview-box">
+        <summary>预览即将导出的 Markdown 原文</summary>
+        <pre id="intel-preview-code"></pre>
+      </details>
+
+      <footer>
+        <div><b>JFFL</b><span>巨蟒橄榄球范特西联盟 · AI 情报包生成器</span></div>
+        <span>2026 赛季 · 复用联盟快照、计分规则与球员图鉴。</span>
+        <a href="../atlas/">前往球员图鉴</a>
+        <details class="legal-note">
+          <summary>数据来源与免责声明</summary>
+          <div class="legal-body">
+            <p>
+              本工具纯在浏览器本地生成 Markdown 文件，不收集任何账号密码或 ESPN Cookie，也不新增外部
+              API 请求。数据来源于本站最近一次同步的 <code>league.json</code>、
+              <code>scoring.json</code>、<code>bye-weeks.json</code> 与
+              <code>atlas-index.json</code>。
+            </p>
+            <p>
+              候选池并非 ESPN 实时自由市场，临场伤病、最新签人与 Waiver
+              顺位均不在快照范围内，请以 ESPN 实时页面为准。
+            </p>
+          </div>
+        </details>
+      </footer>
+    </main>
+
+    <script type="module" src="../entries/intel.js"></script>
+  </body>
+</html>

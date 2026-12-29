@@ -134,7 +134,25 @@
         return {
           label: '已完成周二翻周收官',
           tone: 'ok',
-          hint: '周二 16:00 ESPN 翻周后已完成收官同步并放出下周赛程',
+          hint: '美东周二 05:25–05:55 ET 翻周后已完成收官同步并放出下周赛程',
+        };
+      case 'atlas_syncing':
+        return {
+          label: '正在预热图鉴缓存',
+          tone: 'warn',
+          hint: '正在后台更新 nflverse 全表缓存并增量构建球员图鉴',
+        };
+      case 'atlas_synced':
+        return {
+          label: '已完成图鉴缓存预热',
+          tone: 'ok',
+          hint: '凌晨低谷期图鉴与缓存预热已完成，不触碰 ESPN 登录凭据',
+        };
+      case 'stat_correction_synced':
+        return {
+          label: '已完成周四勘误补跑',
+          tone: 'ok',
+          hint: '已吸收美东周四 05:00 ET 官方 Stat Corrections 终稿（图鉴 + 上周 PBP 快照）',
         };
       case 'cooldown_rate_limit':
         return {
