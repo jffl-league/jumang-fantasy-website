@@ -112,11 +112,15 @@
       <section id="atlas-center" class="center-shell" aria-labelledby="center-title" hidden>
         <div class="center-head">
           <div class="eyebrow">JFFL · 2026 PLAYER DATA CENTER</div>
-          <h1 id="center-title">球员数据中心 · 基础列表</h1>
-          <p class="center-sub">
-            只读球员资料 · 图鉴球员按当前联盟赛季得分排名 · 基础名单仅展示已核实身份与资料状态 ·
-            2026 选秀复盘仅展示实际选秀记录 · 2027 选秀排名快照未录入时显示空态 · 不含 ADP 建议或持有率
-          </p>
+          <div class="center-title-row">
+            <h1 id="center-title">球员数据中心 · 基础列表</h1>
+            <div
+              id="center-scope-tabs"
+              class="center-scope-tabs"
+              role="group"
+              aria-label="数据中心模式与信息视图"
+            ></div>
+          </div>
         </div>
 
         <div id="center-status" class="notice center-status" role="status" aria-live="polite">
@@ -126,13 +130,6 @@
         <div id="center-draft-setup" class="center-draft-setup" hidden></div>
 
         <div class="center-toolbar" role="toolbar" aria-label="球员数据中心工具栏">
-          <div
-            id="center-scope-tabs"
-            class="center-scope-tabs"
-            role="group"
-            aria-label="数据中心模式与信息视图"
-          ></div>
-
           <div class="center-controls" role="search" aria-label="筛选球员">
             <div id="center-view-menu" class="center-view-menu" data-view-menu-host="1"></div>
             <label class="search center-search">

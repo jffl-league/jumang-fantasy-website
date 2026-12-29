@@ -101,7 +101,7 @@ test('WB-08 08-A01/A02 隔离样本：W1=0,W2=10,W4=20,W6=30,W8=40 的 D05 全�
   assert.equal(W.fmtPct(r.lowRate), '20.0%');
   assert.equal(W.fmtPct(r.boomRate), '40.0%');
   assert.equal(W.fmtSignedPct(r.diff5), '0.0%');
-  // 周缺失注明样本范围（折线保留缺周断线，不补零）
+  // 周缺失注明样本范围（折线保留缺周连线，不补零）
   const entries = [1, 2, 3, 4, 5, 6, 7, 8].map((week) => {
     const pts = r.points[r.validWeeks.indexOf(week)];
     return { week, valid: pts !== undefined, pts: pts === undefined ? null : pts };
@@ -109,7 +109,7 @@ test('WB-08 08-A01/A02 隔离样本：W1=0,W2=10,W4=20,W6=30,W8=40 的 D05 全�
   const validEntries = entries.filter((e) => e.valid);
   assert.deepEqual(
     W.buildSegments(validEntries).map((seg) => seg.map((e) => e.week)),
-    [[1, 2], [4], [6], [8]]
+    [[1, 2, 4, 6, 8]]
   );
 });
 
@@ -596,7 +596,7 @@ test('WB-08 视图字段计算：周字段展示 2 位/1 位百分比、n=0 保�
   assert.equal(sorted[1].id, 'none', '缺值恒排末尾');
 });
 
-test('WB-08 周分展示：折线固定 W1–W18 轴、缺周断线、真零在零线、负分在下、带符号变化', () => {
+test('WB-08 周分展示：折线固定 W1–W18 轴、缺周连线、真零在零线、负分在下、带符号变化', () => {
   const players = [
     p({
       id: 'c',
@@ -635,7 +635,16 @@ test('WB-08 周分展示：折线固定 W1–W18 轴、缺周断线、真零在�
   }
   assert.ok(!chart.includes('data-week-point="3"'));
   assert.ok(chart.includes('wk-line'));
-  // 缺周断线：只有一个含 2 个点的连续段 [W1,W2]，其余为单点 → 仅 1 条 polyline
+  // 小图和弹窗都只有五个真实观测点，跨过 W3、W5、W7。
+  for (const markup of [svg, chart]) {
+    const paths = [...markup.matchAll(/<polyline [^>]*points="([^"]+)"/g)];
+    assert.equal(paths.length, 1);
+    const points = paths[0][1].split(' ');
+    assert.equal(points.length, 5);
+    const xs = points.map((v) => Number(v.split(',')[0]));
+    assert.ok(Math.abs(xs[2] - xs[1] - 2 * (xs[1] - xs[0])) < 0.04);
+    assert.ok(markup.includes('#60dec4'));
+  }
   assert.equal((chart.match(/<polyline class="wk-line"/g) || []).length, 1);
   assert.ok(W.renderWeekChartSvg({ entries: [], stats: { n: 0 } }).includes('W1'));
 
@@ -669,7 +678,7 @@ test('WB-08 周分展示：折线固定 W1–W18 轴、缺周断线、真零在�
   );
 });
 
-test('WB-08 视图兼容与编辑器：存储 v1 旧配置可读、新字段可保存、编辑器按字段组列出 28 字段', () => {
+test('WB-08 视图兼容与编辑器：存储 v1 旧配置可读、新字段可保存、编辑器按字段组列出 29 字段', () => {
   const map = new Map([
     [
       'jfflCenterViews.v1',
@@ -725,7 +734,7 @@ test('WB-08 视图兼容与编辑器：存储 v1 旧配置可读、新字段可�
   for (const group of ['basic', 'stability', 'boom', 'trend']) {
     assert.ok(ed.includes(`data-field-group="${group}"`), `缺少字段分组 ${group}`);
   }
-  assert.ok(ed.includes('可选字段（28）'));
+  assert.ok(ed.includes('可选字段（29）'));
   assert.ok(ed.includes('data-field-id="wSpark"'));
   assert.ok(ed.includes('图形列，不参与排序'));
   assert.ok(ed.includes('得分稳定性') && ed.includes('爆发力') && ed.includes('得分趋势'));

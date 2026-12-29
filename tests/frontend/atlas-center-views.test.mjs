@@ -39,11 +39,11 @@ function memStorage(initial = {}) {
 
 // ================= 字段注册表与固定列 =================
 
-test('WB-07/WB-08 字段注册表：28 个稳定字段、可用年份仅 2026、类型覆盖计数/得分/名次/周次/比例/变化/图形', () => {
+test('WB-07/WB-08 字段注册表：29 个稳定字段、可用年份仅 2026、类型覆盖计数/得分/名次/周次/比例/变化/图形', () => {
   assert.equal(Views.STORAGE_KEY, 'jfflCenterViews.v1');
   assert.equal(Views.STORAGE_VERSION, 1);
   assert.equal(Views.SEASON, 2026);
-  assert.equal(Views.FIELDS.length, 28);
+  assert.equal(Views.FIELDS.length, 29);
   assert.deepEqual(
     Views.FIELDS.map((f) => f.id),
     [
@@ -75,6 +75,7 @@ test('WB-07/WB-08 字段注册表：28 个稳定字段、可用年份仅 2026、
       'wLast5',
       'wDelta5',
       'wSpark',
+      'draftDelta',
     ]
   );
   const types = new Set(Views.FIELDS.map((f) => f.type));
@@ -142,7 +143,7 @@ test('WB-07/WB-08 内置视图：共 5 项（综合信息/赛季得分/得分稳
   assert.deepEqual(Views.BUILTIN_VIEWS[4], {
     id: 'trend',
     name: '得分趋势',
-    cols: ['wGames', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark'],
+    cols: ['wGames', 'wAvg', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark'],
   });
   assert.equal(Views.BUILTIN_VIEWS.length, 5);
   const html = Views.renderViewMenuHtml({
@@ -787,8 +788,11 @@ test('WB-07 集成：显式传入 viewModule 时切换动态列、保留 RB 筛�
   const vs0 = env.ctrl.getViewState();
   assert.equal(vs0.currentId, 'general');
   const head0 = env.doc.getElementById('center-head-row').innerHTML;
-  assert.ok(head0.includes('data-field-col="pr"') && head0.includes('data-field-col="round"'));
-  assert.ok(head0.includes('disabled'), '无授权参考榜时 pr/round 排序按钮必须 disabled');
+  assert.deepEqual(
+    [...head0.matchAll(/data-field-col="(.*?)"/g)].map((m) => m[1]),
+    ['team', 'sr', 'pts', 'avg', 'bye', 'draftDelta']
+  );
+  assert.ok(head0.includes('disabled'), '无授权参考榜时 较选秀排名排序按钮必须 disabled');
   assert.equal(vs0.boardAllowed, false);
 
   // 切到赛季得分视图
@@ -847,12 +851,12 @@ test('WB-07 集成：显式传入 viewModule 时切换动态列、保留 RB 筛�
   assert.equal(env.ctrl.getViewState().boardAllowed, true);
   env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'general' });
   const bodyGen = env.doc.getElementById('center-body').innerHTML;
-  assert.ok(bodyGen.includes('RB #1'), '授权榜单下 pr 显示选秀位置排名');
+  assert.ok(bodyGen.includes('data-field-id="draftDelta"'));
 
-  // 排序 avg 后切换到不含 avg 的 general 视图 -> 回退原生 rank/asc
+  // 排序 games 后切换到不含 games 的 general 视图 -> 回退原生 rank/asc
   env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'season' });
-  env.clickAction({ 'data-center-action': 'sort', 'data-center-sort-btn': 'avg' });
-  assert.equal(env.ctrl.getViewState().sortKey, 'avg');
+  env.clickAction({ 'data-center-action': 'sort', 'data-center-sort-btn': 'games' });
+  assert.equal(env.ctrl.getViewState().sortKey, 'games');
   assert.equal(env.ctrl.getViewState().sortDir, 'desc');
   env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'general' });
   assert.equal(env.ctrl.getViewState().sortKey, 'rank');
@@ -1084,7 +1088,7 @@ test('WB-08 集成：普通视图零周分请求；进入周视图按需加载�
   await WB08_TICK();
   assert.equal(env.loaderCalls.length, 1);
   const headT = env.doc.getElementById('center-head-row').innerHTML;
-  for (const fid of ['wGames', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark']) {
+  for (const fid of ['wGames', 'wAvg', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark']) {
     assert.ok(headT.includes(`data-field-col="${fid}"`), `趋势视图缺少列 ${fid}`);
   }
   assert.ok(headT.includes('data-graphic-col="1"'));
@@ -1290,4 +1294,20 @@ test('WB-08 集成：含周字段的自定义视图从 v1 存储恢复并自动�
   assert.equal(envOld.ctrl.getViewState().currentId, 'cv_old');
   assert.equal(envOld.loaderCalls.length, 0, '旧配置不含周字段，普通视图零额外请求');
   assert.equal(envOld.ctrl.getViewState().weekly.visible, false);
+});
+
+test('R2 | 率条与历史差值保留真实零值和缺失状态', () => {
+  for (const id of ['wHitRate', 'wLowRate', 'wBoomRate']) {
+    for (const value of [0, 0.692, 1])
+      assert.ok(
+        Views.renderFieldCellHtml(id, { value, text: '%' }).includes(
+          '--rate:' + (value * 100).toFixed(1) + '%'
+        )
+      );
+    assert.ok(!Views.renderFieldCellHtml(id, { value: null, text: '—' }).includes('rate-meter'));
+  }
+  const p = { boardK: 1, adpW13: 1.66 };
+  assert.equal(Views.computeField('draftDelta', p, {}).text, '—');
+  assert.equal(Views.computeField('draftDelta', { boardK: 1 }, { boardAllowed: true }).text, '—');
+  assert.equal(Views.computeField('draftDelta', p, { boardAllowed: true }).text, '≈ -0.66');
 });

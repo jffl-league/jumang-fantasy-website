@@ -3978,3 +3978,236 @@ body.has-center-compare-tray {
     width: 140px;
   }
 }
+
+/* WB-08 R1. Preserve the compact sticky mobile identity column. */
+#atlas-center #center-table-wrap[data-view-active='1'] {
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
+}
+#atlas-center #center-table-wrap tr[data-player-pos='RB'] { --player-tone: #7bddb7; }
+#atlas-center #center-table-wrap tr[data-player-pos='QB'] { --player-tone: #ff9eb9; }
+#atlas-center #center-table-wrap tr[data-player-pos='WR'] { --player-tone: #8cc8ff; }
+#atlas-center #center-table-wrap tr[data-player-pos='TE'] { --player-tone: #ffd08b; }
+#atlas-center #center-table-wrap tr[data-player-pos='DL'] { --player-tone: #ff9879; }
+#atlas-center #center-table-wrap tr[data-player-pos='LB'] { --player-tone: #c2afff; }
+#atlas-center #center-table-wrap tr[data-player-pos='DB'] { --player-tone: #71dbdf; }
+#atlas-center #center-table-wrap tr[data-player-pos='K'] { --player-tone: #ebe782; }
+#atlas-center #center-table-wrap .center-player-link,
+#atlas-center #center-table-wrap .atlas-pos-badge {
+  color: var(--player-tone, #d3dfef);
+}
+#atlas-center #center-table-wrap .atlas-pos-badge {
+  background: color-mix(in srgb, var(--player-tone, #d3dfef) 11%, transparent);
+}
+#atlas-center #center-table-wrap .avatar,
+#atlas-center #center-table-wrap .avatar img {
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  background: transparent;
+  object-fit: contain;
+}
+#atlas-center #center-table-wrap td:is(.c-field-wAvg, .c-field-avg, .c-field-pts),
+#atlas-center #center-table-wrap .center-player-link[data-season-total]::after {
+  color: #9fbffa;
+}
+#atlas-center #center-table-wrap .center-player-link[data-season-total]::after {
+  content: attr(data-season-total);
+  display: block;
+  font-size: 0.8em;
+  font-weight: 500;
+}
+#atlas-center #center-table-wrap td.c-field-wDelta5[data-value] {
+  color: #62dfc4;
+}
+#atlas-center #center-table-wrap td.c-field-wDelta5[data-value^='-'] {
+  color: #ff92a0;
+}
+#atlas-center #center-table-wrap td.c-field-wDelta5[data-value='0'] {
+  color: #b6c6d7;
+}
+#atlas-center .spark-line,
+#atlas-center .wk-line {
+  stroke: var(--wk-tone, #60dec4);
+  stroke-width: 2.1;
+}
+#atlas-center .center-week-chart .wk-line {
+  stroke-width: 3;
+}
+#atlas-center .spark-pos {
+  fill: var(--wk-tone, #60dec4);
+}
+#atlas-center .spark-zero-line {
+  stroke-dasharray: none;
+  stroke: #39495c;
+}
+#atlas-center #center-table-wrap .center-wk-spark-btn {
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+}
+#atlas-center #center-table-wrap .center-wk-spark {
+  width: 100%;
+  height: 42px;
+}
+@media (min-width: 721px) {
+  #atlas-center #center-table-wrap[data-view-active='1'] .center-table {
+    font-size: 16px;
+    border-spacing: 0;
+    width: 100%;
+  }
+  #atlas-center #center-table-wrap:is([data-view-kind='trend'], [data-view-kind='boom'], [data-view-kind='stability'], [data-view-kind='general'], [data-view-kind='season']) .center-table {
+    table-layout: fixed;
+    min-width: 1030px;
+  }
+  #atlas-center #center-table-wrap[data-view-kind='trend'] .center-table {
+    min-width: 1240px;
+  }
+  #atlas-center #center-table-wrap:is([data-view-kind='boom'], [data-view-kind='stability']) .center-table {
+    min-width: 1290px;
+  }
+  #atlas-center #center-table-wrap .center-table .c-name {
+    width: 286px;
+    max-width: 286px;
+    text-align: left;
+  }
+  #atlas-center #center-table-wrap .center-table .c-rank { width: 120px; }
+  #atlas-center #center-table-wrap .center-table .c-pos { width: 88px; }
+  #atlas-center #center-table-wrap .center-table .c-field-wSpark { width: 178px; }
+  #atlas-center #center-table-wrap .center-table .c-field-wDelta5 { width: 130px; }
+  #atlas-center #center-table-wrap .center-table td {
+    height: 50px;
+    padding: 1px 7px;
+    vertical-align: middle;
+  }
+  #atlas-center #center-table-wrap .center-table .c-field { text-align: right; }
+  #atlas-center #center-table-wrap .center-table th {
+    padding: 0;
+    background: #1b2737;
+    height: 44px;
+  }
+  #atlas-center #center-table-wrap .center-table .center-sort,
+  #atlas-center #center-table-wrap .center-th-graphic {
+    font-size: 14px;
+    font-weight: 500;
+    color: #b0bfd1;
+    padding: 8px;
+  }
+  #atlas-center #center-table-wrap :is(.c-field, .c-rank) .center-sort { justify-content: flex-end; }
+  #atlas-center #center-table-wrap .center-player-cell .avatar {
+    flex: 0 0 54px;
+    width: 54px;
+    height: 46px;
+  }
+  #atlas-center #center-table-wrap .center-player-cell .avatar img {
+    width: 100%;
+    height: 100%;
+  }
+  #atlas-center #center-table-wrap .center-player-link {
+    font-size: 15px;
+    font-weight: 550;
+    line-height: 1.18;
+  }
+  #atlas-center #center-table-wrap tr.center-row:not(.is-highlighted) { background: #101722; }
+  #atlas-center #center-table-wrap tr.center-row:nth-child(even):not(.is-highlighted) { background: #131e2a; }
+  #atlas-center #center-table-wrap tr.center-row:not(.is-highlighted):hover { background: #213346; }
+}
+
+#atlas-center #center-table-wrap .rate-meter {
+  display:block;
+  text-align:right;
+  line-height:1.3;
+  padding-top:4px;
+}
+#atlas-center #center-table-wrap .rate-meter::after {
+  content:'';
+  display:block;
+  margin-top:3px;
+  height:3px;
+  background:linear-gradient(to right,currentColor var(--rate),#2d394a var(--rate));
+}
+#atlas-center #center-table-wrap .c-field-wHitRate .rate-meter,
+#atlas-center #center-table-wrap .c-field-draftDelta[data-value]:not([data-value='0']) { color:#7bdac8; }
+#atlas-center #center-table-wrap .c-field-wLowRate .rate-meter,
+#atlas-center #center-table-wrap td.c-field-draftDelta[data-value^='-'] { color:#f699a8; }
+#atlas-center #center-table-wrap .c-field-wBoomRate .rate-meter { color:#ffcb83; }
+@media(min-width:721px){
+ #atlas-center #center-table-wrap .center-table th {height:36px}
+ #atlas-center #center-table-wrap .center-table .center-sort {padding:5px;font-size:13px}
+ #atlas-center #center-table-wrap .center-table .c-name {width:264px}
+ #atlas-center #center-table-wrap .center-table .c-rank {width:110px}
+ #atlas-center #center-table-wrap .center-table .c-pos {width:72px}
+ #atlas-center #center-table-wrap .center-player-cell {gap:7px;min-height:0}
+ #atlas-center #center-table-wrap .center-table .center-player-link {padding:0}
+}
+
+/* WB-08 R3 */
+#atlas-center #center-status:empty { display:none; }
+#atlas-center .center-title-row,
+#atlas-center .center-title-row .center-scope-tabs {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:12px;
+}
+#atlas-center .center-title-row { gap:18px; }
+#atlas-center .center-title-row .center-scope-tabs {
+  flex:1 1 auto;
+  padding:0;
+  border:none;
+  background:none;
+  justify-content:space-between;
+}
+#atlas-center .center-mode-tabs {
+  padding:4px;
+  border:1px solid #304057;
+  border-radius:12px;
+  background:#101a28;
+}
+#atlas-center .center-mode-tab {
+  padding:0 18px;
+  min-height:42px;
+  font-size:16px;
+  font-weight:600;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:#bed0e1;
+}
+#atlas-center .center-mode-tab:hover { background:#203449; }
+#atlas-center .center-view-tabs { border:0; padding:0; }
+#atlas-center .center-mode-tab[aria-pressed='true'],
+#atlas-center #center-view-trigger {
+  background:#77bfe6;
+  border-color:#77bfe6;
+  color:#0a1a29;
+}
+#atlas-center #center-view-trigger:hover,
+#atlas-center #center-view-trigger.is-open { background:#9bd8fa; }
+#atlas-center #center-view-trigger * { color:inherit; }
+#atlas-center .center-toolbar { margin:0; }
+#atlas-center .center-controls .center-search {flex:1 1 160px;max-width:none;}
+@media(min-width:960px) {
+  #atlas-center .center-toolbar .center-controls {
+    display:flex;
+    flex-wrap:nowrap;
+    gap:8px;
+    justify-content:flex-start;
+  }
+  #atlas-center .center-controls .center-search { min-width:100px; }
+  #atlas-center .center-controls :is(.center-search,.center-team,.button,#center-view-trigger) {
+    box-sizing:border-box;
+    height:42px;
+    margin:0;
+    white-space:nowrap;
+    padding:0 12px;
+  }
+  #atlas-center .center-controls .center-team { flex:0 0 144px; }
+  #atlas-center .center-controls .button { flex:none; }
+}
+@media(max-width:720px) {
+  #atlas-center .center-title-row { gap:6px; }
+  #atlas-center .center-title-row .center-scope-tabs { gap:6px; }
+  #atlas-center .center-mode-tab { min-height:38px; font-size:15px; padding:0 12px; }
+  #atlas-center #center-table-wrap[data-view-active='1'] table.center-table .center-player-link {font-size:14px;}
+}

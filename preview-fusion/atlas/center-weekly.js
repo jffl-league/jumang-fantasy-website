@@ -741,20 +741,18 @@
   }
 
   function buildSegments(validEntries) {
-    const segments = [];
-    let current = [];
-    for (const entry of validEntries) {
-      if (current.length && entry.week !== current[current.length - 1].week + 1) {
-        segments.push(current);
-        current = [];
-      }
-      current.push(entry);
-    }
-    if (current.length) segments.push(current);
-    return segments;
+    // Only connect observations. Keep their actual week coordinates and never synthesize scores.
+    return validEntries.length ? [validEntries] : [];
+  }
+
+  function lineTone(valid) {
+    if (valid.length < 2) return '#9eb4ce';
+    return valid[valid.length - 1].pts >= valid[0].pts ? '#60dec4' : '#ff998f';
   }
 
   function markerHtml(kind, cx, cy, r) {
+    cx = Number(cx);
+    cy = Number(cy);
     if (kind === 'neg') {
       const s = r + 0.5;
       return `<polygon class="spark-pt spark-neg" points="${cx},${cy + s} ${cx - s},${cy - s * 0.8} ${cx + s},${cy - s * 0.8}" />`;
@@ -772,15 +770,15 @@
     return 'pos';
   }
 
-  /** 小图折线（W1–W18 固定轴；缺周断线；零分在零线、负分在下方；形状区分正/零/负）。 */
+  /** 小图折线（W1–W18 固定轴；跨缺周连接；零分在零线、负分在下方；形状区分正/零/负）。 */
   function renderSparkSvg(record) {
     const valid = (record?.entries || []).filter((e) => e.valid);
     if (!valid.length) return '';
-    const W = 116;
-    const H = 32;
+    const W = 154;
+    const H = 42;
     const padX = 5;
     const top = 4;
-    const bottom = 27;
+    const bottom = 37;
     const vals = valid.map((e) => e.pts);
     const lo = Math.min(0, ...vals);
     const hiRaw = Math.max(0, ...vals);
@@ -799,11 +797,11 @@
         parts.push(`<polyline class="spark-line" points="${pts}" />`);
       }
       for (const e of seg) {
-        parts.push(markerHtml(pointKind(e.pts), x(e.week).toFixed(2), y(e.pts).toFixed(2), 1.7));
+        parts.push(markerHtml(pointKind(e.pts), x(e.week).toFixed(2), y(e.pts).toFixed(2), 2.9));
       }
     }
     return (
-      `<svg class="center-wk-spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true" focusable="false">` +
+      `<svg class="center-wk-spark" style="--wk-tone:${lineTone(valid)}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true" focusable="false">` +
       parts.join('') +
       '</svg>'
     );
@@ -894,7 +892,7 @@
           const kind = pointKind(e.pts);
           const title = `W${e.week}：${fmtScore(e.pts)} 分 · ${statusLabel(e)}${e.opp ? ` · 对手 ${e.opp}` : ''}`;
           parts.push(
-            `<g class="wk-pt wk-pt-${kind}" data-week-point="${e.week}"><title>${esc(title)}</title>${markerHtml(kind, cx, cy, 3.3)}</g>`
+            `<g class="wk-pt wk-pt-${kind}" data-week-point="${e.week}"><title>${esc(title)}</title>${markerHtml(kind, cx, cy, 4.4)}</g>`
           );
         }
       }
@@ -909,7 +907,7 @@
       );
     }
     return (
-      `<svg class="center-week-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(weekChartAria(record))}" preserveAspectRatio="xMidYMid meet">` +
+      `<svg class="center-week-chart" style="--wk-tone:${lineTone(valid)}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(weekChartAria(record))}" preserveAspectRatio="xMidYMid meet">` +
       parts.join('') +
       '</svg>'
     );
@@ -925,7 +923,7 @@
     return (
       `${record.name} W1–W18 逐周得分折线：有效 ${stats.n} 场，周均 ${fmtScore(stats.mu)}，` +
       `最高 ${fmtScore(stats.max)}，最低 ${fmtScore(stats.min)}` +
-      (missing.length ? `；缺周 ${missing.join('、')}（折线断开）` : '') +
+      (missing.length ? `；缺周 ${missing.join('、')}（跨周连接，不补分）` : '') +
       '；零分位于零线、负分位于零线下方。'
     );
   }
@@ -1027,7 +1025,7 @@
       '<button type="button" class="center-week-close" data-center-action="weekly-close" aria-label="关闭周分明细并返回列表">×</button>' +
       '</div>' +
       '<div class="center-week-toolbar">' +
-      '<span class="center-week-legend">图例：● 正分　◆ 零分（零线）　▲ 负分（零线下方）　断线 = 缺周/轮空/未出场/未结算；状态同时以文字标注，颜色仅为辅助。</span>' +
+      '<span class="center-week-legend">图例：● 正分　◆ 零分（零线）　▲ 负分（零线下方）　连线跨过缺周，不补分。线色比较首末场，近五场变化以周均为基准。</span>' +
       '<span class="center-week-zoom" role="group" aria-label="折线小图独立缩放">' +
       `<button type="button" class="center-week-zoom-btn" data-center-action="weekly-zoom-out" aria-label="缩小折线小图"${zoomOutDisabled}>－</button>` +
       `<span class="center-week-zoom-label" data-week-zoom-label="1">${Math.round(zoom * 100)}%</span>` +

@@ -862,7 +862,7 @@
       const atlasId = row.atlasId || resolveOfficialAtlasId(row.playerKey, opts.identityIndex);
       const league = encodeURIComponent(String(opts.league || ''));
       const href = `./?league=${league}&player=${encodeURIComponent(atlasId)}`;
-      nameCell = `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.playerKey)}"${fullNameTitle}>${esc(row.name || '（未知球员）')}</a>`;
+      nameCell = `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.playerKey)}"${fullNameTitle}${opts.showTotal && Number.isFinite(row.total) ? ` data-season-total="${esc(fixed(row.total))} 分"` : ''}>${esc(row.name || '（未知球员）')}</a>`;
     }
     const teamTag =
       row.status === 'team_entity'
@@ -1011,10 +1011,10 @@
     const posRank = row.posRank == null ? '—' : String(row.posRank);
     const fullNameTitle = opts.viewMode ? ` title="${esc(row.name || '（未知球员）')}"` : '';
     const fixedPart =
-      `<tr class="center-row${highlighted}${unranked}" data-center-row-id="${esc(row.id)}">` +
+      `<tr class="center-row${highlighted}${unranked}" data-center-row-id="${esc(row.id)}" data-player-pos="${esc(row.pos)}">` +
       `<td class="c-rank">${esc(rank)}</td>` +
       `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
-      `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.id)}"${fullNameTitle}>${esc(row.name || '（未知球员）')}</a></div></td>` +
+      `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.id)}"${fullNameTitle}${opts.showTotal && Number.isFinite(row.total) ? ` data-season-total="${esc(fixed(row.total))} 分"` : ''}>${esc(row.name || '（未知球员）')}</a></div></td>` +
       `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>`;
     if (opts.dynamicCellsHtml !== undefined) return fixedPart + opts.dynamicCellsHtml + '</tr>';
     return (
@@ -1371,7 +1371,10 @@
     }
 
     function currentViewModel() {
-      return viewStore.getCurrentView();
+      const view = viewStore.getCurrentView();
+      return uiState.scope === SCOPE_ATLAS && view.id === 'general'
+        ? { ...view, cols: ['team', 'sr', 'pts', 'avg', 'bye', 'draftDelta'] }
+        : view;
     }
 
     function currentViewNeedsWeekly() {
@@ -1722,7 +1725,13 @@
     }
 
     function dynamicViewThHtml(field, sortable) {
-      const reason = '依赖历史参考榜：当前参考榜未开放或未授权（G2/G3 门禁），已禁用该字段排序';
+      if (field.id === 'sr') field = { ...field, label: '位置排名' };
+      if (field.id === 'pts' && currentViewModel().id === 'general')
+        field = { ...field, label: '总得分' };
+      const reason =
+        field.id === 'draftDelta'
+          ? '选秀排名 − W13 ADP，缺少已授权数据'
+          : '依赖历史参考榜：当前参考榜未开放或未授权（G2/G3 门禁），已禁用该字段排序';
       const gateAttr = field.requiresBoard ? ' data-board-gated="1"' : '';
       if (field.spark) {
         return (
@@ -2360,6 +2369,10 @@
       const row = refs.headRow;
       if (refs.tableWrap && typeof refs.tableWrap.setAttribute === 'function') {
         refs.tableWrap.setAttribute('data-view-active', viewTableActive() ? '1' : '0');
+        refs.tableWrap.setAttribute(
+          'data-view-kind',
+          viewTableActive() ? currentViewModel().id : ''
+        );
       }
       if (!row) return;
       if (viewTableActive()) {
@@ -2594,6 +2607,8 @@
             compareKey: canonicalCompareKeyOf(cmpSource),
             compared: isComparedCanonical(cmpSource),
             viewMode: useView,
+            showTotal:
+              useView && ['trend', 'season', 'stability', 'boom'].includes(currentViewModel().id),
           };
           if (useView) opts.dynamicCellsHtml = dynamicCellsForRow(row);
           return base ? renderBaseRowMarkup(row, opts) : renderRowMarkup(row, opts);
@@ -3989,7 +4004,9 @@
         if (refs.status) refs.status.textContent = baseStatusText();
         if (refs.summary) refs.summary.textContent = baseSummaryText(model, matched);
       } else {
-        if (refs.status) refs.status.textContent = rulesStatusText(model);
+        if (refs.status) {
+          refs.status.textContent = model.rulesState === 'ready' ? '' : rulesStatusText(model);
+        }
         if (refs.summary) refs.summary.textContent = summaryText(model, matched);
       }
       renderBaseFilters();

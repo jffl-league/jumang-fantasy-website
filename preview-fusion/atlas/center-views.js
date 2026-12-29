@@ -158,7 +158,7 @@
     },
     {
       id: 'wAvg',
-      label: '周均',
+      label: '场均得分',
       short: '周均',
       type: 'score',
       typeLabel: '得分',
@@ -398,7 +398,7 @@
     },
     {
       id: 'wDelta5',
-      label: '近五场相对周均变化',
+      label: '近五场变化',
       short: '近五变化',
       type: 'change',
       typeLabel: '变化',
@@ -412,7 +412,7 @@
     },
     {
       id: 'wSpark',
-      label: '周分折线',
+      label: '逐周走势',
       short: '折线',
       type: 'spark',
       typeLabel: '图形',
@@ -425,6 +425,19 @@
       weekly: true,
       spark: true,
       sortable: false,
+    },
+    {
+      id: 'draftDelta',
+      label: '较选秀排名',
+      short: '较选秀排名',
+      type: 'change',
+      typeLabel: '变化',
+      unit: '位',
+      defaultDir: 'desc',
+      sortKey: 'draftDelta',
+      requiresBoard: true,
+      sortable: false,
+      years: [SEASON],
     },
   ];
   const FIELD_MAP = Object.fromEntries(FIELDS.map((f) => [f.id, f]));
@@ -441,7 +454,7 @@
     'wStreak',
   ];
   const BOOM_COLS = ['wGames', 'wMax', 'wP75', 'wP90', 'wBoomRate', 'wTop5', 'wTop10', 'wBest3'];
-  const TREND_COLS = ['wGames', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark'];
+  const TREND_COLS = ['wGames', 'wAvg', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark'];
 
   const BUILTIN_VIEWS = [
     { id: DEFAULT_VIEW_ID, name: '综合信息', cols: ['team', 'pr', 'round', 'bye'] },
@@ -836,10 +849,27 @@
           profile.games !== null && profile.games !== undefined && Number.isFinite(g) && g >= 0;
         return { text: ok ? String(g) : '—', value: ok ? g : null, blocked: false, hint: '' };
       }
+      case 'draftDelta': {
+        const k = profile.boardK,
+          adp = profile.adpW13;
+        const ok = Number.isInteger(k) && k > 0 && Number.isFinite(adp) && adp > 0;
+        const v = ok ? Number((k - adp).toFixed(2)) : null;
+        return {
+          value: v,
+          text: v === null ? '—' : '≈ ' + (v > 0 ? '+' : '') + v.toFixed(2),
+          blocked: !ok,
+          hint: '选秀排名 − W13 ADP' + (ok ? '' : '，缺少可用排名或 ADP'),
+        };
+      }
       case 'sr': {
         const r = Number(profile.seasonPosRank);
         const ok = Number.isInteger(r) && r >= 1;
-        return { text: ok ? String(r) : '—', value: ok ? r : null, blocked: false, hint: '' };
+        return {
+          text: ok ? [profile.pos, r].filter(Boolean).join(' ') : '—',
+          value: ok ? r : null,
+          blocked: false,
+          hint: '',
+        };
       }
       default:
         return { text: '—', value: null, blocked: true, hint: '未实现字段' };
@@ -1345,7 +1375,11 @@
       info.value === null || info.value === undefined
         ? ''
         : ` data-value="${esc(String(info.value))}"`;
-    const body = field.spark && info.html ? info.html : esc(info.text);
+    let body = field.spark && info.html ? info.html : esc(info.text);
+    if (['wHitRate', 'wLowRate', 'wBoomRate'].includes(fieldId) && Number.isFinite(info.value)) {
+      const pct = Math.min(100, Math.max(0, info.value * 100)).toFixed(1);
+      body = '<span class="rate-meter" style="--rate:' + pct + '%">' + body + '</span>';
+    }
     return (
       `<td class="${cls}" data-field-id="${esc(field.id)}" data-label="${esc(field.label)}"${valAttr}${titleAttr}>` +
       body +
