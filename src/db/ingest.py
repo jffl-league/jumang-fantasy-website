@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -96,13 +97,27 @@ def _ingest_league_sync_runs(store: JfflStore, slug: str, payload: Any) -> int:
     return inserted
 
 
-def _ingest_leagues(store: JfflStore, root: Path) -> tuple[list[str], int, int, int, int]:
-    slugs = list_configured_leagues(root)
+def _ingest_leagues(
+    store: JfflStore,
+    root: Path,
+    *,
+    slugs: Sequence[str] | None = None,
+) -> tuple[list[str], int, int, int, int]:
+    if slugs is None:
+        selected = list_configured_leagues(root)
+    else:
+        seen: set[str] = set()
+        selected = []
+        for raw in slugs:
+            item = str(raw).strip()
+            if item and item not in seen:
+                seen.add(item)
+                selected.append(item)
     docs_count = 0
     docs_skipped = 0
     snapshots_count = 0
     runs_count = 0
-    for slug in slugs:
+    for slug in selected:
         ctx = resolve_league_context(root, league=slug)
         league_payload = _read_json(ctx.data_dir / "league.json")
         base_season, base_week = _extract_season_week(league_payload)
@@ -142,7 +157,7 @@ def _ingest_leagues(store: JfflStore, root: Path) -> tuple[list[str], int, int, 
                 snapshots_count += 1
             if kind == "sync-status":
                 runs_count += _ingest_league_sync_runs(store, slug, payload)
-    return slugs, docs_count, snapshots_count, runs_count, docs_skipped
+    return selected, docs_count, snapshots_count, runs_count, docs_skipped
 
 
 def _compute_atlas_bundle_sha256(atlas_dir: Path) -> str:
@@ -196,7 +211,13 @@ def _ingest_atlas(store: JfflStore, root: Path) -> tuple[int, int, int, bool]:
     return season, meta_count, players_count, False
 
 
-def ingest_workspace(root: Path, db_path: Path | None = None) -> dict[str, Any]:
+def ingest_workspace(
+    root: Path,
+    db_path: Path | None = None,
+    *,
+    leagues: Sequence[str] | None = None,
+    include_atlas: bool = True,
+) -> dict[str, Any]:
     """扫描工作区 JSON 数据并幂等导入 SQLite 数据库。"""
     t0 = time.monotonic()
     work_root = root.resolve()
@@ -204,11 +225,16 @@ def ingest_workspace(root: Path, db_path: Path | None = None) -> dict[str, Any]:
     with JfflStore(target_db) as store:
         shared_docs, shared_skipped = _ingest_shared(store, work_root)
         slugs, league_docs, snapshots_written, sync_runs, league_skipped = _ingest_leagues(
-            store, work_root
+            store,
+            work_root,
+            slugs=leagues,
         )
-        atlas_season, atlas_meta_count, atlas_players_count, atlas_skipped = _ingest_atlas(
-            store, work_root
-        )
+        if include_atlas:
+            atlas_season, atlas_meta_count, atlas_players_count, atlas_skipped = _ingest_atlas(
+                store, work_root
+            )
+        else:
+            atlas_season, atlas_meta_count, atlas_players_count, atlas_skipped = 0, 0, 0, True
         store.set_meta("default_league", get_default_league_slug(work_root))
         store.set_meta("last_ingest_at", utc_now_iso())
 

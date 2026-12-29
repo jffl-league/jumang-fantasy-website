@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,22 +22,51 @@ from src.common.config import (
     list_configured_leagues,
     resolve_league_context,
 )
+from src.common.constants import BJT
 from src.common.io import configure_utf8_stdout
-from src.sync import LONG_GUARD_BLOCK_TOKENS, _long_skip_reason
+from src.sync import LONG_GUARD_BLOCK_TOKENS, _heartbeat_interval_sec, _long_skip_reason
 
 LongRunner = Callable[[list[str], Path, dict[str, str]], tuple[int, str, str]]
 
 
 def _default_long_runner(cmd: list[str], cwd: Path, env: dict[str, str]) -> tuple[int, str, str]:
-    proc = subprocess.run(
+    stream_stderr = sys.stderr.isatty() or os.environ.get("JFFL_STREAM_PROGRESS") == "1"
+    hb_sec = _heartbeat_interval_sec() if stream_stderr else 0.0
+    started = time.monotonic()
+    stop_event = threading.Event()
+    proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),
         env=env,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        check=False,
     )
-    return proc.returncode, proc.stdout or "", proc.stderr or ""
+
+    def _heartbeat() -> None:
+        wait_step = min(1.0, max(0.05, hb_sec))
+        last_hb = started
+        while not stop_event.wait(timeout=wait_step):
+            now = time.monotonic()
+            if now - last_hb >= hb_sec:
+                ts = datetime.now(BJT).strftime("%H:%M:%S")
+                sys.stderr.write(
+                    f"[ALIVE {ts}] [long] 周报长图仍在渲染中...（已耗时 {now - started:.0f}s）\n"
+                )
+                sys.stderr.flush()
+                last_hb = now
+
+    t_hb: threading.Thread | None = None
+    if hb_sec > 0:
+        t_hb = threading.Thread(target=_heartbeat, daemon=True)
+        t_hb.start()
+    try:
+        stdout_text, stderr_text = proc.communicate()
+    finally:
+        stop_event.set()
+        if t_hb is not None:
+            t_hb.join(timeout=1.0)
+    return proc.returncode, stdout_text or "", stderr_text or ""
 
 
 def _disk_long_skip_reason(data_dir: Path) -> str | None:

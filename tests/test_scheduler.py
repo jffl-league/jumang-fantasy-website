@@ -772,6 +772,9 @@ class TestAutoSyncScheduler(unittest.TestCase):
             self.assertTrue(res["changed"])
             self.assertEqual(events, ["sync", "ingest:prod.db", "ingest:dev.db", "long"])
             self.assertIn("--skip-long", seen_cmds[0])
+            self.assertIn("--ingest-db", seen_cmds[0])
+            self.assertIn(str(prod_db), seen_cmds[0])
+            self.assertIn(str(dev_db), seen_cmds[0])
             self.assertEqual(res["longReports"]["status"], "BUILT")
 
             # skip_long=True skips post-ingest long-report rendering
