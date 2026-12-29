@@ -853,12 +853,30 @@
     return `<input type="checkbox" class="center-row-check" data-center-action="compare-check" data-base-key="${esc(key)}" data-name="${esc(name || '')}" data-pos="${esc(pos || '')}" aria-label="将${esc(label)}加入对比" title="将 ${esc(label)} 加入对比" ${opts.compared ? 'checked' : ''} />`;
   }
 
+  function dstBadge(team) {
+    const raw = String(team || '')
+      .trim()
+      .toUpperCase();
+    const code = raw === 'LA' ? 'LAR' : raw === 'WAS' ? 'WSH' : raw;
+    const fallback = '<b class="dst-code">' + esc(code || 'DST') + '</b>';
+    if (!/^[A-Z]{2,3}$/.test(code)) return fallback;
+    return `<span class="dst-emblem" aria-hidden="true"><img loading="lazy" decoding="async" alt="" src="https://a.espncdn.com/i/teamlogos/nfl/500/${code.toLowerCase()}.png">${fallback}</span>`;
+  }
+
+  // 手机端 DST 名称：桌面端保留完整 "队名 D/ST"，窄屏通过 .dst-suffix 隐藏后缀并由位置徽标表达。
+  function dstNameMarkup(name) {
+    const full = String(name ?? '');
+    const match = full.match(/^(.*?)(\s+D\/ST)$/i);
+    if (!match) return esc(full);
+    return `${esc(match[1])}<span class="dst-suffix">${esc(match[2])}</span>`;
+  }
+
   function renderBaseRowMarkup(row, opts = {}) {
     const highlighted = opts.highlighted ? ' is-highlighted' : '';
     const isAtlas = row.status === 'atlas' && row.hasAtlas;
     const rank = isAtlas && row.atlasRank != null ? String(row.atlasRank) : '—';
     const fullNameTitle = opts.viewMode ? ` title="${esc(row.name || '（未知球员）')}"` : '';
-    let nameCell = `<button type="button" class="center-player-button" data-center-action="base-detail" data-center-player-id="${esc(row.playerKey)}" title="${opts.viewMode ? esc(row.name || '（未知球员）') : '查看基础摘要（暂无球员图鉴）'}">${esc(row.name || '（未知球员）')}</button>`;
+    let nameCell = `<button type="button" class="center-player-button${row.status === 'team_entity' ? ' dst-name-button' : ''}"${row.status === 'team_entity' ? ` aria-label="${esc(row.name || '（未知球员）')}"` : ''} data-center-action="base-detail" data-center-player-id="${esc(row.playerKey)}" title="${opts.viewMode ? esc(row.name || '（未知球员）') : '查看基础摘要（暂无球员图鉴）'}">${row.status === 'team_entity' ? dstNameMarkup(row.name || '（未知球员）') : esc(row.name || '（未知球员）')}</button>`;
     if (isAtlas) {
       const atlasId = row.atlasId || resolveOfficialAtlasId(row.playerKey, opts.identityIndex);
       const league = encodeURIComponent(String(opts.league || ''));
@@ -874,7 +892,7 @@
     const fixedPart =
       `<tr class="center-row center-row-base center-row-${esc(row.status)}${highlighted}" data-center-row-id="${esc(row.playerKey)}" data-center-row-status="${esc(row.status)}"${entityFlag}>` +
       `<td class="c-rank">${esc(rank)}</td>` +
-      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.playerKey, row.name, row.pos, opts)}<span class="avatar avatar-empty" aria-hidden="true"></span>${nameCell}${teamTag}</div></td>` +
+      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.playerKey, row.name, row.pos, opts)}${row.status === 'team_entity' ? dstBadge(row.team) : '<span class="avatar avatar-empty" aria-hidden="true"></span>'}${nameCell}${teamTag}</div></td>` +
       `<td class="c-pos"><span class="atlas-pos-badge${row.positionMissing ? ' is-missing' : ''}"${posTitle}>${esc(row.pos || '—')}</span></td>`;
     if (opts.dynamicCellsHtml !== undefined) return fixedPart + opts.dynamicCellsHtml + '</tr>';
     return (
@@ -2163,6 +2181,19 @@
             '</p>'
           : weeklyCaptionHtml();
         const id = currentViewModel().id;
+        const notes = {
+          value:
+            '同位置当季得分比较 · VORP 按 ' +
+            uiState.snakeDraft.teams +
+            ' 队、每队 RB/WR/LB/DB 各 2 人，其他 1 人。第 ' +
+            uiState.snakeDraft.slot +
+            ' 顺位 · 选秀设置可调整。W13 ADP 为历史快照，未授权榜单的签位显示 —',
+          health:
+            '按当前球队已赛场次计算出勤，扣除轮空。未出场 0–1 场为低、2–4 场为中、5 场以上为高。非伤病预测，转队可能影响分母。W13 状态仅供回看。',
+          schedule:
+            '2026 同位置每场合计允许分 · 1 最易，32 最难。绿色 1–8，红色 25–32，灰色轮空或无评级。选周次查看主客场 · 开局 W1–4，季后赛 W15–17',
+        };
+        if (notes[id]) html += '<div class="analysis-key">' + esc(notes[id]) + '</div>';
         if (id === 'breakdown' || id === 'specialist') {
           const pos = singlePosition();
           html += viewMod.analysisCaption(id, pos, pos === expandedPosition);
@@ -2399,7 +2430,7 @@
           const f = viewMod.FIELD_MAP[fid];
           if (f && f.spark) {
             map[fid] = {
-              text: info.html ? '折线图见赛季列表' : '—',
+              text: info.html ? '见赛季列表' : '—',
               value: null,
               blocked: false,
               hint:
@@ -2662,7 +2693,7 @@
           };
           if (useView) opts.dynamicCellsHtml = dynamicCellsForRow(row);
           if (row.dstTeam)
-            return `<tr class="center-row dst-team" data-center-row-id="${esc(row.id)}"><td class="c-rank">${row.rank}</td><td class="c-name"><div class="center-player-cell"><b class="dst-code">${esc(row.team)}</b><span class="dst-name">${esc(row.name)}</span></div></td><td class="c-pos"><span class="atlas-pos-badge">D/ST</span></td>${opts.dynamicCellsHtml}</tr>`;
+            return `<tr class="center-row dst-team" data-center-row-id="${esc(row.id)}"><td class="c-rank">${row.rank}</td><td class="c-name"><div class="center-player-cell">${dstBadge(row.team)}<span class="dst-name" title="${esc(row.name)}">${dstNameMarkup(row.name)}</span></div></td><td class="c-pos"><span class="atlas-pos-badge">D/ST</span></td>${opts.dynamicCellsHtml}</tr>`;
           return base ? renderBaseRowMarkup(row, opts) : renderRowMarkup(row, opts);
         })
         .join('');
@@ -4336,6 +4367,11 @@
           : null;
       if (!hit) return;
       const action = hit.getAttribute('data-center-action');
+      if (action === 'fixture') {
+        const output = hit.closest('td')?.querySelector('.fixture-info');
+        if (output) output.textContent = hit.getAttribute('aria-label');
+        return;
+      }
       if (action === 'parts-fold') {
         expandedPosition = expandedPosition === singlePosition() ? '' : singlePosition();
         reconcileViewSort();
@@ -5014,6 +5050,16 @@
       viewDragFieldId = '';
     }
 
+    rootEl.addEventListener(
+      'error',
+      (event) => {
+        const img = event.target;
+        if (!img?.matches?.('.dst-emblem img')) return;
+        if (img.src.endsWith('/wsh.png')) img.src = img.src.replace('/wsh.png', '/was.png');
+        else img.remove();
+      },
+      true
+    );
     rootEl.addEventListener('click', onClick);
     rootEl.addEventListener('input', onInput);
     rootEl.addEventListener('change', onChange);

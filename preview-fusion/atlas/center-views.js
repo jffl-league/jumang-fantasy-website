@@ -668,6 +668,254 @@
       '<span>点色条看明细 · 扣分另列</span></div>'
     );
   }
+
+  const decisionViews = [
+    {
+      id: 'value',
+      name: '选秀价值',
+      cols: ['adp13', 'pr', 'scoreRank26', 'draftGap', 'vorp', 'nearPick', 'pickGap'],
+    },
+    {
+      id: 'health',
+      name: '健康风险',
+      cols: ['wGames', 'missed', 'attend', 'risk', 'status13', 'bye'],
+    },
+    {
+      id: 'schedule',
+      name: '赛程分析',
+      cols: ['ease', 'early', 'post', 'allowed', 'good', 'hard', 'strip'],
+    },
+  ];
+  const decisionLabels = {
+    adp13: 'W13 ADP',
+    scoreRank26: '得分位次',
+    draftGap: '位次差',
+    vorp: 'VORP',
+    nearPick: '最近签位',
+    pickGap: '签位差',
+    missed: '未出场',
+    attend: '出勤率',
+    risk: '出勤风险',
+    status13: 'W13 状态',
+    ease: '全年难度',
+    early: '前四周',
+    post: 'W15–17',
+    allowed: '对手场均',
+    good: '有利场',
+    hard: '困难场',
+    strip: '逐周对阵',
+  };
+  for (const [id, label] of Object.entries(decisionLabels)) {
+    const graphic = id === 'strip';
+    FIELDS.push({
+      id,
+      label,
+      short: label,
+      type: graphic ? 'spark' : 'score',
+      typeLabel: '决策',
+      unit: ['allowed', 'vorp'].includes(id)
+        ? '分'
+        : id === 'attend'
+          ? '%'
+          : ['missed', 'good', 'hard'].includes(id)
+            ? '场'
+            : id === 'risk' || id === 'status13'
+              ? '状态'
+              : graphic
+                ? '周'
+                : '位',
+      defaultDir: [
+        'adp13',
+        'scoreRank26',
+        'nearPick',
+        'missed',
+        'risk',
+        'hard',
+        'ease',
+        'early',
+        'post',
+      ].includes(id)
+        ? 'asc'
+        : 'desc',
+      sortKey: 'd_' + id,
+      requiresBoard: ['draftGap', 'nearPick', 'pickGap'].includes(id),
+      years: [SEASON],
+      weekly: true,
+      decision: true,
+      spark: graphic,
+      sortable: !graphic,
+    });
+  }
+  const decisions = new WeakMap();
+  const codeOf = (t) => ({ LA: 'LAR', WAS: 'WSH' })[t] || t;
+  function prepareDecision(doc) {
+    if (decisions.has(doc)) return decisions.get(doc);
+    const schedules = doc.decision?.schedule || {},
+      pools = {},
+      sums = {},
+      result = new Map();
+    const records = Object.values(doc.byKey || {});
+    const weeks = doc.settledWeeks || [];
+    for (const r of records) {
+      const pos = r.pos;
+      if (!r.validPoints?.length) continue;
+      const total = Number(r.validPoints.reduce((a, b) => a + b, 0).toFixed(2));
+      (pools[pos] ||= []).push(total);
+      result.set(r, { total });
+      const groups = (sums[pos] ||= {});
+      for (const e of r.entries || []) {
+        if (!e.valid || !weeks.includes(e.week)) continue;
+        const team = codeOf(e.team || r.team);
+        const opp = codeOf(e.opp) || schedules[team]?.[e.week - 1]?.replace('@', '');
+        if (!schedules[opp]) continue;
+        const bucket = (groups[opp] ||= new Map());
+        bucket.set(e.week, (bucket.get(e.week) || 0) + e.pts);
+      }
+    }
+    const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+    const ranks = {};
+    for (const [pos, pool] of Object.entries(pools)) {
+      pool.sort((a, b) => b - a);
+      const vals = Object.entries(sums[pos]).map(([t, m]) => [t, mean([...m.values()])]);
+      ranks[pos] = {};
+      for (const [t, v] of vals)
+        ranks[pos][t] = {
+          v,
+          rank:
+            vals.length === 32
+              ? 1 +
+                vals.filter((x) => x[1] > v).length +
+                (vals.filter((x) => x[1] === v).length - 1) / 2
+              : null,
+        };
+    }
+    for (const [r, x] of result) {
+      const pool = pools[r.pos];
+      x.pool = pool;
+      x.scoreRank26 = pool.indexOf(x.total) + 1;
+      const [adp, status] = doc.decision?.archive?.[r.espnId] || [];
+      x.adp13 = Number.isFinite(adp) && adp > 0 ? adp : null;
+      x.status13 = {
+        ACTIVE: '可用',
+        QUESTIONABLE: '出战成疑',
+        OUT: '缺阵',
+        INJURY_RESERVE: '伤病储备',
+      }[status];
+      const schedule = schedules[codeOf(r.team)];
+      if (!schedule) continue;
+      const played = weeks.filter((w) => schedule[w - 1] && schedule[w - 1] !== 'BYE').length;
+      const n = r.validPoints.length;
+      if (
+        r.pos !== 'DST' &&
+        played >= n &&
+        n > 0 &&
+        !r.entries.some((e) => e.status === 'conflict')
+      ) {
+        x.missed = played - n;
+        x.attend = n / played;
+        x.risk = x.missed <= 1 ? 0 : x.missed <= 4 ? 1 : 2;
+      }
+      x.calendar = schedule.map((opp, i) => ({
+        opp,
+        w: i + 1,
+        ...ranks[r.pos]?.[opp.replace('@', '')],
+      }));
+      const games = x.calendar.filter((a) => a.opp !== 'BYE');
+      if (games.length === 17 && games.every((a) => Number.isFinite(a.rank))) {
+        x.ease = mean(games.map((a) => a.rank));
+        x.early = mean(games.filter((a) => a.w <= 4).map((a) => a.rank));
+        x.post = mean(games.filter((a) => a.w >= 15 && a.w <= 17).map((a) => a.rank));
+        x.allowed = mean(games.map((a) => a.v));
+        x.good = games.filter((a) => a.rank <= 8).length;
+        x.hard = games.filter((a) => a.rank >= 25).length;
+      }
+    }
+    decisions.set(doc, result);
+    return result;
+  }
+  function decisionValue(id, ctx, profile, options) {
+    const empty = { value: null, text: '—', blocked: false, hint: '缺少有效记录或样本不足' };
+    if (!ctx.doc?.ok || !ctx.record) return empty;
+    const x = prepareDecision(ctx.doc).get(ctx.record);
+    if (!x) return empty;
+    let val = x[id],
+      hint = '';
+    const { teams = 16, slot = 10, rounds = 21 } = options.snake || {};
+    const k = profile.boardK;
+    if (id === 'vorp') {
+      const index = teams * (['RB', 'WR', 'LB', 'DB'].includes(ctx.record.pos) ? 2 : 1);
+      hint = '本赛季总分减去同位置第 ' + (index + 1) + ' 名总分，不含 FLEX';
+      val = x.pool.length > index ? x.total - x.pool[index] : null;
+    }
+    if (id === 'draftGap') {
+      const pr = draftPosRankSortValue(profile);
+      val = pr == null ? null : pr - x.scoreRank26;
+      hint = '选秀位置排名 − 当前得分位置排名';
+    }
+    if (id === 'pickGap' || id === 'nearPick') {
+      if (!Number.isInteger(k) || k < 1) return empty;
+      let pick = slot;
+      for (let i = 1; i <= rounds; i++) {
+        const p = (i - 1) * teams + (i % 2 ? slot : teams + 1 - slot);
+        if (Math.abs(p - k) < Math.abs(pick - k)) pick = p;
+      }
+      val = id === 'pickGap' ? pick - k : pick;
+      hint = '最近个人签位 − 选秀总榜排名，等距取较早签位';
+    }
+    if (id === 'strip' && x.calendar) {
+      const html = x.calendar
+        .map(({ opp, w, rank, v }) => {
+          const label =
+            'W' +
+            w +
+            ' · ' +
+            (opp === 'BYE'
+              ? '轮空'
+              : (opp.startsWith('@') ? '客场 ' : '主场 ') +
+                opp.replace('@', '') +
+                (rank == null
+                  ? ' · 无评级'
+                  : ' · 允许 ' + v.toFixed(2) + ' 分 · 难度 ' + rank + '/32'));
+          return (
+            '<button type="button" data-center-action="fixture" title="' +
+            esc(label) +
+            '" aria-label="' +
+            esc(label) +
+            '" class="fixture ' +
+            (opp === 'BYE'
+              ? 'off'
+              : rank == null
+                ? 'na'
+                : rank <= 8
+                  ? 'easy'
+                  : rank >= 25
+                    ? 'hard'
+                    : 'neutral') +
+            '">' +
+            w +
+            '</button>'
+          );
+        })
+        .join('');
+      return {
+        ...empty,
+        hint: '选择周次查看对阵',
+        html:
+          '<div class="fixtures">' +
+          html +
+          '</div><output class="fixture-info" aria-live="polite"></output>',
+      };
+    }
+    if (val == null) return empty;
+    let text = String(val);
+    if (id === 'risk') text = ['低', '中', '高'][val];
+    if (id === 'attend') text = (val * 100).toFixed(1) + '%';
+    if (['adp13', 'allowed', 'early', 'post', 'ease', 'vorp'].includes(id)) text = val.toFixed(2);
+    if (['vorp', 'draftGap', 'pickGap'].includes(id) && val > 0) text = '+' + text;
+    if (id === 'nearPick') text = '#' + val;
+    if (id === 'adp13' || id === 'status13') hint = 'ESPN 2026 W13 历史快照';
+    return { text, value: val, blocked: false, hint };
+  }
   const FIELD_MAP = Object.fromEntries(FIELDS.map((f) => [f.id, f]));
   const FIELD_IDS = FIELDS.map((f) => f.id);
 
@@ -692,6 +940,7 @@
     { id: TREND_VIEW_ID, name: '得分趋势', cols: TREND_COLS.slice() },
     { id: 'breakdown', name: '得分构成', cols: breakdown },
     { id: 'specialist', name: '位置专项', cols: mixed },
+    ...decisionViews,
   ];
   const BUILTIN_VIEW_IDS = BUILTIN_VIEWS.map((v) => v.id);
 
@@ -964,6 +1213,7 @@
     if (!ctx.reason && ctx.doc && ctx.doc.ok === false && ctx.doc.reason) {
       ctx.reason = ctx.doc.reason;
     }
+    if (field.decision) return decisionValue(field.id, ctx, profile, options);
     if (ctx.record?.pos === 'DST' && field.id === 'wGames')
       return { text: '13', value: 13, blocked: false, hint: 'W1–W14' };
     if (field.analysis) return analysisValue(field.id, ctx.doc?.ok === false ? null : ctx.record);
@@ -1609,7 +1859,10 @@
         ? ''
         : ` data-value="${esc(String(info.value))}"`;
     let body = field.spark && info.html ? info.html : esc(info.text);
-    if (['wHitRate', 'wLowRate', 'wBoomRate'].includes(fieldId) && Number.isFinite(info.value)) {
+    if (
+      ['wHitRate', 'wLowRate', 'wBoomRate', 'attend'].includes(fieldId) &&
+      Number.isFinite(info.value)
+    ) {
       const pct = Math.min(100, Math.max(0, info.value * 100)).toFixed(1);
       body = '<span class="rate-meter" style="--rate:' + pct + '%">' + body + '</span>';
     }

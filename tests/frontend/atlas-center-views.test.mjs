@@ -39,11 +39,11 @@ function memStorage(initial = {}) {
 
 // ================= 字段注册表与固定列 =================
 
-test('WB-07/WB-08 字段注册表：72 个稳定字段、可用年份仅 2026、类型覆盖计数/得分/名次/周次/比例/变化/图形', () => {
+test('WB-07/WB-08 字段注册表：89 个稳定字段、可用年份仅 2026、类型覆盖计数/得分/名次/周次/比例/变化/图形', () => {
   assert.equal(Views.STORAGE_KEY, 'jfflCenterViews.v1');
   assert.equal(Views.STORAGE_VERSION, 1);
   assert.equal(Views.SEASON, 2026);
-  assert.equal(Views.FIELDS.length, 72);
+  assert.equal(Views.FIELDS.length, 89);
   assert.deepEqual(
     Views.FIELDS.slice(0, 29).map((f) => f.id),
     [
@@ -119,7 +119,7 @@ test('WB-07/WB-08 字段注册表：72 个稳定字段、可用年份仅 2026、
   assert.equal(Views.isFieldSortable('wAvg', true), true);
 });
 
-test('WB-07/WB-08 内置视图：共 7 项（综合信息/赛季得分/得分稳定性/爆发力/得分趋势），无空菜单', () => {
+test('WB-07/WB-08 内置视图：共 10 项（综合信息/赛季得分/得分稳定性/爆发力/得分趋势），无空菜单', () => {
   assert.deepEqual(Views.BUILTIN_VIEWS[0], {
     id: 'general',
     name: '综合信息',
@@ -145,7 +145,7 @@ test('WB-07/WB-08 内置视图：共 7 项（综合信息/赛季得分/得分稳
     name: '得分趋势',
     cols: ['wGames', 'wAvg', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark'],
   });
-  assert.equal(Views.BUILTIN_VIEWS.length, 7);
+  assert.equal(Views.BUILTIN_VIEWS.length, 10);
   const html = Views.renderViewMenuHtml({
     views: Views.BUILTIN_VIEWS.map((v) => ({ ...v, builtin: true })),
     currentId: 'general',
@@ -165,7 +165,8 @@ test('WB-07/WB-08 内置视图：共 7 项（综合信息/赛季得分/得分稳
       html.includes('默认')
   );
   assert.ok(html.includes('得分构成') && html.includes('位置专项'));
-  for (const later of ['价值', '健康', '赛程', '预测']) {
+  for (const added of ['选秀价值', '健康风险', '赛程分析']) assert.ok(html.includes(added));
+  for (const later of ['预测']) {
     assert.ok(!html.includes(later), `菜单不应出现未授权空菜单：${later}`);
   }
 });
@@ -1384,4 +1385,20 @@ test('WB09 分项计分含周奖励、擒抱、擒杀、破传、失误与负分
     'loss',
   ]);
   assert.equal(Views.computeField('net', {}, {}).text, '—');
+});
+
+test('WB10 同一列表切换三个视图，资料不完整时保留空值', async () => {
+  const doc = wb08Doc();
+  const env = wb08EnvWithLoader(async () => ({ doc, key: 'test10' }));
+  updateEnv(env, { rulesVersion: 'v1|测试规则来源|bye' });
+  for (const [id, col] of [
+    ['value', 'vorp'],
+    ['health', 'attend'],
+    ['schedule', 'strip'],
+  ]) {
+    env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': id });
+    await WB08_TICK();
+    assert.ok(env.doc.getElementById('center-head-row').innerHTML.includes('c-field-' + col));
+    assert.equal(Views.computeField(col, {}, {}).text, '—');
+  }
 });

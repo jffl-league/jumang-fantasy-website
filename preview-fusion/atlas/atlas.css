@@ -4286,3 +4286,70 @@ body.has-center-compare-tray {
 #atlas-center .center-controls :is(#center-view-trigger,#center-compare-toggle):is(:hover,:focus-visible,.is-open,[aria-pressed='true']){
   background:rgb(119 191 230 / 30%); border-color:#77bfe6; color:#e0f4ff;
 }
+
+/* WB10 */
+#atlas-center .fixtures {display:grid;grid-template-columns:repeat(18,minmax(0,1fr));gap:2px}
+#atlas-center .fixture {padding:0; min-width:0; height:26px;border:0;border-radius:4px;background:#283a50;color:#ceddf3;font-size:11px;font-variant-numeric:tabular-nums;cursor:pointer}
+#atlas-center .fixture.easy {background:#17534d;color:#a6f4da}
+#atlas-center .fixture.hard {background:#673342;color:#ffc4ce}
+#atlas-center .fixture.off {color:#87919f;background:#1d2532;text-decoration:line-through}
+#atlas-center .fixture.na {color:#b5bfce;background:#242c39}
+#atlas-center .fixture:hover,#atlas-center .fixture:focus-visible {outline:1px solid #b8e5ff}
+#atlas-center .fixture-info {display:block;white-space:normal;line-height:1.6;color:#b0daf7;font-size:12px;text-align:left}
+#atlas-center #center-table-wrap .c-field-attend .rate-meter,#atlas-center #center-table-wrap .c-field-risk[data-value='0'],#atlas-center #center-table-wrap td:is(.c-field-vorp,.c-field-draftGap,.c-field-pickGap,.c-field-good)[data-value]{color:#7bdac8}
+#atlas-center #center-table-wrap .c-field-risk[data-value='1'] {color:#ffc881}
+#atlas-center #center-table-wrap .c-field-risk[data-value='2'],#atlas-center #center-table-wrap td:is(.c-field-vorp,.c-field-draftGap,.c-field-pickGap)[data-value^='-'],#atlas-center #center-table-wrap td.c-field-hard {color:#ff9dad}
+#atlas-center #center-table-wrap th.c-field-strip .center-arrow {display:none}
+#atlas-center #center-table-wrap[data-view-active='1'] table.center-table .c-field-strip {min-width:355px;}
+@media(min-width:721px){
+ #atlas-center #center-table-wrap:is([data-view-kind='schedule'],[data-view-kind='health'],[data-view-kind='value']) table.center-table {table-layout:fixed}
+ #atlas-center #center-table-wrap[data-view-kind='schedule'] table.center-table th.c-field:not(.c-field-strip) {width:7%;}
+ #atlas-center #center-table-wrap[data-view-kind='schedule'] table.center-table .c-field-strip {min-width:0;width:auto}
+ #atlas-center #center-table-wrap[data-view-kind='schedule'] .center-row {content-visibility:auto;contain-intrinsic-size:auto 50px}
+}
+@media(min-width:721px) and (max-width:1230px){
+ #atlas-center .fixtures {grid-template-columns:repeat(9,minmax(0,1fr))}
+ #atlas-center .fixture {height:19px}
+}
+
+/* WB10 · Team marks and availability */
+#atlas-center .dst-emblem {display:inline-grid;place-items:center;flex:0 0 46px;width:46px;height:44px}
+#atlas-center .dst-emblem img {width:100%;height:44px;object-fit:contain;background:transparent}
+#atlas-center .dst-emblem img + .dst-code {display:none}
+#atlas-center #center-table-wrap td.c-field-risk[data-value] {font-weight:700}
+#atlas-center #center-table-wrap td.c-field-status13[data-value="可用"],
+#atlas-center #center-table-wrap td.c-field-risk[data-value="0"],
+#atlas-center #center-table-wrap td.c-field-attend .rate-meter {color:#81d6c3}
+#atlas-center #center-table-wrap td.c-field-status13[data-value="出战成疑"],
+#atlas-center #center-table-wrap td.c-field-risk[data-value="1"] {color:#fac787}
+#atlas-center #center-table-wrap td.c-field-status13:is([data-value="缺阵"],[data-value="伤病储备"]),
+#atlas-center #center-table-wrap td.c-field-risk[data-value="2"] {color:#f397a4}
+#atlas-center #center-table-wrap td.c-field-attend .rate-meter::after {height:4px}
+@media(max-width:640px){#atlas-center .dst-emblem {width:38px;flex-basis:38px}}
+
+/* WB-10 mobile DST fix: 34px team emblem, single-line ellipsis, hide D/ST suffix on phones */
+@media (max-width: 720px) {
+  #atlas-center #center-table-wrap .dst-emblem {
+    width: 34px;
+    min-width: 34px;
+    flex-basis: 34px;
+    height: 34px;
+  }
+  #atlas-center #center-table-wrap .dst-emblem img {
+    height: 34px;
+  }
+  #atlas-center .dst-suffix {
+    display: none;
+  }
+  #atlas-center #center-table-wrap[data-view-active='1'] table.center-table td.c-name .dst-name,
+  #atlas-center #center-table-wrap[data-view-active='1'] table.center-table td.c-name .dst-name-button {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+}

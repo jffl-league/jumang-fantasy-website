@@ -568,6 +568,15 @@
      * WB-08 按需周分：仅当列表进入周视图/含周字段自定义视图时由 center-list 调用。
      * 缓存键包含联盟/赛季/规则指纹/数据版本/轮空表状态；切盟后的旧响应由 center-list token 丢弃。
      */
+    let decisionPromise;
+    async function attachDecision(doc, season) {
+      if (season !== 2026) return;
+      decisionPromise ||= fetch('./data/decision-2026.json', { cache: 'no-cache' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+      const d = await decisionPromise;
+      if (d?.season === season) doc.decision = d;
+    }
     async function loadCenterWeekly(ctx = {}) {
       const index = state.index;
       const weeklyMod = root.JFFLAtlasCenterWeekly || null;
@@ -609,6 +618,7 @@
           sourceLabel: 'ESPN D/ST W1–W14',
           rulesSource: state.rulesSource || '',
         };
+        await attachDecision(doc, season);
         weeklyDocCache.set(key, { doc, key });
         return { doc, key };
       }
@@ -634,6 +644,7 @@
         weeksReg: Array.isArray(index.weeksReg) ? index.weeksReg : [],
         byeWeeks: byeWeeksDoc,
       });
+      await attachDecision(doc, season);
       weeklyDocCache.set(key, { doc, key });
       return { doc, key };
     }
