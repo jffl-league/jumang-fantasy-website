@@ -12,7 +12,7 @@ JFFL-Fantasy-Web/
 │   └── ci.yml                   PR / 分支门禁 CI（运行 npm run check:all）
 ├── preview-fusion/              静态站源码（经 Vite 构建至 dist/ 发布）
 │   ├── index.html               主页面入口（双皮肤：荣耀版 / 经典版）
-│   ├── entries/                 Vite MPA ESM 入口（main.js / atlas.js / ops.js）
+│   ├── entries/                 Vite MPA ESM 入口（main.js / atlas.js / intel.js / ops.js）
 │   ├── shared/                  多页共享工具与导航壳层（utils.js / site-nav.js）
 │   ├── favicon.ico / manifest.json / sw.js / pwa.js  多端网站图标与 PWA 安装/缓存入口
 │   ├── *.js / *.css             模块化前端逻辑（app / standings / match-detail / pbp-chart / pbp-legacy / pbp-svg 等）与样式
@@ -29,6 +29,7 @@ JFFL-Fantasy-Web/
 │   │   └── salarycap/           工资帽盟独立数据目录（含专属 league.json / friend-report / 周报长图等）
 │   ├── atlas/                   球员数据图鉴多页前端（index.html / atlas.css / scoring.js / radar.js / k-cards.js / panels-offense.js / panels-defense-k.js / app.js）
 │   │   └── data/                球员图鉴 2026 常规赛 8 位置分片与索引（atlas-index.json + players-*.json）
+│   ├── intel/                   AI 个人情报包生成器多页前端（index.html / intel.css / scoring-compact.js / compiler.js / app.js）
 │   ├── scoring/                 只读计分规则查看器、统一规则源与计分种子导出（archive.js 离线归档 / store.js 数据库按需加载与缓存 / viewer.js + viewer.css 弹窗 / seed.js 种子生成与下载 / seed-dictionary.json + seed-map.json 种子字典与映射）
 │   ├── userscripts/             站点静态托管的油猴脚本（jffl-scoring.user.js，当前 V0.6.5，随 Vite 构建复制到 dist/userscripts/）
 │   ├── ops/                     隐藏只读运维监控面板（index.html / ops.css / format.js / app.js，需 JFFL_OPS_TOKEN）
@@ -85,6 +86,7 @@ JFFL-Fantasy-Web/
 - **数据质量与图表同步**：同周同步自动刷新 ESPN 实时胜率（含数值未变不刷时间戳的 `NO_CHANGE` 幂等保护与 `hold` 冻结保护）并在 diff 报告呈现；`sync` 显式透传 `--checkpoint` 至 `fetch` / `build`，且 `build` / `pbp` 优先匹配目标周 `espn_raw` 防止跨周翻周混读（`ESPN week mismatch`）；`phase="closed"` 判定自动忽略季后赛轮空单侧对局（保持轮空对局自身 `status="progress"` 避免前端误显示为平局）；支持同周手动调整 ESPN 对阵配对、轮空（BYE）切换或季后赛对局重排（`matchups.py` / `reconcile.py` / `builder.py` / `diff.py` 自动按最新对阵重建该场、清理旧对手 `winTrend` 并保留未变场次与重复球队校验）；校准 `slotDuel` / 周报精度舍入、以赛前 `totalProjectedPoints` 为基准的 `projectionChange`、`sync_friend_report` 红黑榜过滤（DNP / 低预计 / 跨赛季块）与 IDP / 轮空归零，修复首发自由球员（`FA` / `proTeamId == 0`）与完赛 DNP 误报并从 `missingBlocks` 排除 `FA`；`pbp_export.py` 导出赛段横轴时间窗，`pbp-chart.js` 自动渲染并在缺窗时重算补齐；全面兼容 W15–W18 季后赛（精英盟 W15–W17 与新人盟 W16–W18 均锁定常规赛最终种子以防季后赛 BYE 调整污染排位，自动填充 `playoffs.officialMatchups` 与 `playoffs.consolationMatchups`，配套 `#8` 首轮轮空阶梯式相邻排位/保级赛程树 `consolation-ladder.js`——按 `regularSeasonWeeks` 动态渲染季后赛周次标签、严格按无序精确队对匹配 ESPN 赛果、未匹配场次暂不更新并自动推演后续轮次，以及轮空单侧对局与可变场次校验）；nflverse 拉取支持 `GITHUB_TOKEN` + Releases 直链 + 本地缓存三层兜底。
 - **日志与可观测性**：`logs/sync-history.jsonl` 滚动日志（保留最近 50 条）、全字段递归凭据脱敏、阶段耗时与调度漂移统计（`scheduleDriftMin`）、GitHub Actions Step Summary 诊断面板，以及只读健康快照 `preview-fusion/data/sync-status.json`（保留最近 20 条，页面页脚自动读取展示最近 5 条云端同步健康状态）。
 - **离线回归与提交前门禁**：`npm run check:all` 一键覆盖 Ruff、Pyright、ESLint、Prettier、`tsc --noEmit`（`NodeNext`）、Python/前端离线单测、`python -m src.cli check --self-test --all-leagues` 与 `build-long.cjs --dry-run`。
+- **AI 个人情报包生成器（`/intel/`）**：在顶栏「球员图鉴」右侧新增纯前端、零 Cookie 的去幻觉 Markdown 生成页（`preview-fusion/intel/` + `entries/intel.js`），复用 `league.json`、`scoring`（`ScoringStore`）、`bye-weeks.json` 与 `atlas-index.json`；内嵌醒目快照时间戳与顶部 Glossary 词典，将全量 69 项真实计分规则无损压缩至 7 行键值串；提供**严格互斥**的双模式——模式 A 一站式场景套餐（排兵布阵 / 捡人综合推荐，自带 AI 开场 Prompt）与模式 B 自由模块拼接（必选基座 + 战绩与季后赛概率表 + 独立全盟黑名单 + 含 `D/ST` 32 队差集在内的 9 位置独立 `Top 5 / 10 / 20 / ALL` 深度及「⚡ 满血 ALL」），主推 `.md` 附件下载并在超 8 KB 时自动预警。
 - **隐藏只读运维监控面板（`/ops/`）**：新增独立多页路径 `/ops/`（`noindex,nofollow`，不在前台主导航或页脚暴露入口）与 `/api/ops/overview`、`/api/ops/logs` 两个只读接口（`src/server/ops.py`）；通过 `JFFL_OPS_TOKEN` 环境变量鉴权（仅接受请求头 `Authorization: Bearer` 或 `X-JFFL-Ops-Token`，未配置时 fail-closed 返回 `503`，响应强制 `Cache-Control: no-store` 且 SW 旁路），实时聚合自动调度器状态与探针倒计时（`scheduler.py` 读写锁与运行锁解耦，探测/同步期间 `/api/health` 与 `/api/ops/overview` 无阻塞即时返回 `probing` / `syncing` 阶段）、门禁页支持 15s 超时保护与全量异常提示、多盟与图鉴新鲜度 / PBP 缓存、内嵌 `/api/health` 实时探针与可复制原始 JSON 快照、合并同步历史（DB + JSONL）与脱敏后的 `auto-sync.log` 检索查看器。
 
 ---

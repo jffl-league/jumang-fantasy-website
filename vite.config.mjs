@@ -9,7 +9,7 @@ const DIST_DIR = path.resolve(__dirname, 'dist');
 
 function discoverHtmlInputs() {
   const inputs = { main: path.join(SITE_DIR, 'index.html') };
-  for (const subDirName of ['atlas', 'ops']) {
+  for (const subDirName of ['atlas', 'ops', 'intel']) {
     const subDir = path.join(SITE_DIR, subDirName);
     if (fs.existsSync(subDir)) {
       for (const name of fs.readdirSync(subDir)) {
@@ -78,7 +78,7 @@ function jfflCopyStaticAssets() {
           'utf8'
         );
       }
-      for (const subDirName of ['atlas', 'ops']) {
+      for (const subDirName of ['atlas', 'ops', 'intel']) {
         const subDistDir = path.join(DIST_DIR, subDirName);
         if (!fs.existsSync(subDistDir)) continue;
         for (const name of fs.readdirSync(subDistDir)) {
