@@ -296,7 +296,7 @@ NO_PROXY=localhost,127.0.0.1,::1,.cn,.tencentcloudapi.com,.qcloud.com,.edgeone.a
 EOF
 sudo chown --reference=/etc/jffl/env.d /etc/jffl/env.d/proxy.env
 sudo chmod 640 /etc/jffl/env.d/proxy.env
-pm2 restart jffl-prod --update-env
+sudo -u jffl -H pm2 restart jffl-prod --update-env
 ```
 
 **3. 服务端 `sshd` 心跳保活（推荐）**
@@ -330,7 +330,7 @@ curl --compressed --max-time 20 -x http://127.0.0.1:18080 -o /dev/null -sS \
 若需关闭代理，直接删除 `/etc/jffl/env.d/proxy.env` 并重启 `jffl-prod` 即可恢复直连：
 
 ```bash
-sudo rm -f /etc/jffl/env.d/proxy.env && pm2 restart jffl-prod --update-env
+sudo rm -f /etc/jffl/env.d/proxy.env && sudo -u jffl -H pm2 restart jffl-prod --update-env
 ```
 
 同时可在出口主机按需停用或移除 PM2 进程：
