@@ -515,33 +515,54 @@
         : '') +
       '</div>';
 
+    // WB-07：仅在显式传入非 general 的 dynamicView 时切换动态列；默认综合信息保持原 8 列 HTML 不变。
+    const dyn =
+      model.dynamicView && model.dynamicView.id && model.dynamicView.id !== 'general'
+        ? model.dynamicView
+        : null;
+    const dynCols = dyn && Array.isArray(dyn.columns) ? dyn.columns : [];
     const sortNotice =
       markers.active === false
-        ? `<div class="center-board-sort-notice" data-board-sort-notice="total"><span>当前按赛季总分${view.sortDir === 'desc' ? '降序' : '升序'}排列，个人签位红线已隐藏；原始名次 K 保留不变。</span> <button type="button" class="button ghost" data-board-action="restore-rank">恢复参考排名排序</button></div>`
-        : view.sortDir === 'desc'
+        ? dyn && view.sortKey !== 'total'
+          ? `<div class="center-board-sort-notice" data-board-sort-notice="total"><span>当前按非参考榜顺序（${esc(view.sortKey)}）排列，个人签位红线已隐藏；原始名次 K 保留不变。</span> <button type="button" class="button ghost" data-board-action="restore-rank">恢复参考排名排序</button></div>`
+          : `<div class="center-board-sort-notice" data-board-sort-notice="total"><span>当前按赛季总分${view.sortDir === 'desc' ? '降序' : '升序'}排列，个人签位红线已隐藏；原始名次 K 保留不变。</span> <button type="button" class="button ghost" data-board-action="restore-rank">恢复参考排名排序</button></div>`
+        : view.sortDir === 'desc' && view.sortKey === 'rank'
           ? '<p class="center-source-note" data-board-dir-note="desc">当前为参考名次 K 倒序展示，红线仍按原始名次 K 定位并显示在该签应处位置。</p>'
           : '';
 
     const arrowRank = view.sortKey === 'rank' ? (view.sortDir === 'desc' ? '↓' : '↑') : '↕';
     const arrowTotal = view.sortKey === 'total' ? (view.sortDir === 'desc' ? '↓' : '↑') : '↕';
-    const baseCols = [
-      '参考名次 K',
-      '球员',
-      '位置/资格',
-      '存档队码',
-      '现队码',
-      '参考轮次',
-      '赛季总分',
-      '操作',
-    ];
+    const baseCols = dyn
+      ? ['参考名次 K', '球员', '位置/资格', ...dynCols.map((c) => c.label), '详情']
+      : ['参考名次 K', '球员', '位置/资格', '存档队码', '现队码', '参考轮次', '赛季总分', '操作'];
     const colCount = baseCols.length + (compareOpen ? 1 : 0);
-    const headHtml =
-      '<thead><tr>' +
-      (compareOpen ? '<th scope="col">对比</th>' : '') +
-      `<th scope="col" aria-sort="${view.sortKey === 'rank' ? (view.sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" class="center-sort" data-board-action="sort" data-board-sort="rank">参考名次 K <span class="center-arrow">${arrowRank}</span></button></th>` +
-      '<th scope="col">球员</th><th scope="col">位置/资格</th><th scope="col">存档队码</th><th scope="col">现队码</th><th scope="col">参考轮次</th>' +
-      `<th scope="col" aria-sort="${view.sortKey === 'total' ? (view.sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" class="center-sort" data-board-action="sort" data-board-sort="total">赛季总分 <span class="center-arrow">${arrowTotal}</span></button></th>` +
-      '<th scope="col">详情</th></tr></thead>';
+    const dynHeadCells = dynCols
+      .map((c) => {
+        if (!c.sortable) {
+          return `<th scope="col" class="c-field is-gated" data-field-col="${esc(c.id)}" aria-sort="none"><button type="button" class="center-sort" disabled title="${esc(c.reason || '榜单字段未授权，排序已禁用')}">${esc(c.label)}</button></th>`;
+        }
+        const active = view.sortKey === c.sortKey;
+        const arrow = active ? (view.sortDir === 'desc' ? '↓' : '↑') : '↕';
+        const ariaSort = active ? (view.sortDir === 'desc' ? 'descending' : 'ascending') : 'none';
+        if (c.sortKey === 'total') {
+          return `<th scope="col" class="c-field" data-field-col="${esc(c.id)}" aria-sort="${ariaSort}"><button type="button" class="center-sort" data-board-action="sort" data-board-sort="total" aria-label="按${esc(c.label)}排序">${esc(c.label)} <span class="center-arrow">${arrow}</span></button></th>`;
+        }
+        return `<th scope="col" class="c-field" data-field-col="${esc(c.id)}" aria-sort="${ariaSort}"><button type="button" class="center-sort" data-center-action="sort" data-center-sort-btn="${esc(c.sortKey)}" aria-label="按${esc(c.label)}排序">${esc(c.label)} <span class="center-arrow">${arrow}</span></button></th>`;
+      })
+      .join('');
+    const headHtml = dyn
+      ? '<thead><tr>' +
+        (compareOpen ? '<th scope="col">对比</th>' : '') +
+        `<th scope="col" class="c-rank" aria-sort="${view.sortKey === 'rank' ? (view.sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" class="center-sort" data-board-action="sort" data-board-sort="rank">参考名次 K <span class="center-arrow">${arrowRank}</span></button></th>` +
+        '<th scope="col">球员</th><th scope="col">位置/资格</th>' +
+        dynHeadCells +
+        '<th scope="col">详情</th></tr></thead>'
+      : '<thead><tr>' +
+        (compareOpen ? '<th scope="col">对比</th>' : '') +
+        `<th scope="col" aria-sort="${view.sortKey === 'rank' ? (view.sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" class="center-sort" data-board-action="sort" data-board-sort="rank">参考名次 K <span class="center-arrow">${arrowRank}</span></button></th>` +
+        '<th scope="col">球员</th><th scope="col">位置/资格</th><th scope="col">存档队码</th><th scope="col">现队码</th><th scope="col">参考轮次</th>' +
+        `<th scope="col" aria-sort="${view.sortKey === 'total' ? (view.sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" class="center-sort" data-board-action="sort" data-board-sort="total">赛季总分 <span class="center-arrow">${arrowTotal}</span></button></th>` +
+        '<th scope="col">详情</th></tr></thead>';
 
     const lineHtml = (m) => {
       const focused = model.focusedRound === m.round ? ' is-focused' : '';
@@ -568,6 +589,22 @@
         : '';
       cells += `<td class="c-rank" data-k="${row.displayRank}">${row.displayRank}</td>`;
       cells += `<td class="c-name"><div class="center-player-cell"><button type="button" class="center-follow-btn" data-center-action="toggle-follow" data-base-key="${esc(row.playerKey)}" data-name="${esc(row.name)}" data-pos="${esc(row.position)}" aria-pressed="${followed ? 'true' : 'false'}" title="${followed ? '取消关注' : '关注'}">${followed ? '★' : '☆'}</button><button type="button" class="center-board-name-btn" data-board-action="detail" data-board-key="${esc(row.espnId)}">${esc(row.name)}</button>${flag}</div></td>`;
+      if (dyn) {
+        cells += `<td class="c-pos">${esc(posText)}</td>`;
+        const rowMap =
+          dyn.cellsByKey && dyn.cellsByKey[row.espnId] ? dyn.cellsByKey[row.espnId] : {};
+        for (const col of dynCols) {
+          const info = rowMap[col.id] || { text: '—', value: null };
+          const valAttr =
+            info.value === null || info.value === undefined
+              ? ''
+              : ` data-value="${esc(String(info.value))}"`;
+          const titleAttr = info.hint ? ` title="${esc(info.hint)}"` : '';
+          cells += `<td class="c-field c-field-${esc(col.id)}" data-field-id="${esc(col.id)}" data-label="${esc(col.label)}"${valAttr}${titleAttr}>${esc(info.text)}</td>`;
+        }
+        cells += `<td><button type="button" class="button ghost center-board-detail-btn" data-board-action="detail" data-board-key="${esc(row.espnId)}">摘要</button></td>`;
+        return `<tr class="${cls}" data-board-row-id="${esc(row.espnId)}" data-display-rank="${row.displayRank}" data-row-index="${idx}">${cells}</tr>`;
+      }
       cells += `<td>${esc(posText)}</td><td data-archive-team="${esc(row.archiveTeam)}">${esc(row.archiveTeam)}</td><td data-current-team="${esc(row.currentTeam)}">${esc(row.currentTeam)}</td><td data-ref-round="${row.refRound === null ? 'OUT' : row.refRound}">${esc(row.refRoundLabel)}</td>`;
       cells += `<td>${row.total === null ? '—' : esc(String(Math.round(row.total * 100) / 100))}</td>`;
       cells += `<td><button type="button" class="button ghost center-board-detail-btn" data-board-action="detail" data-board-key="${esc(row.espnId)}">摘要</button></td>`;
@@ -604,7 +641,7 @@
       `<p class="center-board-range-note" data-board-range-note="${esc(view.rangeNotice.kind)}" data-range="${esc(String(view.range))}">${esc(view.rangeNotice.text)}</p>` +
       `<p class="center-recap-time" data-board-summary="true">${summary}</p>` +
       sortNotice +
-      `<div class="center-table-wrap center-board-wrap" data-board-wrap="true" data-total-rows="${view.rows.length}" data-rendered-rows="${visible.length}"><table class="center-table center-board-table" data-board-table="1" aria-label="2026 选秀参考排名">${headHtml}<tbody>${bodyHtml}</tbody></table></div>` +
+      `<div class="center-table-wrap center-board-wrap" data-board-wrap="true" data-total-rows="${view.rows.length}" data-rendered-rows="${visible.length}"><table class="center-table center-board-table" data-board-table="1" data-board-view="${esc(dyn ? dyn.id : 'general')}" aria-label="2026 选秀参考排名">${headHtml}<tbody>${bodyHtml}</tbody></table></div>` +
       detailBlock +
       (visible.length < view.rows.length
         ? `<p class="center-recap-search-note" data-progressive-more="true">已渐进渲染前 ${visible.length} / ${view.rows.length} 行；向下滚动自动加载更多，点击签位跳转自动展开至目标位置。</p>`

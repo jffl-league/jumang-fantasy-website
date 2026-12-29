@@ -866,11 +866,14 @@
         : '';
     const entityFlag = row.status === 'team_entity' ? ' data-center-entity="team_entity"' : '';
     const posTitle = row.positionMissing ? ` title="${esc(row.positionNote || '位置缺失')}"` : '';
-    return (
+    const fixedPart =
       `<tr class="center-row center-row-base center-row-${esc(row.status)}${highlighted}" data-center-row-id="${esc(row.playerKey)}" data-center-row-status="${esc(row.status)}"${entityFlag}>` +
       `<td class="c-rank">${esc(rank)}</td>` +
       `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.playerKey, row.name, row.pos, opts)}<span class="avatar avatar-empty" aria-hidden="true"></span>${nameCell}${teamTag}</div></td>` +
-      `<td class="c-pos"><span class="atlas-pos-badge${row.positionMissing ? ' is-missing' : ''}"${posTitle}>${esc(row.pos || '—')}</span></td>` +
+      `<td class="c-pos"><span class="atlas-pos-badge${row.positionMissing ? ' is-missing' : ''}"${posTitle}>${esc(row.pos || '—')}</span></td>`;
+    if (opts.dynamicCellsHtml !== undefined) return fixedPart + opts.dynamicCellsHtml + '</tr>';
+    return (
+      fixedPart +
       `<td class="c-team">${esc(row.teamLabel || row.team || '—')}</td>` +
       `<td class="c-status"><span class="center-status-tag" data-center-row-state="${esc(row.statusLabel)}">${esc(row.statusLabel)}</span></td>` +
       `<td class="c-note">${esc(row.note || '—')}</td>` +
@@ -972,13 +975,16 @@
     const tag = status === 'team_entity' ? '球队防守组' : '暂无完整图鉴';
     const stateLabel = entityStateLabel(row);
     const avatar = row.headshot ? `<img src="${esc(row.headshot)}" alt="" loading="lazy">` : '';
-    return (
+    const fixedPart =
       `<tr class="center-row center-row-${esc(status)}${highlighted}" data-center-row-id="${esc(row.id)}" data-center-row-status="${esc(status)}">` +
       `<td class="c-rank">—</td>` +
       `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
       `<span class="center-player-static" aria-disabled="true" title="${esc(stateLabel)}">${esc(row.name || '（未知球员）')}</span>` +
       `<span class="center-status-tag" data-center-row-state="${esc(stateLabel)}">${esc(tag)}</span></div></td>` +
-      `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>` +
+      `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>`;
+    if (opts.dynamicCellsHtml !== undefined) return fixedPart + opts.dynamicCellsHtml + '</tr>';
+    return (
+      fixedPart +
       `<td class="c-team">${esc(row.team || '—')}</td>` +
       `<td class="c-total">—</td>` +
       `<td class="c-ppg">—</td>` +
@@ -999,12 +1005,15 @@
     const avatar = row.headshot ? `<img src="${esc(row.headshot)}" alt="" loading="lazy">` : '';
     const rank = row.rank == null ? '—' : String(row.rank);
     const posRank = row.posRank == null ? '—' : String(row.posRank);
-    return (
+    const fixedPart =
       `<tr class="center-row${highlighted}${unranked}" data-center-row-id="${esc(row.id)}">` +
       `<td class="c-rank">${esc(rank)}</td>` +
       `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
       `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.id)}">${esc(row.name || '（未知球员）')}</a></div></td>` +
-      `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>` +
+      `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>`;
+    if (opts.dynamicCellsHtml !== undefined) return fixedPart + opts.dynamicCellsHtml + '</tr>';
+    return (
+      fixedPart +
       `<td class="c-team">${esc(row.team || '—')}</td>` +
       `<td class="c-total">${esc(fixed(row.total))}</td>` +
       `<td class="c-ppg">${esc(fixed(row.ppg))}</td>` +
@@ -1052,6 +1061,8 @@
       compareTray: el('center-compare-tray'),
       compareToggle: el('center-compare-toggle'),
       comparePanel: el('center-compare-panel'),
+      viewMenu: el('center-view-menu'),
+      viewEditor: el('center-view-editor'),
       th: {},
       arrow: {},
     };
@@ -1134,6 +1145,28 @@
     let latestBoardEnriched = [];
     const injectedStorage = options.storage !== undefined ? options.storage : safeLocalStorage();
     const followStore = followMod ? followMod.createFollowStore(injectedStorage) : null;
+    // WB-07：仅当显式传入 options.viewModule 时启用信息视图；旧调用与旧单测完全保持原列结构。
+    const viewMod =
+      options.viewModule && typeof options.viewModule.createViewStore === 'function'
+        ? options.viewModule
+        : null;
+    const viewEnabled = Boolean(viewMod);
+    const viewStore = viewEnabled
+      ? viewMod.createViewStore(
+          options.viewStorage !== undefined ? options.viewStorage : injectedStorage
+        )
+      : null;
+    if (viewEnabled) {
+      uiState.viewMenuOpen = false;
+      uiState.viewEditor = null;
+      uiState.viewEditorError = '';
+    }
+    let viewCtxInputs = null;
+    let viewCtxValue = null;
+    let viewWarningsDismissed = false;
+    let viewFocusEditorOnRender = false;
+    let viewDragFieldId = '';
+    let savedViewBodyOverflow = null;
     let compareColorSlots = {};
     let compareReturnView = null;
     let compareCtxInputs = null;
@@ -1298,9 +1331,427 @@
           .join('');
     }
 
+    // ===== WB-07 信息视图辅助函数（仅在 viewEnabled 时执行） =====
+    let pendingViewFocusSelector = '';
+
+    function viewTableActive() {
+      return viewEnabled && (uiState.scope === SCOPE_ATLAS || uiState.scope === SCOPE_BASE);
+    }
+
+    function viewBoardAllowed() {
+      if (!viewEnabled) return false;
+      const doc = latestReference.status === 'ready' ? latestReference.doc : null;
+      return Boolean(doc && (doc.state === 'preview' || doc.state === 'ok'));
+    }
+
+    function currentViewModel() {
+      return viewStore.getCurrentView();
+    }
+
+    function isViewFieldSortable(fieldId) {
+      return !viewMod.isFieldBlocked(fieldId, viewBoardAllowed());
+    }
+
+    function viewFieldIdForSortKey(sortKey) {
+      const f = viewMod.FIELDS.find((item) => item.sortKey === sortKey);
+      return f ? f.id : null;
+    }
+
+    function activeViewSortKeys() {
+      if (!viewEnabled) return sortableKeysForScope(uiState.scope);
+      if (isPanelScope(uiState.scope) && uiState.scope !== SCOPE_BOARD) {
+        return sortableKeysForScope(uiState.scope);
+      }
+      const fixed =
+        uiState.scope === SCOPE_BOARD
+          ? currentViewModel().id === viewMod.DEFAULT_VIEW_ID
+            ? ['rank', 'total']
+            : ['rank']
+          : ['rank', 'name', 'pos'];
+      const dynKeys = currentViewModel()
+        .cols.filter((fid) => isViewFieldSortable(fid))
+        .map((fid) => viewMod.FIELD_MAP[fid].sortKey);
+      return [...new Set([...fixed, ...dynKeys])];
+    }
+
+    function defaultViewSortForScope(scope) {
+      if (scope === SCOPE_BOARD) return BOARD_DEFAULT_SORT;
+      if (scope === SCOPE_BASE) return BASE_DEFAULT_SORT;
+      return DEFAULT_SORT;
+    }
+
+    function defaultDirForViewKey(key) {
+      const fid = viewFieldIdForSortKey(key);
+      if (fid) return viewMod.FIELD_MAP[fid].defaultDir;
+      return 'asc';
+    }
+
+    function reconcileViewSort() {
+      if (
+        !viewEnabled ||
+        (uiState.scope !== SCOPE_ATLAS &&
+          uiState.scope !== SCOPE_BASE &&
+          uiState.scope !== SCOPE_BOARD)
+      ) {
+        return;
+      }
+      const next = viewMod.resolveSortAfterViewChange({
+        scope: uiState.scope,
+        prevSortKey: uiState.sortKey,
+        prevSortDir: uiState.sortDir,
+        visibleSortKeys: activeViewSortKeys(),
+        defaultSort: defaultViewSortForScope(uiState.scope),
+      });
+      uiState.sortKey = next.key;
+      uiState.sortDir = next.dir;
+    }
+
+    function getViewProfilesContext() {
+      if (!viewEnabled || !compareMod) return null;
+      const boardAllowed = viewBoardAllowed();
+      const inputs = [
+        latestModel,
+        baseModel,
+        latestReference.doc,
+        latestReference.status,
+        boardAllowed,
+        uiState.boardRange,
+        byeCacheMap,
+        uiState.snakeDraft,
+        latestModel ? latestModel.league : '',
+      ];
+      if (
+        viewCtxInputs &&
+        viewCtxValue &&
+        inputs.length === viewCtxInputs.length &&
+        inputs.every((v, i) => v === viewCtxInputs[i])
+      ) {
+        return viewCtxValue;
+      }
+      const atlasRows = latestModel && Array.isArray(latestModel.rows) ? latestModel.rows : [];
+      const baseRows = baseModel && Array.isArray(baseModel.rows) ? baseModel.rows : [];
+      const atlasByEspn = {};
+      for (const row of atlasRows) if (row && row.espnId) atlasByEspn[String(row.espnId)] = row;
+      const baseByEspn = {};
+      for (const row of baseRows) {
+        if (row && row.espnId && !baseByEspn[String(row.espnId)]) {
+          baseByEspn[String(row.espnId)] = row;
+        }
+      }
+      const boardRows =
+        boardAllowed && boardMod && latestReference.doc
+          ? boardMod.enrichRows(latestReference.doc, {
+              atlasByEspn,
+              baseByEspn,
+              byeMap: byeCacheMap,
+            })
+          : [];
+      viewCtxInputs = inputs;
+      viewCtxValue = compareMod.buildCompareContext({
+        atlasRows,
+        baseRows,
+        boardRows,
+        boardAllowed,
+        recapEvents: [],
+        byeMap: byeCacheMap,
+        rangeLimit: uiState.boardRange,
+        snake: uiState.snakeDraft,
+        meta: {
+          league: latestModel ? latestModel.league : '',
+          season: (latestModel && latestModel.season) || viewMod.SEASON,
+        },
+      });
+      return viewCtxValue;
+    }
+
+    function viewProfileForRow(row) {
+      const ctx = getViewProfilesContext();
+      const canonical = canonicalCompareKeyOf(row);
+      const p = ctx && canonical ? ctx.profilesByKey[canonical] : null;
+      if (p) {
+        if (p.seasonPosRank == null && row.posRank != null) {
+          return { ...p, seasonPosRank: row.posRank };
+        }
+        return p;
+      }
+      return {
+        team: row.team || row.currentTeam || '',
+        pos: row.pos || row.position || '',
+        positions: row.eligiblePositions || [row.pos || row.position].filter(Boolean),
+        bye: row.bye != null ? row.bye : null,
+        total: row.total != null ? row.total : null,
+        games: row.games != null ? row.games : null,
+        seasonPosRank: row.posRank != null ? row.posRank : null,
+        boardK: Number.isInteger(row.displayRank) ? row.displayRank : null,
+        boardPosRanks: null,
+      };
+    }
+
+    function computeViewField(fieldId, row) {
+      return viewMod.computeField(fieldId, viewProfileForRow(row), {
+        boardAllowed: viewBoardAllowed(),
+        snake: uiState.snakeDraft,
+      });
+    }
+
+    function dynamicCellsForRow(row) {
+      return currentViewModel()
+        .cols.map((fid) => viewMod.renderFieldCellHtml(fid, computeViewField(fid, row)))
+        .join('');
+    }
+
+    function sortViewMainRows(rows) {
+      if (uiState.sortKey === 'rank' || uiState.sortKey === 'name' || uiState.sortKey === 'pos') {
+        return sortCenterRows(rows, { key: uiState.sortKey, dir: uiState.sortDir });
+      }
+      const fid = viewFieldIdForSortKey(uiState.sortKey);
+      if (!fid) return sortCenterRows(rows, { key: 'rank', dir: uiState.sortDir });
+      return viewMod.sortRowsByViewField(
+        rows,
+        fid,
+        { dir: uiState.sortDir },
+        (row) => viewProfileForRow(row),
+        { boardAllowed: viewBoardAllowed(), snake: uiState.snakeDraft }
+      );
+    }
+
+    function fixedViewThHtml(col) {
+      return (
+        `<th scope="col" class="${col.className}" id="center-th-${col.key}" aria-sort="none">` +
+        `<button type="button" class="center-sort" data-center-action="sort" data-center-sort-btn="${col.key}" aria-label="按${esc(col.label)}排序">` +
+        `<span class="sort-full">${esc(col.label)}</span><span class="sort-short" aria-hidden="true">${esc(col.short)}</span>` +
+        `<span class="center-arrow" id="center-arrow-${col.key}" aria-hidden="true">↕</span>` +
+        '</button></th>'
+      );
+    }
+
+    function dynamicViewThHtml(field, sortable) {
+      const reason = '依赖历史参考榜：当前参考榜未开放或未授权（G2/G3 门禁），已禁用该字段排序';
+      const gateAttr = field.requiresBoard ? ' data-board-gated="1"' : '';
+      if (!sortable) {
+        return (
+          `<th scope="col" class="c-field c-field-${field.id} is-gated" id="center-th-${field.sortKey}" data-field-col="${field.id}" aria-sort="none"${gateAttr}>` +
+          `<button type="button" class="center-sort" data-center-action="sort" data-center-sort-btn="${field.sortKey}" data-field-sort="${field.id}" disabled title="${esc(reason)}">` +
+          `<span class="sort-full">${esc(field.label)}</span><span class="sort-short" aria-hidden="true">${esc(field.short)}</span>` +
+          `<span class="center-arrow" id="center-arrow-${field.sortKey}" aria-hidden="true">⊘</span>` +
+          '</button></th>'
+        );
+      }
+      return (
+        `<th scope="col" class="c-field c-field-${field.id}" id="center-th-${field.sortKey}" data-field-col="${field.id}" aria-sort="none"${gateAttr}>` +
+        `<button type="button" class="center-sort" data-center-action="sort" data-center-sort-btn="${field.sortKey}" data-field-sort="${field.id}" aria-label="按${esc(field.label)}排序">` +
+        `<span class="sort-full">${esc(field.label)}</span><span class="sort-short" aria-hidden="true">${esc(field.short)}</span>` +
+        `<span class="center-arrow" id="center-arrow-${field.sortKey}" aria-hidden="true">↕</span>` +
+        '</button></th>'
+      );
+    }
+
+    function viewHeadMarkup(scope) {
+      const fixedCols = scope === SCOPE_BASE ? BASE_COLUMNS.slice(0, 3) : COLUMNS.slice(0, 3);
+      const fixedHtml = fixedCols.map(fixedViewThHtml).join('');
+      const dynHtml = currentViewModel()
+        .cols.map((fid) => {
+          const f = viewMod.FIELD_MAP[fid];
+          return f ? dynamicViewThHtml(f, isViewFieldSortable(fid)) : '';
+        })
+        .join('');
+      return fixedHtml + dynHtml;
+    }
+
+    function viewContextText() {
+      const leagueName = latestModel?.leagueName || latestModel?.league || '未知';
+      const seasonNum =
+        latestModel && Number.isFinite(Number(latestModel.season)) && Number(latestModel.season)
+          ? Number(latestModel.season)
+          : viewMod.SEASON;
+      const cutoff =
+        latestModel && Array.isArray(latestModel.weeksReg) && latestModel.weeksReg.length
+          ? weeksLabel(latestModel.weeksReg)
+          : '未知';
+      return (
+        `联盟：${leagueName} · 赛季：${seasonNum} · 数据截至：${cutoff}` +
+        (viewBoardAllowed() ? '' : ' · 参考榜未授权（榜单字段显 —）')
+      );
+    }
+
+    function lockViewBodyOverflow() {
+      if (savedViewBodyOverflow === null && doc.body && doc.body.style) {
+        savedViewBodyOverflow = doc.body.style.overflow || '';
+        doc.body.style.overflow = 'hidden';
+      }
+    }
+
+    function restoreViewBodyOverflow() {
+      if (savedViewBodyOverflow !== null && doc.body && doc.body.style) {
+        doc.body.style.overflow = savedViewBodyOverflow;
+        savedViewBodyOverflow = null;
+      }
+    }
+
+    function focusViewTrigger() {
+      const trigger = doc.getElementById('center-view-trigger');
+      if (trigger && typeof trigger.focus === 'function') {
+        trigger.focus({ preventScroll: true });
+      }
+    }
+
+    function renderViewUi() {
+      if (!viewEnabled) return;
+      const menuScopeAllowed =
+        uiState.scope === SCOPE_ATLAS ||
+        uiState.scope === SCOPE_BASE ||
+        uiState.scope === SCOPE_BOARD;
+      if (!menuScopeAllowed) {
+        if (uiState.viewMenuOpen) uiState.viewMenuOpen = false;
+        if (uiState.viewEditor) closeViewEditor(false);
+        if (refs.viewMenu) {
+          refs.viewMenu.hidden = true;
+          refs.viewMenu.innerHTML = '';
+        }
+        return;
+      }
+      if (refs.viewMenu) refs.viewMenu.hidden = false;
+      const currentId = viewStore.getCurrentId();
+      const defaultId = viewStore.getDefaultId();
+      const menuOpen = Boolean(uiState.viewMenuOpen);
+      const noticeParts = [];
+      const storeNotice = viewStore.getNotice();
+      if (storeNotice) noticeParts.push(storeNotice);
+      if (!viewWarningsDismissed) {
+        for (const w of viewStore.getWarnings()) {
+          if (!noticeParts.includes(w)) noticeParts.push(w);
+        }
+      }
+      if (refs.viewMenu) {
+        const menuHtml = viewMod.renderViewMenuHtml({
+          views: viewStore.listViews(),
+          currentId,
+          defaultId,
+          open: menuOpen,
+          contextText: viewContextText(),
+          notice: menuOpen ? noticeParts.join(' ') : '',
+        });
+        const barHtml =
+          !menuOpen && noticeParts.length
+            ? `<div class="center-view-notice-bar" data-view-notice-bar="1"><span>${esc(noticeParts.join(' '))}</span><button type="button" class="center-view-notice-close" data-center-action="view-dismiss-notice" aria-label="关闭视图提示">×</button></div>`
+            : '';
+        refs.viewMenu.innerHTML = menuHtml + barHtml;
+      }
+      if (!refs.viewEditor) return;
+      if (!uiState.viewEditor) {
+        if (!refs.viewEditor.hidden || refs.viewEditor.innerHTML) {
+          refs.viewEditor.hidden = true;
+          refs.viewEditor.innerHTML = '';
+          restoreViewBodyOverflow();
+        }
+        return;
+      }
+      refs.viewEditor.hidden = false;
+      refs.viewEditor.innerHTML = viewMod.renderEditorHtml({
+        draft: uiState.viewEditor,
+        boardAllowed: viewBoardAllowed(),
+        error: uiState.viewEditorError,
+      });
+      lockViewBodyOverflow();
+      if (viewFocusEditorOnRender) {
+        viewFocusEditorOnRender = false;
+        const nameInput = doc.getElementById('center-view-name');
+        if (nameInput && typeof nameInput.focus === 'function') {
+          nameInput.focus({ preventScroll: true });
+        }
+      } else if (pendingViewFocusSelector) {
+        const selector = pendingViewFocusSelector;
+        pendingViewFocusSelector = '';
+        if (typeof refs.viewEditor.querySelector === 'function') {
+          const target = refs.viewEditor.querySelector(selector);
+          if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+        }
+      }
+      pendingViewFocusSelector = '';
+    }
+
+    function openViewEditor(draft) {
+      uiState.viewEditor = draft;
+      uiState.viewEditorError = '';
+      uiState.viewMenuOpen = false;
+      viewFocusEditorOnRender = true;
+      pendingViewFocusSelector = '';
+      renderViewUi();
+    }
+
+    function closeViewEditor(restoreFocus = true) {
+      uiState.viewEditor = null;
+      uiState.viewEditorError = '';
+      restoreViewBodyOverflow();
+      renderViewUi();
+      if (restoreFocus) focusViewTrigger();
+    }
+
+    function saveScrollPosition() {
+      const y = Number(root.scrollY);
+      return Number.isFinite(y) ? y : 0;
+    }
+
+    function restoreScrollPosition(y) {
+      if (Number.isFinite(y) && typeof root.scrollTo === 'function') {
+        root.scrollTo(0, y);
+      }
+    }
+
+    function afterActiveViewChanged(emitParams = true) {
+      reconcileViewSort();
+      uiState.viewMenuOpen = false;
+      if (emitParams) emit();
+      render();
+    }
+
+    function selectViewById(id) {
+      const view = viewStore.selectView(id);
+      if (!view) {
+        viewStore.setNotice('所选视图不存在或已删除，已保留当前视图。');
+        renderViewUi();
+        return;
+      }
+      const y = saveScrollPosition();
+      uiState.viewMenuOpen = false;
+      afterActiveViewChanged(true);
+      restoreScrollPosition(y);
+      focusViewTrigger();
+    }
+
+    function buildBoardDynamicView(visibleRows) {
+      if (!viewEnabled || currentViewModel().id === 'general') return undefined;
+      const boardAllowed = viewBoardAllowed();
+      const columns = currentViewModel().cols.map((fid) => {
+        const f = viewMod.FIELD_MAP[fid];
+        return {
+          id: f.id,
+          label: f.label,
+          sortKey: f.sortKey,
+          sortable: isViewFieldSortable(fid),
+          reason: boardAllowed ? '' : '参考榜未授权，排序已禁用',
+        };
+      });
+      const cellsByKey = {};
+      for (const row of Array.isArray(visibleRows) ? visibleRows : []) {
+        const map = {};
+        for (const fid of currentViewModel().cols) map[fid] = computeViewField(fid, row);
+        cellsByKey[row.espnId] = map;
+      }
+      return { id: currentViewModel().id, columns, cellsByKey };
+    }
+
     function applyHeadForScope() {
       const row = refs.headRow;
+      if (refs.tableWrap && typeof refs.tableWrap.setAttribute === 'function') {
+        refs.tableWrap.setAttribute('data-view-active', viewTableActive() ? '1' : '0');
+      }
       if (!row) return;
+      if (viewTableActive()) {
+        row.innerHTML = viewHeadMarkup(uiState.scope);
+        baseHeadApplied = false;
+        return;
+      }
       if (uiState.scope === SCOPE_BASE) {
         if (!baseHeadApplied) {
           row.innerHTML = baseHeadMarkup();
@@ -1313,6 +1764,27 @@
     }
 
     function renderSortState() {
+      if (viewTableActive()) {
+        const keys = [
+          'rank',
+          'name',
+          'pos',
+          ...currentViewModel().cols.map((fid) => viewMod.FIELD_MAP[fid].sortKey),
+        ];
+        for (const key of new Set(keys)) {
+          const th = el(`center-th-${key}`);
+          const arrow = el(`center-arrow-${key}`);
+          const active = uiState.sortKey === key;
+          if (th && typeof th.setAttribute === 'function') {
+            th.setAttribute(
+              'aria-sort',
+              active ? (uiState.sortDir === 'desc' ? 'descending' : 'ascending') : 'none'
+            );
+          }
+          if (arrow) arrow.textContent = active ? (uiState.sortDir === 'desc' ? '↓' : '↑') : '↕';
+        }
+        return;
+      }
       for (const col of columnsForScope(uiState.scope)) {
         if (col.sortable === false) continue;
         const th = uiState.scope === SCOPE_BASE ? el(`center-th-${col.key}`) : refs.th[col.key];
@@ -1474,7 +1946,8 @@
       const body = refs.body;
       if (!body) return;
       const base = scope === SCOPE_BASE;
-      const colspan = base ? 6 : 8;
+      const useView = viewTableActive();
+      const colspan = useView ? 3 + currentViewModel().cols.length : base ? 6 : 8;
       const keepFocus = captureBodyFocus();
       if (!matchedRows.length) {
         const notListed = '当前核心名单未收录：';
@@ -1506,6 +1979,7 @@
             compareKey: canonicalCompareKeyOf(cmpSource),
             compared: isComparedCanonical(cmpSource),
           };
+          if (useView) opts.dynamicCellsHtml = dynamicCellsForRow(row);
           return base ? renderBaseRowMarkup(row, opts) : renderRowMarkup(row, opts);
         })
         .join('');
@@ -2200,7 +2674,7 @@
         ? boardMod.enrichRows(doc, { atlasByEspn, baseByEspn, byeMap: byeCacheMap })
         : [];
       latestBoardEnriched = enriched;
-      const view = boardMod.buildBoardView(enriched, {
+      let view = boardMod.buildBoardView(enriched, {
         range: uiState.boardRange,
         positions: uiState.positions,
         team: uiState.team,
@@ -2213,6 +2687,31 @@
         sortDir: uiState.sortDir,
         snake: uiState.snakeDraft,
       });
+      // WB-07：非综合信息视图下，非 rank/total 的动态排序键按原值重排 view.rows；
+      // view.sortKey 保持原字段键以触发 computePickMarkers 非 rank 排序隐藏签位线。
+      const boardDynActive =
+        viewEnabled && uiState.scope === SCOPE_BOARD && currentViewModel().id !== 'general';
+      if (
+        boardDynActive &&
+        uiState.sortKey !== 'rank' &&
+        uiState.sortKey !== 'total' &&
+        activeViewSortKeys().includes(uiState.sortKey)
+      ) {
+        const fid = viewFieldIdForSortKey(uiState.sortKey);
+        if (fid) {
+          view = {
+            ...view,
+            rows: viewMod.sortRowsByViewField(
+              view.rows,
+              fid,
+              { dir: uiState.sortDir },
+              (row) => viewProfileForRow(row),
+              { boardAllowed: viewBoardAllowed(), snake: uiState.snakeDraft }
+            ),
+            sortKey: uiState.sortKey,
+          };
+        }
+      }
       const markers =
         snakeMod && (doc?.state === 'preview' || doc?.state === 'ok')
           ? snakeMod.computePickMarkers(view.rows, uiState.snakeDraft, {
@@ -2339,6 +2838,7 @@
           followList: followStore ? followStore.follows() : [],
           compareList: followStore ? followStore.compares() : [],
           compareNotice: uiState.compareNotice,
+          dynamicView: buildBoardDynamicView(visibleRows),
           byeWeekOptions: [
             ...new Set(latestBoardEnriched.map((r) => r.bye).filter((w) => Number.isInteger(w))),
           ].sort((a, b) => a - b),
@@ -2734,13 +3234,20 @@
 
     function render() {
       const model = latestModel;
-      if (!model) return;
+      if (!model) {
+        renderViewUi();
+        return;
+      }
       reconcileCompareStore();
+      renderViewUi();
       const scope = uiState.scope;
       if (uiState.subPos !== 'ALL' && !subPosApplicable(model.league, uiState.positions)) {
         uiState.subPos = 'ALL';
       }
       if (isPanelScope(scope)) {
+        if (refs.tableWrap && typeof refs.tableWrap.setAttribute === 'function') {
+          refs.tableWrap.setAttribute('data-view-active', '0');
+        }
         renderScopeTabs();
         if (rootEl.classList) {
           if (typeof rootEl.classList.remove === 'function')
@@ -2796,7 +3303,9 @@
         });
         for (const row of model.rows) posCounts[row.pos] = (posCounts[row.pos] || 0) + 1;
       }
-      const sorted = sortCenterRows(matched, { key: uiState.sortKey, dir: uiState.sortDir });
+      const sorted = viewTableActive()
+        ? sortViewMainRows(matched)
+        : sortCenterRows(matched, { key: uiState.sortKey, dir: uiState.sortDir });
 
       renderScopeTabs();
       if (rootEl.classList) {
@@ -2837,7 +3346,8 @@
           refs.baseDetail.innerHTML = '';
         }
         if (refs.body) {
-          refs.body.innerHTML = `<tr><td colspan="6" class="empty-state center-empty">${esc(pendingText)}</td></tr>`;
+          const pendingSpan = viewTableActive() ? 3 + currentViewModel().cols.length : 6;
+          refs.body.innerHTML = `<tr><td colspan="${pendingSpan}" class="empty-state center-empty">${esc(pendingText)}</td></tr>`;
         }
         updateClearButtons(scope);
         renderCompareTray();
@@ -2910,6 +3420,169 @@
       if (next && typeof next.focus === 'function') next.focus({ preventScroll: true });
     }
 
+    function handleViewClick(action, hit) {
+      if (!viewEnabled) return;
+      if (action === 'view-menu-toggle') {
+        uiState.viewMenuOpen = !uiState.viewMenuOpen;
+        renderViewUi();
+        return;
+      }
+      if (action === 'view-select') {
+        selectViewById(String(hit.getAttribute('data-view-id') || ''));
+        return;
+      }
+      if (action === 'view-new') {
+        openViewEditor(viewStore.buildDraft(null));
+        return;
+      }
+      if (action === 'view-edit') {
+        const cur = currentViewModel();
+        const draft = viewStore.buildDraft(cur.id);
+        if (!draft.editId) draft.name = `${cur.name} 自定义`;
+        openViewEditor(draft);
+        return;
+      }
+      if (action === 'view-set-default-current') {
+        const res = viewStore.setDefault(viewStore.getCurrentId());
+        if (!res.ok) viewStore.setNotice(res.error);
+        uiState.viewMenuOpen = false;
+        renderViewUi();
+        focusViewTrigger();
+        return;
+      }
+      if (action === 'view-restore-general') {
+        const y = saveScrollPosition();
+        viewStore.restoreGeneral();
+        uiState.viewEditor = null;
+        uiState.viewMenuOpen = false;
+        afterActiveViewChanged(true);
+        restoreScrollPosition(y);
+        focusViewTrigger();
+        return;
+      }
+      if (action === 'view-delete-current') {
+        const cur = currentViewModel();
+        const res = viewStore.deleteView(cur.id);
+        if (!res.ok) {
+          viewStore.setNotice(res.error);
+          renderViewUi();
+          return;
+        }
+        const y = saveScrollPosition();
+        afterActiveViewChanged(true);
+        restoreScrollPosition(y);
+        focusViewTrigger();
+        return;
+      }
+      if (action === 'view-dismiss-notice') {
+        viewStore.clearNotice();
+        viewWarningsDismissed = true;
+        renderViewUi();
+        focusViewTrigger();
+        return;
+      }
+      if (!uiState.viewEditor) return;
+      const draft = uiState.viewEditor;
+      if (action === 'view-cancel' || action === 'view-backdrop') {
+        closeViewEditor(true);
+        return;
+      }
+      if (action === 'view-locked-col') {
+        const fid = String(hit.getAttribute('data-fixed-id') || '');
+        uiState.viewEditorError = viewMod.fixedColLockReason(fid);
+        pendingViewFocusSelector = `[data-center-action="view-locked-col"][data-fixed-id="${fid}"]`;
+        renderViewUi();
+        return;
+      }
+      if (action === 'view-toggle-field') {
+        const fid = String(hit.getAttribute('data-field-id') || '');
+        if (viewMod.FIXED_COL_IDS.includes(fid)) {
+          uiState.viewEditorError = viewMod.fixedColLockReason(fid);
+          renderViewUi();
+          return;
+        }
+        const idx = draft.cols.indexOf(fid);
+        if (idx >= 0) draft.cols.splice(idx, 1);
+        else if (viewMod.FIELD_MAP[fid]) draft.cols.push(fid);
+        uiState.viewEditorError = '';
+        pendingViewFocusSelector = `[data-center-action="view-toggle-field"][data-field-id="${fid}"]`;
+        renderViewUi();
+        return;
+      }
+      if (action === 'view-remove-field') {
+        const fid = String(hit.getAttribute('data-field-id') || '');
+        const idx = draft.cols.indexOf(fid);
+        if (idx >= 0) draft.cols.splice(idx, 1);
+        uiState.viewEditorError = '';
+        const nextFocusFid = draft.cols[Math.min(Math.max(idx, 0), draft.cols.length - 1)];
+        pendingViewFocusSelector = nextFocusFid
+          ? `[data-center-action="view-remove-field"][data-field-id="${nextFocusFid}"]`
+          : '[data-center-action="view-toggle-field"]';
+        renderViewUi();
+        return;
+      }
+      if (action === 'view-move-up' || action === 'view-move-down') {
+        const fid = String(hit.getAttribute('data-field-id') || '');
+        const idx = draft.cols.indexOf(fid);
+        const nextIdx = idx + (action === 'view-move-up' ? -1 : 1);
+        if (idx >= 0 && nextIdx >= 0 && nextIdx < draft.cols.length) {
+          const copy = draft.cols.slice();
+          copy[idx] = copy[nextIdx];
+          copy[nextIdx] = fid;
+          draft.cols = copy;
+        }
+        uiState.viewEditorError = '';
+        const focusAction =
+          action === 'view-move-up' && nextIdx <= 0
+            ? 'view-move-down'
+            : action === 'view-move-down' && nextIdx >= draft.cols.length - 1
+              ? 'view-move-up'
+              : action;
+        pendingViewFocusSelector = `[data-center-action="${focusAction}"][data-field-id="${fid}"]`;
+        renderViewUi();
+        return;
+      }
+      if (action === 'view-save' || action === 'view-save-as') {
+        const nameEl = doc.getElementById('center-view-name');
+        if (nameEl) draft.name = String(nameEl.value ?? '');
+        const res = viewStore.saveDraft(draft, action === 'view-save-as' ? 'saveAs' : 'save');
+        if (!res.ok) {
+          uiState.viewEditorError = res.error;
+          pendingViewFocusSelector = '';
+          renderViewUi();
+          const input = doc.getElementById('center-view-name');
+          if (input && typeof input.focus === 'function') input.focus({ preventScroll: true });
+          return;
+        }
+        const y = saveScrollPosition();
+        closeViewEditor(false);
+        afterActiveViewChanged(true);
+        restoreScrollPosition(y);
+        focusViewTrigger();
+        return;
+      }
+      if (action === 'view-delete-editor') {
+        const editId = draft.editId;
+        if (!editId) {
+          uiState.viewEditorError =
+            '内置视图或未保存的新视图不可删除；如需恢复标准列请使用「恢复综合信息」。';
+          renderViewUi();
+          return;
+        }
+        const res = viewStore.deleteView(editId);
+        if (!res.ok) {
+          uiState.viewEditorError = res.error;
+          renderViewUi();
+          return;
+        }
+        const y = saveScrollPosition();
+        closeViewEditor(false);
+        afterActiveViewChanged(true);
+        restoreScrollPosition(y);
+        focusViewTrigger();
+      }
+    }
+
     function onClick(event) {
       const target = event?.target;
       const boardHit =
@@ -2926,6 +3599,10 @@
           : null;
       if (!hit) return;
       const action = hit.getAttribute('data-center-action');
+      if (viewEnabled && action && action.indexOf('view-') === 0) {
+        handleViewClick(action, hit);
+        return;
+      }
       if (action === 'player') {
         const id = hit.getAttribute('data-center-player-id') || '';
         if (typeof options.onPlayerNavigate === 'function') options.onPlayerNavigate(id);
@@ -3075,11 +3752,16 @@
       }
       if (action === 'sort') {
         const key = hit.getAttribute('data-center-sort-btn');
-        if (!sortableKeysForScope(uiState.scope).includes(key)) return;
+        const allowedSortKeys = viewEnabled
+          ? activeViewSortKeys()
+          : sortableKeysForScope(uiState.scope);
+        if (!allowedSortKeys.includes(key)) return;
         if (uiState.sortKey === key) uiState.sortDir = uiState.sortDir === 'asc' ? 'desc' : 'asc';
         else {
           uiState.sortKey = key;
-          uiState.sortDir = defaultDirForScope(uiState.scope, key) || 'asc';
+          uiState.sortDir = viewEnabled
+            ? defaultDirForViewKey(key)
+            : defaultDirForScope(uiState.scope, key) || 'asc';
         }
         emit();
         render();
@@ -3185,9 +3867,12 @@
     function applyScopeChange(next) {
       const previousScope = uiState.scope;
       uiState.scope = normalizeScope(next);
-      const sortKeys = sortableKeysForScope(uiState.scope);
+      uiState.viewMenuOpen = false;
+      const sortKeys = viewEnabled ? activeViewSortKeys() : sortableKeysForScope(uiState.scope);
       if (!sortKeys.includes(uiState.sortKey)) {
-        const fallback = defaultSortForScope(uiState.scope);
+        const fallback = viewEnabled
+          ? defaultViewSortForScope(uiState.scope)
+          : defaultSortForScope(uiState.scope);
         uiState.sortKey = fallback.key;
         uiState.sortDir = fallback.dir;
       }
@@ -3209,6 +3894,16 @@
     }
 
     function onInput(event) {
+      if (
+        viewEnabled &&
+        uiState.viewEditor &&
+        event?.target &&
+        typeof event.target.getAttribute === 'function' &&
+        event.target.getAttribute('data-view-name-input')
+      ) {
+        uiState.viewEditor.name = String(event.target.value ?? '');
+        return;
+      }
       if (!refs.search || event?.target !== refs.search) return;
       const value = String(refs.search.value ?? '');
       const apply = () => {
@@ -3225,6 +3920,16 @@
 
     function onChange(event) {
       const target = event?.target;
+      if (
+        viewEnabled &&
+        uiState.viewEditor &&
+        target &&
+        typeof target.getAttribute === 'function' &&
+        target.getAttribute('data-view-default-input')
+      ) {
+        uiState.viewEditor.isDefault = Boolean(target.checked);
+        return;
+      }
       if (refs.team && target === refs.team) {
         const team = String(refs.team.value || 'ALL').toUpperCase();
         if (team === uiState.team) return;
@@ -3351,7 +4056,87 @@
       }
     }
 
+    const handledViewKeyEvents = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+    function trapTabInContainer(container, event) {
+      if (!container || typeof container.querySelectorAll !== 'function') return;
+      const focusables = container.querySelectorAll(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (!focusables || !focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = doc.activeElement;
+      if (event.shiftKey && (active === first || active === container)) {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!event.shiftKey && active === last) {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    }
+
+    function focusMenuItemRelative(delta) {
+      if (!refs.viewMenu || typeof refs.viewMenu.querySelectorAll !== 'function') return;
+      const items = refs.viewMenu.querySelectorAll('[role="menuitemradio"], .center-view-action');
+      if (!items || !items.length) return;
+      let idx = -1;
+      for (let i = 0; i < items.length; i += 1) {
+        if (items[i] === doc.activeElement) {
+          idx = i;
+          break;
+        }
+      }
+      const next =
+        idx < 0 ? (delta > 0 ? 0 : items.length - 1) : (idx + delta + items.length) % items.length;
+      if (typeof items[next].focus === 'function') items[next].focus({ preventScroll: true });
+    }
+
     function onKeydown(event) {
+      if (viewEnabled && event) {
+        if (handledViewKeyEvents && handledViewKeyEvents.has(event)) return;
+        if (uiState.viewEditor) {
+          if (handledViewKeyEvents) handledViewKeyEvents.add(event);
+          if (event.key === 'Escape') {
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            if (typeof event.stopPropagation === 'function') event.stopPropagation();
+            closeViewEditor(true);
+            return;
+          }
+          if (event.key === 'Tab') trapTabInContainer(refs.viewEditor, event);
+          return;
+        }
+        if (uiState.viewMenuOpen && !uiState.comparePanelOpen) {
+          if (event.key === 'Escape') {
+            if (handledViewKeyEvents) handledViewKeyEvents.add(event);
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            if (typeof event.stopPropagation === 'function') event.stopPropagation();
+            uiState.viewMenuOpen = false;
+            renderViewUi();
+            focusViewTrigger();
+            return;
+          }
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            if (handledViewKeyEvents) handledViewKeyEvents.add(event);
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            focusMenuItemRelative(event.key === 'ArrowDown' ? 1 : -1);
+            return;
+          }
+        }
+        if (
+          !uiState.viewMenuOpen &&
+          event.key === 'ArrowDown' &&
+          event.target &&
+          event.target.id === 'center-view-trigger'
+        ) {
+          if (handledViewKeyEvents) handledViewKeyEvents.add(event);
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+          uiState.viewMenuOpen = true;
+          renderViewUi();
+          focusMenuItemRelative(1);
+          return;
+        }
+      }
       if (!uiState.comparePanelOpen) return;
       if (event && event.key === 'Escape') {
         if (typeof event.preventDefault === 'function') event.preventDefault();
@@ -3377,11 +4162,99 @@
       }
     }
 
+    function onDocClick(event) {
+      if (!viewEnabled || !uiState.viewMenuOpen) return;
+      const target = event ? event.target : null;
+      if (target && typeof target.closest === 'function') {
+        if (
+          target.closest('#center-view-menu') ||
+          (target.closest('[data-center-action]') &&
+            String(
+              target.closest('[data-center-action]').getAttribute('data-center-action') || ''
+            ).indexOf('view-') === 0)
+        ) {
+          return;
+        }
+      }
+      const host = refs.viewMenu;
+      const inside =
+        host &&
+        ((typeof host.contains === 'function' && host.contains(target)) ||
+          (target &&
+            typeof target.closest === 'function' &&
+            Boolean(target.closest('#center-view-menu'))));
+      if (!inside) {
+        uiState.viewMenuOpen = false;
+        renderViewUi();
+      }
+    }
+
+    function moveDraftFieldTo(fromId, toId) {
+      if (!uiState.viewEditor || fromId === toId) return;
+      const cols = uiState.viewEditor.cols.slice();
+      const fromIdx = cols.indexOf(fromId);
+      if (fromIdx < 0) return;
+      cols.splice(fromIdx, 1);
+      const toIdx = cols.indexOf(toId);
+      if (toIdx < 0) return;
+      cols.splice(toIdx, 0, fromId);
+      uiState.viewEditor.cols = cols;
+      uiState.viewEditorError = '';
+    }
+
+    function onDragStart(event) {
+      if (!viewEnabled || !uiState.viewEditor || !event?.target?.closest) return;
+      const item = event.target.closest('[data-view-order-item]');
+      if (!item) return;
+      viewDragFieldId = String(item.getAttribute('data-field-id') || '');
+      if (event.dataTransfer) {
+        try {
+          event.dataTransfer.setData('text/plain', viewDragFieldId);
+          event.dataTransfer.effectAllowed = 'move';
+        } catch (_err) {
+          // 忽略部分测试桩的 dataTransfer 限制
+        }
+      }
+    }
+
+    function onDragOver(event) {
+      if (!viewDragFieldId || !uiState.viewEditor || !event?.target?.closest) return;
+      if (event.target.closest('[data-view-order-item]')) {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+      }
+    }
+
+    function onDrop(event) {
+      if (!viewDragFieldId || !uiState.viewEditor || !event?.target?.closest) return;
+      const item = event.target.closest('[data-view-order-item]');
+      if (!item) return;
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      const toId = String(item.getAttribute('data-field-id') || '');
+      const movingId = viewDragFieldId;
+      viewDragFieldId = '';
+      moveDraftFieldTo(movingId, toId);
+      pendingViewFocusSelector = `[data-center-action="view-move-up"][data-field-id="${movingId}"]`;
+      renderViewUi();
+    }
+
+    function onDragEnd() {
+      viewDragFieldId = '';
+    }
+
     rootEl.addEventListener('click', onClick);
     rootEl.addEventListener('input', onInput);
     rootEl.addEventListener('change', onChange);
     rootEl.addEventListener('keydown', onKeydown);
-    if (typeof doc.addEventListener === 'function') doc.addEventListener('keydown', onKeydown);
+    if (viewEnabled) {
+      rootEl.addEventListener('dragstart', onDragStart);
+      rootEl.addEventListener('dragover', onDragOver);
+      rootEl.addEventListener('drop', onDrop);
+      rootEl.addEventListener('dragend', onDragEnd);
+    }
+    if (typeof doc.addEventListener === 'function') {
+      doc.addEventListener('keydown', onKeydown);
+      if (viewEnabled) doc.addEventListener('pointerdown', onDocClick);
+    }
     if (typeof root.addEventListener === 'function') {
       root.addEventListener('scroll', onScroll, { passive: true });
     }
@@ -3516,7 +4389,26 @@
 
     emit();
 
-    return { update, showLoadError, restore };
+    function getViewState() {
+      if (!viewEnabled) return null;
+      return {
+        currentId: viewStore.getCurrentId(),
+        defaultId: viewStore.getDefaultId(),
+        currentView: currentViewModel(),
+        menuOpen: Boolean(uiState.viewMenuOpen),
+        editorOpen: Boolean(uiState.viewEditor),
+        draft: uiState.viewEditor
+          ? { ...uiState.viewEditor, cols: uiState.viewEditor.cols.slice() }
+          : null,
+        sortKey: uiState.sortKey,
+        sortDir: uiState.sortDir,
+        boardAllowed: viewBoardAllowed(),
+        warnings: viewStore.getWarnings(),
+        notice: viewStore.getNotice(),
+      };
+    }
+
+    return { update, showLoadError, restore, getViewState };
   }
 
   const api = {

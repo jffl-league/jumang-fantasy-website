@@ -39,6 +39,7 @@
     await import('./center-compare.js');
     await import('./center-snake.js');
     await import('./center-board.js');
+    await import('./center-views.js');
     await import('./center-list.js');
     centerListMod = root.JFFLAtlasCenterList || centerListMod;
     return centerListMod;
@@ -787,6 +788,7 @@
       centerApi = centerListMod.createCenterList({
         root: section,
         initial: { ...(initialCenterState || {}), highlight },
+        viewModule: root.JFFLAtlasCenterViews || null,
         onStateChange: (params) => {
           centerParams = params || {};
           syncUrl();
