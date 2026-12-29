@@ -3480,3 +3480,501 @@ body.has-center-compare-tray {
     white-space: nowrap;
   }
 }
+
+/* ===== WB-08 逐周指标：状态说明、周分折线单元格、周表明细弹窗 ===== */
+
+#atlas-center .center-weekly-status {
+  margin: 4px 0 10px;
+}
+
+#atlas-center .center-weekly-status[hidden] {
+  display: none !important;
+}
+
+#atlas-center .center-weekly-caption {
+  margin: 0;
+  color: #c7d2e5;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+#atlas-center .center-weekly-note {
+  margin: 4px 0 0;
+  color: var(--muted, #9aa8bd);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+#atlas-center .center-weekly-note.is-error {
+  color: #ffb4a8;
+}
+
+#atlas-center .center-weekly-note.is-warn {
+  color: #ffd18c;
+}
+
+#atlas-center .center-weekly-retry {
+  margin-left: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+#atlas-center .center-view-field-group {
+  margin-bottom: 10px;
+}
+
+#atlas-center .center-view-field-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  color: #c7d2e5;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#atlas-center .center-view-field-group-title span {
+  color: var(--muted, #9aa8bd);
+  font-weight: 400;
+}
+
+#atlas-center .center-view-field-group-chips {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+#atlas-center .center-view-weekly-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(89, 223, 198, 0.12);
+  color: #59dfc6;
+  font-size: 10px;
+}
+
+#atlas-center .type-pct {
+  background: rgba(255, 194, 112, 0.18);
+  color: #ffc270;
+}
+#atlas-center .type-change {
+  background: rgba(130, 210, 255, 0.2);
+  color: #82d2ff;
+}
+#atlas-center .type-spark {
+  background: rgba(89, 223, 198, 0.16);
+  color: #59dfc6;
+}
+
+#atlas-center .center-table th.c-field.is-graphic .center-th-graphic {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+#atlas-center .center-table th.c-field.is-graphic .center-arrow {
+  opacity: 0.55;
+}
+
+#atlas-center .center-table td.c-field-wSpark {
+  min-width: 136px;
+  width: 136px;
+  padding: 3px 6px;
+  white-space: nowrap;
+}
+
+#atlas-center .center-wk-spark-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 128px;
+  min-height: 36px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+#atlas-center .center-wk-spark-btn:hover,
+#atlas-center .center-wk-spark-btn:focus-visible {
+  border-color: #59dfc6;
+  background: rgba(89, 223, 198, 0.08);
+  outline: none;
+}
+
+#atlas-center .center-wk-spark-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(89, 223, 198, 0.45);
+}
+
+#atlas-center .center-wk-spark {
+  display: block;
+  width: 116px;
+  height: 32px;
+  overflow: visible;
+}
+
+#atlas-center .spark-zero-line {
+  stroke: rgba(174, 187, 208, 0.55);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+
+#atlas-center .spark-line {
+  fill: none;
+  stroke: #59dfc6;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+#atlas-center .spark-pos {
+  fill: #59dfc6;
+}
+
+#atlas-center .spark-zero {
+  fill: #ffc270;
+}
+
+#atlas-center .spark-neg {
+  fill: #ff6b7a;
+}
+
+/* 周表明细弹窗 */
+#atlas-center .center-week-dialog-host[hidden] {
+  display: none !important;
+}
+
+#atlas-center .center-week-dialog-host {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+#atlas-center .center-week-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 9, 17, 0.74);
+}
+
+#atlas-center .center-week-dialog {
+  position: relative;
+  z-index: 1;
+  width: min(760px, 100%);
+  max-height: min(90vh, 920px);
+  overflow: auto;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--atlas-card-border, #2b3850);
+  border-radius: 14px;
+  background: var(--atlas-card-bg, #131b2c);
+  color: var(--white, #eef3f8);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+#atlas-center .center-week-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#atlas-center .center-week-head h2 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+#atlas-center .center-week-sub {
+  margin: 0;
+  color: var(--muted, #9aa8bd);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+#atlas-center .center-week-close {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--atlas-card-border, rgba(255, 255, 255, 0.16));
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#atlas-center .center-week-close:hover,
+#atlas-center .center-week-close:focus-visible {
+  border-color: #59dfc6;
+  outline: none;
+}
+
+#atlas-center .center-week-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+
+#atlas-center .center-week-legend {
+  color: var(--muted, #9aa8bd);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+#atlas-center .center-week-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#atlas-center .center-week-zoom-btn {
+  min-width: 34px;
+  min-height: 32px;
+  padding: 2px 8px;
+  border: 1px solid var(--atlas-card-border, rgba(255, 255, 255, 0.16));
+  border-radius: 8px;
+  background: #162033;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#atlas-center .center-week-zoom-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+#atlas-center .center-week-zoom-btn:focus-visible {
+  border-color: #59dfc6;
+  outline: none;
+}
+
+#atlas-center .center-week-zoom-label {
+  min-width: 44px;
+  color: #c7d2e5;
+  font-size: 12px;
+  text-align: center;
+}
+
+#atlas-center .center-week-empty {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px dashed rgba(255, 194, 112, 0.45);
+  border-radius: 9px;
+  background: rgba(255, 194, 112, 0.08);
+  color: #ffd18c;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+#atlas-center .center-week-chart-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0 2px;
+}
+
+#atlas-center .center-week-chart {
+  display: block;
+  width: calc(min(100%, 340px) * var(--week-zoom, 1));
+  min-width: 240px;
+  height: auto;
+  margin: 0 auto;
+}
+
+#atlas-center .wk-plot-bg {
+  fill: rgba(255, 255, 255, 0.03);
+}
+
+#atlas-center .wk-grid-line {
+  stroke: rgba(174, 187, 208, 0.3);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+#atlas-center .wk-zero-line {
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-width: 1.2;
+}
+
+#atlas-center .wk-tick {
+  stroke: rgba(174, 187, 208, 0.55);
+  stroke-width: 1;
+}
+
+#atlas-center .wk-axis-text {
+  fill: #aebbd0;
+  font-size: 8px;
+}
+
+#atlas-center .wk-zero-text {
+  fill: #ffd18c;
+}
+
+#atlas-center .wk-line {
+  fill: none;
+  stroke: #59dfc6;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+#atlas-center .wk-last-label {
+  fill: #eef3f8;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+#atlas-center .center-week-delta {
+  margin: 6px 0 0;
+  color: #c7d2e5;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+#atlas-center .center-week-table-scroll {
+  margin-top: 10px;
+  overflow-x: auto;
+  border: 1px solid var(--atlas-card-border, rgba(255, 255, 255, 0.14));
+  border-radius: 10px;
+}
+
+#atlas-center table.center-week-table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+#atlas-center .center-week-table th,
+#atlas-center .center-week-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(174, 187, 208, 0.14);
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.5;
+}
+
+#atlas-center .center-week-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--atlas-ring-even, #101d2f);
+  color: #c7d2e5;
+  white-space: nowrap;
+}
+
+#atlas-center .center-week-table tbody tr:last-child th,
+#atlas-center .center-week-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+#atlas-center .center-week-table tr.is-invalid {
+  color: var(--muted, #9aa8bd);
+}
+
+#atlas-center .center-week-table .wk-col-week {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+#atlas-center .center-week-table .wk-col-score {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#atlas-center .center-week-table .wk-col-opp,
+#atlas-center .center-week-table .wk-col-delta {
+  white-space: nowrap;
+}
+
+#atlas-center .center-week-table .wk-col-note {
+  min-width: 160px;
+}
+
+#atlas-center .center-wk-status {
+  font-weight: 500;
+}
+
+#atlas-center .center-wk-status-zero,
+#atlas-center .center-wk-status-negative {
+  color: #ffd18c;
+}
+
+#atlas-center .center-wk-status-bye,
+#atlas-center .center-wk-status-dnp,
+#atlas-center .center-wk-status-missing,
+#atlas-center .center-wk-status-conflict,
+#atlas-center .center-wk-status-unsettled,
+#atlas-center .center-wk-status-future {
+  color: var(--muted, #9aa8bd);
+}
+
+#atlas-center .center-wk-status-conflict {
+  color: #ffb4a8;
+}
+
+#atlas-center .center-week-foot {
+  margin-top: 10px;
+  color: var(--muted, #9aa8bd);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+#atlas-center .center-week-foot p {
+  margin: 0 0 4px;
+}
+
+@media (max-width: 760px) {
+  #atlas-center .center-view-field-group-chips {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  #atlas-center .center-week-dialog-host {
+    padding: 8px;
+    align-items: flex-end;
+  }
+
+  #atlas-center .center-week-dialog {
+    width: 100%;
+    max-height: 92vh;
+    padding: 12px 10px 12px;
+    border-radius: 12px;
+  }
+
+  #atlas-center .center-week-head h2 {
+    font-size: 15px;
+  }
+
+  #atlas-center .center-week-legend {
+    flex: 1 1 100%;
+  }
+
+  #atlas-center .center-week-zoom-btn {
+    min-width: 40px;
+    min-height: 36px;
+  }
+
+  #atlas-center table.center-week-table {
+    min-width: 560px;
+    font-size: 11px;
+  }
+
+  #atlas-center .center-table td.c-field-wSpark {
+    min-width: 140px;
+    width: 140px;
+  }
+}

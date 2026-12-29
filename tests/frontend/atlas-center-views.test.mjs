@@ -15,7 +15,9 @@ globalThis.JFFLUtils = globalThis.JFFLUtils || {
 const Views = require('../../preview-fusion/atlas/center-views.js');
 const CenterList = require('../../preview-fusion/atlas/center-list.js');
 const Compare = require('../../preview-fusion/atlas/center-compare.js');
+const Weekly = require('../../preview-fusion/atlas/center-weekly.js');
 globalThis.JFFLAtlasCenterCompare = Compare;
+globalThis.JFFLAtlasCenterWeekly = Weekly;
 
 function memStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -37,17 +39,46 @@ function memStorage(initial = {}) {
 
 // ================= 字段注册表与固定列 =================
 
-test('WB-07 字段注册表：仅 8 个稳定字段、可用年份仅 2026、类型覆盖计数/得分/名次/周次等', () => {
+test('WB-07/WB-08 字段注册表：28 个稳定字段、可用年份仅 2026、类型覆盖计数/得分/名次/周次/比例/变化/图形', () => {
   assert.equal(Views.STORAGE_KEY, 'jfflCenterViews.v1');
   assert.equal(Views.STORAGE_VERSION, 1);
   assert.equal(Views.SEASON, 2026);
-  assert.equal(Views.FIELDS.length, 8);
+  assert.equal(Views.FIELDS.length, 28);
   assert.deepEqual(
     Views.FIELDS.map((f) => f.id),
-    ['team', 'pr', 'round', 'bye', 'pts', 'avg', 'games', 'sr']
+    [
+      'team',
+      'pr',
+      'round',
+      'bye',
+      'pts',
+      'avg',
+      'games',
+      'sr',
+      'wGames',
+      'wAvg',
+      'wMedian',
+      'wStd',
+      'wP25',
+      'wHitRate',
+      'wLowRate',
+      'wStreak',
+      'wMax',
+      'wP75',
+      'wP90',
+      'wBoomRate',
+      'wTop5',
+      'wTop10',
+      'wBest3',
+      'wLast',
+      'wLast3',
+      'wLast5',
+      'wDelta5',
+      'wSpark',
+    ]
   );
   const types = new Set(Views.FIELDS.map((f) => f.type));
-  for (const t of ['count', 'score', 'rank', 'week', 'round'])
+  for (const t of ['count', 'score', 'rank', 'week', 'round', 'pct', 'change', 'spark'])
     assert.ok(types.has(t), `缺类型 ${t}`);
   for (const f of Views.FIELDS) {
     assert.ok(f.label && f.type && f.unit && f.defaultDir && f.sortKey);
@@ -59,9 +90,35 @@ test('WB-07 字段注册表：仅 8 个稳定字段、可用年份仅 2026、类
   assert.equal(Views.FIELD_MAP.pr.requiresBoard, true);
   assert.equal(Views.FIELD_MAP.round.requiresBoard, true);
   assert.equal(Views.FIELD_MAP.sr.requiresBoard, false);
+  for (const id of [
+    'wGames',
+    'wAvg',
+    'wMedian',
+    'wStd',
+    'wP25',
+    'wHitRate',
+    'wLowRate',
+    'wStreak',
+    'wMax',
+    'wP75',
+    'wP90',
+    'wBoomRate',
+    'wTop5',
+    'wTop10',
+    'wBest3',
+    'wLast',
+    'wLast3',
+    'wLast5',
+    'wDelta5',
+    'wSpark',
+  ]) {
+    assert.equal(Views.FIELD_MAP[id].weekly, true, `${id} 应标记 weekly`);
+  }
+  assert.equal(Views.isFieldSortable('wSpark', true), false, '图形列不做无意义排序');
+  assert.equal(Views.isFieldSortable('wAvg', true), true);
 });
 
-test('WB-07 内置视图：综合信息与赛季得分字段严格符合附录 04，无后续空菜单', () => {
+test('WB-07/WB-08 内置视图：共 5 项（综合信息/赛季得分/得分稳定性/爆发力/得分趋势），无空菜单', () => {
   assert.deepEqual(Views.BUILTIN_VIEWS[0], {
     id: 'general',
     name: '综合信息',
@@ -72,6 +129,22 @@ test('WB-07 内置视图：综合信息与赛季得分字段严格符合附录 0
     name: '赛季得分',
     cols: ['team', 'pts', 'avg', 'games', 'sr'],
   });
+  assert.deepEqual(Views.BUILTIN_VIEWS[2], {
+    id: 'stability',
+    name: '得分稳定性',
+    cols: ['wGames', 'wAvg', 'wMedian', 'wStd', 'wP25', 'wHitRate', 'wLowRate', 'wStreak'],
+  });
+  assert.deepEqual(Views.BUILTIN_VIEWS[3], {
+    id: 'boom',
+    name: '爆发力',
+    cols: ['wGames', 'wMax', 'wP75', 'wP90', 'wBoomRate', 'wTop5', 'wTop10', 'wBest3'],
+  });
+  assert.deepEqual(Views.BUILTIN_VIEWS[4], {
+    id: 'trend',
+    name: '得分趋势',
+    cols: ['wGames', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark'],
+  });
+  assert.equal(Views.BUILTIN_VIEWS.length, 5);
   const html = Views.renderViewMenuHtml({
     views: Views.BUILTIN_VIEWS.map((v) => ({ ...v, builtin: true })),
     currentId: 'general',
@@ -82,9 +155,16 @@ test('WB-07 内置视图：综合信息与赛季得分字段严格符合附录 0
     html,
     /aria-checked="true"[^>]*data-center-action="view-select"|data-center-action="view-select" data-view-id="general"/
   );
-  assert.ok(html.includes('综合信息') && html.includes('赛季得分') && html.includes('默认'));
-  for (const later of ['稳定性', '爆发力', '趋势', '得分构成', '构成', '价值', '健康', '赛程']) {
-    assert.ok(!html.includes(later), `菜单不应出现后续空菜单：${later}`);
+  assert.ok(
+    html.includes('综合信息') &&
+      html.includes('赛季得分') &&
+      html.includes('得分稳定性') &&
+      html.includes('爆发力') &&
+      html.includes('得分趋势') &&
+      html.includes('默认')
+  );
+  for (const later of ['得分构成', '构成', '价值', '健康', '赛程', '预测']) {
+    assert.ok(!html.includes(later), `菜单不应出现未授权空菜单：${later}`);
   }
 });
 
@@ -836,4 +916,378 @@ test('WB-07 集成：菜单开合、Esc 关闭并回焦、编辑器取消不写�
   assert.equal(env.ctrl.getViewState().editorOpen, false);
   assert.equal(env.storage.getItem(Views.STORAGE_KEY), beforeRaw);
   assert.equal(env.doc.body.style.overflow || '', '', '关闭编辑器后恢复 body 滚动');
+});
+
+// ================= WB-08 周分按需加载、弹窗与回归 =================
+
+const WB08_TICK = () => new Promise((resolve) => setImmediate(resolve));
+const WB08_RULES = { 'Rush Yds': 0.1 };
+
+function wb08Player(espnId, name, score, team = 'DET') {
+  return {
+    id: `p${espnId}`,
+    espnId,
+    name,
+    position: 'RB',
+    rawPosition: 'RB',
+    team,
+    games: 5,
+    weekly: [1, 2, 3, 4, 5].map((week) => ({
+      week,
+      team,
+      opp: 'OPP',
+      counts: { rush_yards: Math.round(score * 10) },
+    })),
+  };
+}
+
+function wb08Doc(league = 'elite') {
+  const players = [
+    wb08Player('4429795', 'Jahmyr Gibbs', 40),
+    wb08Player('4431672', 'Bijan Robinson', 10, 'ATL'),
+    {
+      id: 'p1000003',
+      espnId: '1000003',
+      name: 'Zero Games RB',
+      position: 'RB',
+      rawPosition: 'RB',
+      team: 'DET',
+      games: 0,
+      weekly: [],
+    },
+    wb08Player('7001', 'Extra RB 1', 30),
+    wb08Player('7002', 'Extra RB 2', 20),
+    wb08Player('7003', 'Extra RB 3', 15),
+    wb08Player('7004', 'Extra RB 4', 12),
+    wb08Player('7005', 'Extra RB 5', 5),
+    wb08Player('7006', 'Extra RB 6', 4),
+    wb08Player('7007', 'Extra RB 7', 3),
+    wb08Player('7008', 'Extra RB 8', 2),
+  ];
+  return Weekly.buildWeeklyDoc({
+    players,
+    rules: WB08_RULES,
+    league,
+    leagueName: league === 'rookie' ? '新人盟' : '精英盟',
+    season: 2026,
+    dataVersion: 'test-sha',
+    rulesSource: `测试规则来源-${league}`,
+    weeksReg: [1, 2, 3, 4, 5],
+  });
+}
+
+function wb08EnvWithLoader(loader, storage) {
+  const env = makeStubEnv();
+  env.storage = storage || env.storage;
+  env.loaderCalls = [];
+  env.ctrl = CenterList.createCenterList({
+    root: env.rootEl,
+    initial: { scope: 'atlas' },
+    storage: env.storage,
+    viewModule: Views,
+    weeklyLoader: (ctx) => {
+      env.loaderCalls.push(ctx);
+      return loader(ctx, env.loaderCalls.length);
+    },
+  });
+  return env;
+}
+
+test('WB-08 集成：普通视图零周分请求；进入周视图按需加载一次；三视图字段、折线、标题来源与 n=0 提示', async () => {
+  const doc = wb08Doc();
+  const env = wb08EnvWithLoader(async () => ({ doc, key: 'test-key' }));
+  updateEnv(env, { rulesVersion: 'v1|测试规则来源|bye' });
+  assert.equal(env.loaderCalls.length, 0, '综合信息/赛季得分等普通视图不加载周分');
+  env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'season' });
+  assert.equal(env.loaderCalls.length, 0, '赛季得分视图不加载周分');
+  assert.equal(env.ctrl.getViewState().weekly.visible, false);
+
+  // 进入 得分稳定性：触发一次按需加载，先 loading 后 ready
+  env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'stability' });
+  assert.equal(env.loaderCalls.length, 1);
+  assert.equal(env.loaderCalls[0].league, 'elite');
+  assert.equal(env.loaderCalls[0].rulesState, 'ready');
+  const loadingState = env.ctrl.getViewState();
+  assert.equal(loadingState.currentId, 'stability');
+  assert.equal(loadingState.weekly.visible, true);
+  assert.equal(loadingState.weekly.status, 'loading');
+  const headS = env.doc.getElementById('center-head-row').innerHTML;
+  for (const fid of [
+    'wGames',
+    'wAvg',
+    'wMedian',
+    'wStd',
+    'wP25',
+    'wHitRate',
+    'wLowRate',
+    'wStreak',
+  ]) {
+    assert.ok(headS.includes(`data-field-col="${fid}"`), `稳定性视图缺少列 ${fid}`);
+  }
+  assert.ok(!headS.includes('data-field-col="wSpark"'));
+  const bodyLoading = env.doc.getElementById('center-body').innerHTML;
+  assert.ok(bodyLoading.includes('data-field-id="wGames"'));
+  assert.ok(bodyLoading.includes('—'), '加载中周字段显示 — 占位');
+
+  await WB08_TICK();
+  const ready = env.ctrl.getViewState();
+  assert.equal(ready.weekly.status, 'ready');
+  assert.equal(ready.weekly.docOk, true);
+  assert.deepEqual(ready.weekly.settledWeeks, [1, 2, 3, 4, 5]);
+  const caption = env.doc.getElementById('center-weekly-status').innerHTML;
+  assert.ok(caption.includes('得分稳定性'), '标题注明当前视图');
+  assert.ok(caption.includes('联盟：精英盟'), '标题注明联盟');
+  assert.ok(caption.includes('2026 赛季'), '标题注明 2026');
+  assert.ok(caption.includes('统计截止：W1–W5'), '标题注明统计截止周');
+  assert.ok(caption.includes('来源：'), '标题注明来源');
+  assert.ok(caption.includes('测试规则来源-elite'));
+  const bodyReady = env.doc.getElementById('center-body').innerHTML;
+  assert.ok(bodyReady.includes('data-field-id="wAvg"') && bodyReady.includes('40.00'));
+  assert.ok(bodyReady.includes('data-field-id="wStd"') && bodyReady.includes('0.00'));
+  assert.ok(bodyReady.includes('data-field-id="wHitRate"') && bodyReady.includes('100.0%'));
+  assert.ok(bodyReady.includes('data-field-id="wStreak"'));
+  const zeroRowPart = bodyReady.slice(bodyReady.indexOf('Zero Games RB'));
+  assert.ok(zeroRowPart.includes('>0</td>'), 'n=0 首列有效场次显示 0');
+  assert.ok(
+    /data-field-id="wAvg"[^>]*title="[^"]*N=0/.test(zeroRowPart),
+    'n=0 其余字段 — 并带缺失原因'
+  );
+
+  // 爆发力：同一份周分文档复用，不重复请求
+  env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'boom' });
+  await WB08_TICK();
+  assert.equal(env.loaderCalls.length, 1, '同联盟/规则/数据版本缓存复用');
+  const headB = env.doc.getElementById('center-head-row').innerHTML;
+  for (const fid of ['wGames', 'wMax', 'wP75', 'wP90', 'wBoomRate', 'wTop5', 'wTop10', 'wBest3']) {
+    assert.ok(headB.includes(`data-field-col="${fid}"`), `爆发力视图缺少列 ${fid}`);
+  }
+  const bodyB = env.doc.getElementById('center-body').innerHTML;
+  assert.ok(bodyB.includes('data-field-id="wTop5"'));
+  assert.ok(/data-field-id="wTop5"[^>]*>5<\/td>/.test(bodyB), 'Gibbs 全周同位置第 1 → 前五次数 5');
+  assert.ok(/data-field-id="wTop10"[^>]*>5<\/td>/.test(bodyB));
+
+  // 筛选不改统计分母：仅看 ATL 的 Bijan，其前五次数仍按完整 7 人 RB 池计算为 0（不是 —）
+  env.doc.getElementById('center-team').value = 'ATL';
+  env.rootEl.dispatch('change', { target: env.doc.getElementById('center-team') });
+  const bodyFiltered = env.doc.getElementById('center-body').innerHTML;
+  assert.ok(!bodyFiltered.includes('Jahmyr Gibbs'), '球队筛选生效');
+  assert.ok(bodyFiltered.includes('Bijan Robinson'));
+  assert.ok(
+    /data-field-id="wTop5"[^>]*>0<\/td>/.test(bodyFiltered),
+    '筛选后仍按完整位置样本：Bijan 有可评周且从未入围显示 0'
+  );
+  env.doc.getElementById('center-team').value = 'ALL';
+  env.rootEl.dispatch('change', { target: env.doc.getElementById('center-team') });
+
+  // 得分趋势：折线列图形不排序；按钮可点击打开周表
+  env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'trend' });
+  await WB08_TICK();
+  assert.equal(env.loaderCalls.length, 1);
+  const headT = env.doc.getElementById('center-head-row').innerHTML;
+  for (const fid of ['wGames', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark']) {
+    assert.ok(headT.includes(`data-field-col="${fid}"`), `趋势视图缺少列 ${fid}`);
+  }
+  assert.ok(headT.includes('data-graphic-col="1"'));
+  assert.ok(!/data-center-sort-btn="wSpark"/.test(headT), '图形列表头不提供排序按钮');
+  const sparkBefore = env.ctrl.getViewState().sortKey;
+  env.clickAction({ 'data-center-action': 'sort', 'data-center-sort-btn': 'wSpark' });
+  assert.equal(env.ctrl.getViewState().sortKey, sparkBefore, '点击图形列排序被忽略');
+  const bodyT = env.doc.getElementById('center-body').innerHTML;
+  assert.ok(bodyT.includes('data-center-action="weekly-open"'));
+  assert.ok(bodyT.includes('class="center-wk-spark"'));
+  assert.ok(bodyT.includes('0.0%'), '近五场相对周均变化 0.0%');
+
+  // 打开周表弹窗：周表 18 行、固定周轴、缩放、关闭恢复 body 滚动
+  env.clickAction({
+    'data-center-action': 'weekly-open',
+    'data-center-player-key': 'espn:4429795',
+  });
+  let ws = env.ctrl.getViewState();
+  assert.equal(ws.weekly.dialogOpen, true);
+  assert.equal(ws.weekly.dialogKey, 'espn:4429795');
+  assert.equal(ws.weekly.dialogZoom, 1);
+  const dlgHost = env.doc.getElementById('center-week-dialog');
+  assert.equal(dlgHost.hidden, false);
+  assert.ok(dlgHost.innerHTML.includes('role="dialog"'));
+  assert.ok(dlgHost.innerHTML.includes('data-week="18"'));
+  assert.ok(dlgHost.innerHTML.includes('data-week-point="5"'));
+  assert.ok(dlgHost.innerHTML.includes('--week-zoom:1'));
+  assert.equal(env.doc.body.style.overflow, 'hidden');
+
+  env.clickAction({ 'data-center-action': 'weekly-zoom-in' });
+  ws = env.ctrl.getViewState();
+  assert.equal(ws.weekly.dialogZoom, 1.5);
+  assert.ok(env.doc.getElementById('center-week-dialog').innerHTML.includes('--week-zoom:1.5'));
+  assert.ok(env.doc.getElementById('center-week-dialog').innerHTML.includes('150%'));
+  env.clickAction({ 'data-center-action': 'weekly-zoom-reset' });
+  assert.equal(env.ctrl.getViewState().weekly.dialogZoom, 1);
+  env.clickAction({ 'data-center-action': 'weekly-zoom-in' });
+  env.clickAction({ 'data-center-action': 'weekly-zoom-in' });
+  env.clickAction({ 'data-center-action': 'weekly-zoom-in' });
+  assert.equal(env.ctrl.getViewState().weekly.dialogZoom, 2.5);
+  env.clickAction({ 'data-center-action': 'weekly-zoom-in' });
+  assert.equal(env.ctrl.getViewState().weekly.dialogZoom, 2.5, '达到最大缩放后不再放大');
+
+  env.clickAction({ 'data-center-action': 'weekly-close' });
+  ws = env.ctrl.getViewState();
+  assert.equal(ws.weekly.dialogOpen, false);
+  assert.equal(dlgHost.hidden, true);
+  assert.equal(dlgHost.innerHTML, '');
+  assert.equal(env.doc.body.style.overflow || '', '', '关闭周表后恢复 body 滚动');
+
+  // 键盘 Esc 关闭：再开一次后通过 keydown 关闭
+  env.clickAction({
+    'data-center-action': 'weekly-open',
+    'data-center-player-key': 'espn:4429795',
+  });
+  assert.equal(env.ctrl.getViewState().weekly.dialogOpen, true);
+  env.rootEl.dispatch('keydown', {
+    key: 'Escape',
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.equal(env.ctrl.getViewState().weekly.dialogOpen, false);
+  assert.equal(dlgHost.hidden, true);
+
+  // 切回普通视图：周分状态条隐藏，表格不再含折线；再次进入趋势视图复用缓存不请求
+  env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'general' });
+  assert.equal(env.doc.getElementById('center-weekly-status').hidden, true);
+  assert.ok(!env.doc.getElementById('center-body').innerHTML.includes('weekly-open'));
+  env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'trend' });
+  await WB08_TICK();
+  assert.equal(env.loaderCalls.length, 1, '内存缓存文档复用，不重复请求');
+  assert.equal(env.ctrl.getViewState().weekly.status, 'ready');
+});
+
+test('WB-08 集成：加载失败显示原因与重试；无规则视图不请求且显示规则不可用；规则就绪后再触发', async () => {
+  let failFirst = true;
+  const doc = wb08Doc();
+  const env = wb08EnvWithLoader(async () => {
+    if (failFirst) throw new Error('模拟分片 404');
+    return { doc, key: 'retry-key' };
+  });
+  updateEnv(env, { rulesVersion: 'v1' });
+  env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'stability' });
+  await WB08_TICK();
+  let ws = env.ctrl.getViewState();
+  assert.equal(ws.weekly.status, 'error');
+  assert.match(ws.weekly.reason, /分片 404/);
+  const statusHtml = env.doc.getElementById('center-weekly-status').innerHTML;
+  assert.ok(
+    statusHtml.includes('加载失败') && statusHtml.includes('data-center-action="weekly-retry"')
+  );
+  assert.ok(env.doc.getElementById('center-body').innerHTML.includes('—'));
+  failFirst = false;
+  env.clickAction({ 'data-center-action': 'weekly-retry' });
+  await WB08_TICK();
+  ws = env.ctrl.getViewState();
+  assert.equal(ws.weekly.status, 'ready');
+  assert.equal(env.loaderCalls.length, 2);
+
+  // 规则未就绪：不请求周分，显示规则不可用原因
+  let calls = 0;
+  const env2 = wb08EnvWithLoader(async () => {
+    calls += 1;
+    return { doc, key: 'k' };
+  });
+  updateEnv(env2, { rulesState: 'unavailable', rulesVersion: 'none' });
+  env2.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'stability' });
+  await WB08_TICK();
+  let ws2 = env2.ctrl.getViewState();
+  assert.equal(calls, 0, '无可靠规则不请求周分');
+  assert.equal(ws2.weekly.status, 'unavailable');
+  assert.match(env2.doc.getElementById('center-weekly-status').innerHTML, /计分规则不可用/);
+  assert.ok(env2.doc.getElementById('center-body').innerHTML.includes('—'));
+  // 规则就绪后触发加载
+  updateEnv(env2, { rulesVersion: 'v-ready' });
+  await WB08_TICK();
+  ws2 = env2.ctrl.getViewState();
+  assert.equal(calls, 1);
+  assert.equal(ws2.weekly.status, 'ready');
+});
+
+test('WB-08 集成：切盟丢弃旧响应防串数据，快速切换视图/联盟不写入旧联盟文档', async () => {
+  const docElite = wb08Doc('elite');
+  const docRookie = wb08Doc('rookie');
+  const pending = [];
+  const env = wb08EnvWithLoader(
+    (ctx) =>
+      new Promise((resolve) => {
+        pending.push({ ctx, resolve });
+      })
+  );
+  updateEnv(env, { rulesVersion: 'v-elite' });
+  env.clickAction({ 'data-center-action': 'view-select', 'data-view-id': 'stability' });
+  await WB08_TICK();
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].ctx.league, 'elite');
+
+  // 切盟：旧响应必须丢弃
+  updateEnv(env, { rulesVersion: 'v-rookie' }, 'rookie');
+  await WB08_TICK();
+  assert.equal(pending.length, 2, '切盟后为新人盟发起新请求');
+  assert.equal(pending[1].ctx.league, 'rookie');
+  let ws = env.ctrl.getViewState();
+  assert.equal(ws.weekly.status, 'loading');
+  assert.equal(ws.weekly.docLeague, '');
+  // 旧联盟（elite）响应先返回：被丢弃
+  pending[0].resolve({ doc: docElite, key: 'elite-key' });
+  await WB08_TICK();
+  ws = env.ctrl.getViewState();
+  assert.equal(ws.weekly.status, 'loading', '旧联盟响应不得覆盖新联盟加载中状态');
+  assert.equal(ws.weekly.docLeague, '');
+  // 新联盟响应返回：生效
+  pending[1].resolve({ doc: docRookie, key: 'rookie-key' });
+  await WB08_TICK();
+  ws = env.ctrl.getViewState();
+  assert.equal(ws.weekly.status, 'ready');
+  assert.equal(ws.weekly.docLeague, 'rookie');
+  assert.equal(ws.weekly.key, 'rookie-key');
+  const caption = env.doc.getElementById('center-weekly-status').innerHTML;
+  assert.ok(caption.includes('联盟：新人盟'));
+  assert.ok(caption.includes('测试规则来源-rookie'));
+  const body = env.doc.getElementById('center-body').innerHTML;
+  assert.ok(body.includes('40.00'));
+});
+
+test('WB-08 集成：含周字段的自定义视图从 v1 存储恢复并自动按需加载；旧 WB-07-R2 配置不触发周分请求', async () => {
+  const doc = wb08Doc();
+  const customStorage = memStorage({
+    jfflCenterViews: undefined,
+    [Views.STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      defaultId: 'cv_week',
+      items: [
+        { id: 'cv_old', name: '旧的自定义', cols: ['team', 'avg', 'games'] },
+        { id: 'cv_week', name: '周分自选', cols: ['team', 'wGames', 'wAvg', 'wHitRate'] },
+      ],
+    }),
+  });
+  const env = wb08EnvWithLoader(async () => ({ doc, key: 'custom-key' }), customStorage);
+  updateEnv(env, { rulesVersion: 'v1' });
+  await WB08_TICK();
+  const ws = env.ctrl.getViewState();
+  assert.equal(ws.currentId, 'cv_week');
+  assert.equal(ws.weekly.visible, true);
+  assert.equal(ws.weekly.status, 'ready');
+  assert.equal(env.loaderCalls.length, 1, '含周字段的自定义视图进入即按需加载一次');
+  const head = env.doc.getElementById('center-head-row').innerHTML;
+  assert.ok(head.includes('data-field-col="wAvg"'));
+  assert.ok(head.includes('data-field-col="team"'));
+  assert.ok(env.ctrl.getViewState().currentView.cols.includes('wGames'));
+
+  // 旧 WB-07-R2 自定义配置（不含周字段）不触发周分请求
+  const oldStorage = memStorage({
+    [Views.STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      defaultId: 'cv_old',
+      items: [{ id: 'cv_old', name: '旧配置', cols: ['team', 'avg', 'games'] }],
+    }),
+  });
+  const envOld = wb08EnvWithLoader(async () => ({ doc, key: 'k' }), oldStorage);
+  updateEnv(envOld, { rulesVersion: 'v1' });
+  await WB08_TICK();
+  assert.equal(envOld.ctrl.getViewState().currentId, 'cv_old');
+  assert.equal(envOld.loaderCalls.length, 0, '旧配置不含周字段，普通视图零额外请求');
+  assert.equal(envOld.ctrl.getViewState().weekly.visible, false);
 });

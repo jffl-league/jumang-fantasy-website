@@ -40,6 +40,9 @@
   const compareMod =
     root.JFFLAtlasCenterCompare ||
     (typeof require === 'function' ? require('./center-compare.js') : null);
+  const weeklyMod =
+    root.JFFLAtlasCenterWeekly ||
+    (typeof require === 'function' ? require('./center-weekly.js') : null);
 
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
   const SALARYCAP_LEAGUE = 'salarycap';
@@ -1065,6 +1068,8 @@
       comparePanel: el('center-compare-panel'),
       viewMenu: el('center-view-menu'),
       viewEditor: el('center-view-editor'),
+      weeklyStatus: el('center-weekly-status'),
+      weekDialog: el('center-week-dialog'),
       scrollHint: el('center-scroll-hint'),
       th: {},
       arrow: {},
@@ -1132,6 +1137,7 @@
       followNotice: '',
       highlight:
         initial.highlight && typeof initial.highlight === 'object' ? initial.highlight : null,
+      weekDialog: null,
     };
 
     let latestModel = null;
@@ -1139,6 +1145,18 @@
     let latestRecap = { status: 'idle', doc: null, error: null };
     let latestSnapshot = { status: 'idle', doc: null, error: null };
     let latestReference = { status: 'idle', doc: null, error: null };
+    // WB-08：周分文档仅按需加载（首次进入含周字段视图时触发）；按 sig 缓存/丢弃旧响应。
+    let latestWeekly = {
+      status: 'idle',
+      doc: null,
+      error: null,
+      reason: '',
+      sig: '',
+      key: '',
+    };
+    let weeklyToken = 0;
+    let weekDialogSavedBodyOverflow = null;
+    let pendingWeekFocusSelector = '';
     let baseModel = null;
     let baseDocRef = null;
     let boardPrefsHydratedFor = '';
@@ -1356,7 +1374,162 @@
       return viewStore.getCurrentView();
     }
 
+    function currentViewNeedsWeekly() {
+      if (!viewEnabled || !viewMod || !weeklyMod) return false;
+      const view = currentViewModel();
+      if (!view || !Array.isArray(view.cols)) return false;
+      return view.cols.some((fid) =>
+        Boolean(viewMod.FIELD_MAP[fid] && viewMod.FIELD_MAP[fid].weekly)
+      );
+    }
+
+    function weeklySig() {
+      if (!latestModel) return '';
+      return [
+        latestModel.league || '',
+        latestModel.season ?? '',
+        latestModel.rulesState || '',
+        latestModel.rulesMode || '',
+        latestModel.rulesVersion || '',
+      ].join('|');
+    }
+
+    function weeklyRulesStatus() {
+      if (!latestModel) return { status: 'idle', reason: '名录尚未载入' };
+      if (latestModel.rulesState === 'ready') return null;
+      if (latestModel.rulesState === 'unavailable' || latestModel.rulesState === 'error') {
+        return {
+          status: 'unavailable',
+          reason: '当前联盟计分规则不可用：未计算周分（不套用默认规则），周字段显示 —',
+        };
+      }
+      return {
+        status: 'loading',
+        reason: '正在读取当前联盟计分规则，周分尚未加载（周字段暂显 —）…',
+      };
+    }
+
+    function weeklyDocUsable() {
+      return Boolean(
+        latestWeekly.status === 'ready' && latestWeekly.doc && latestWeekly.doc.ok !== false
+      );
+    }
+
+    function ensureWeeklyLoaded() {
+      if (!currentViewNeedsWeekly() || !latestModel) return;
+      const sig = weeklySig();
+      const pre = weeklyRulesStatus();
+      if (pre) {
+        if (latestWeekly.status !== pre.status || latestWeekly.sig !== sig) {
+          weeklyToken += 1;
+          latestWeekly = {
+            status: pre.status,
+            doc: null,
+            error: null,
+            reason: pre.reason,
+            sig,
+            key: '',
+          };
+        }
+        return;
+      }
+      if (latestWeekly.sig === sig && ['loading', 'ready', 'error'].includes(latestWeekly.status)) {
+        return;
+      }
+      if (typeof options.weeklyLoader !== 'function') {
+        latestWeekly = {
+          status: 'unavailable',
+          doc: null,
+          error: null,
+          reason: '周分加载器未接入（未配置批量周分数据源），周字段显示 —',
+          sig,
+          key: '',
+        };
+        return;
+      }
+      const token = ++weeklyToken;
+      const league = latestModel.league;
+      latestWeekly = { status: 'loading', doc: null, error: null, reason: '', sig, key: '' };
+      let promise;
+      try {
+        promise = Promise.resolve(
+          options.weeklyLoader({
+            league,
+            season: latestModel.season,
+            rulesState: latestModel.rulesState,
+            rulesMode: latestModel.rulesMode,
+            rulesVersion: latestModel.rulesVersion || '',
+            rulesSource: latestModel.rulesSource || '',
+            leagueName: latestModel.leagueName,
+            weeksReg: latestModel.weeksReg,
+          })
+        );
+      } catch (err) {
+        promise = Promise.reject(err);
+      }
+      promise.then(
+        (res) => {
+          if (token !== weeklyToken) return;
+          if (!latestModel || latestModel.league !== league) return;
+          const doc = res && Object.prototype.hasOwnProperty.call(res, 'doc') ? res.doc : res;
+          const key = res && res.key ? String(res.key) : '';
+          const errMsg = res && res.error ? String(res.error) : '';
+          if (!doc) {
+            latestWeekly = {
+              status: 'error',
+              doc: null,
+              error: new Error(errMsg || '周分文档为空'),
+              reason: errMsg || '周分文档为空',
+              sig,
+              key,
+            };
+          } else if (doc.ok === false) {
+            latestWeekly = {
+              status: 'ready',
+              doc,
+              error: null,
+              reason: doc.reason || '周分文档未计算',
+              sig,
+              key,
+            };
+          } else {
+            latestWeekly = { status: 'ready', doc, error: null, reason: '', sig, key };
+          }
+          render();
+        },
+        (err) => {
+          if (token !== weeklyToken) return;
+          if (!latestModel || latestModel.league !== league) return;
+          latestWeekly = {
+            status: 'error',
+            doc: null,
+            error: err || new Error('周分加载失败'),
+            reason: String(err?.message || err || '周分加载失败'),
+            sig,
+            key: '',
+          };
+          render();
+        }
+      );
+    }
+
+    function weeklyOptionsForRow(row) {
+      if (!currentViewNeedsWeekly()) return null;
+      const doc = latestWeekly.status === 'ready' ? latestWeekly.doc : null;
+      const usable = Boolean(doc && doc.ok !== false);
+      const record = usable && weeklyMod ? weeklyMod.findRecord(doc, row) : null;
+      return {
+        status: latestWeekly.status,
+        doc,
+        record,
+        reason: latestWeekly.reason || (doc && doc.ok === false ? doc.reason : ''),
+      };
+    }
+
     function isViewFieldSortable(fieldId) {
+      if (viewMod && typeof viewMod.isFieldSortable === 'function') {
+        return viewMod.isFieldSortable(fieldId, viewBoardAllowed());
+      }
       return !viewMod.isFieldBlocked(fieldId, viewBoardAllowed());
     }
 
@@ -1496,10 +1669,13 @@
     }
 
     function computeViewField(fieldId, row) {
-      return viewMod.computeField(fieldId, viewProfileForRow(row), {
+      const field = viewMod.FIELD_MAP[fieldId];
+      const opts = {
         boardAllowed: viewBoardAllowed(),
         snake: uiState.snakeDraft,
-      });
+      };
+      if (field && field.weekly) opts.weekly = weeklyOptionsForRow(row);
+      return viewMod.computeField(fieldId, viewProfileForRow(row), opts);
     }
 
     function dynamicCellsForRow(row) {
@@ -1514,12 +1690,24 @@
       }
       const fid = viewFieldIdForSortKey(uiState.sortKey);
       if (!fid) return sortCenterRows(rows, { key: 'rank', dir: uiState.sortDir });
+      const field = viewMod.FIELD_MAP[fid];
+      const opts = { boardAllowed: viewBoardAllowed(), snake: uiState.snakeDraft };
       return viewMod.sortRowsByViewField(
         rows,
         fid,
         { dir: uiState.sortDir },
-        (row) => viewProfileForRow(row),
-        { boardAllowed: viewBoardAllowed(), snake: uiState.snakeDraft }
+        (row) => {
+          if (field && field.weekly) {
+            const profile = viewProfileForRow(row);
+            return {
+              ...profile,
+              name: row.name || profile.name || '',
+              weeklyOption: weeklyOptionsForRow(row),
+            };
+          }
+          return viewProfileForRow(row);
+        },
+        opts
       );
     }
 
@@ -1536,6 +1724,13 @@
     function dynamicViewThHtml(field, sortable) {
       const reason = '依赖历史参考榜：当前参考榜未开放或未授权（G2/G3 门禁），已禁用该字段排序';
       const gateAttr = field.requiresBoard ? ' data-board-gated="1"' : '';
+      if (field.spark) {
+        return (
+          `<th scope="col" class="c-field c-field-${field.id} is-graphic" id="center-th-${field.sortKey}" data-field-col="${field.id}" data-graphic-col="1" aria-sort="none">` +
+          `<span class="center-th-graphic"><span class="sort-full">${esc(field.label)}</span><span class="sort-short" aria-hidden="true">${esc(field.short)}</span><span class="center-arrow" aria-hidden="true">◌</span></span>` +
+          '</th>'
+        );
+      }
       if (!sortable) {
         return (
           `<th scope="col" class="c-field c-field-${field.id} is-gated" id="center-th-${field.sortKey}" data-field-col="${field.id}" aria-sort="none"${gateAttr}>` +
@@ -1576,10 +1771,20 @@
         latestModel && Array.isArray(latestModel.weeksReg) && latestModel.weeksReg.length
           ? weeksLabel(latestModel.weeksReg)
           : '未知';
-      return (
-        `联盟：${leagueName} · 赛季：${seasonNum} · 数据截至：${cutoff}` +
-        (viewBoardAllowed() ? '' : ' · 参考榜未授权（榜单字段显 —）')
-      );
+      const base = `联盟：${leagueName} · 赛季：${seasonNum} · 数据截至：${cutoff}`;
+      if (currentViewNeedsWeekly()) {
+        const doc = weeklyDocUsable() ? latestWeekly.doc : null;
+        const view = currentViewModel();
+        const settled = doc && Array.isArray(doc.settledWeeks) ? doc.settledWeeks : null;
+        const cutoffLabel = settled && settled.length ? weeksLabel(settled) : cutoff;
+        const source =
+          doc && doc.ok !== false
+            ? doc.sourceLabel || 'Atlas 逐周分片 × 当前联盟计分规则'
+            : 'Atlas 逐周分片 × 当前联盟计分规则';
+        const reason = !doc && latestWeekly.reason ? ` · 待就绪：${latestWeekly.reason}` : '';
+        return `${view?.name || '周分视图'} · ${base} · 统计截止：${cutoffLabel} · 来源：${source}${reason}`;
+      }
+      return base + (viewBoardAllowed() ? '' : ' · 参考榜未授权（榜单字段显 —）');
     }
 
     const NAME_TIP_SELECTOR = '.center-player-link, .center-player-static, .center-board-name-btn';
@@ -1867,6 +2072,226 @@
       }
     }
 
+    // ===== WB-08 周分状态、周表明细弹窗 =====
+
+    function weeklyCaptionHtml() {
+      const doc = latestWeekly.doc;
+      if (!doc || doc.ok === false) return '';
+      const view = currentViewModel();
+      const leagueName = latestModel?.leagueName || latestModel?.league || '未知';
+      const seasonNum = latestModel?.season || viewMod.SEASON;
+      const settled = Array.isArray(doc.settledWeeks) ? doc.settledWeeks : [];
+      const cutoff = settled.length ? weeksLabel(settled) : '未知';
+      const rulesSource = doc.rulesSource ? `（规则来源：${doc.rulesSource}）` : '';
+      return (
+        `<p class="center-weekly-caption" data-weekly-caption="1">` +
+        `${esc(view?.name || '周分视图')} · 联盟：${esc(leagueName)} · ${esc(String(seasonNum))} 赛季 · ` +
+        `统计截止：${esc(cutoff)}（已结算 ${settled.length} 周）· 来源：${esc(doc.sourceLabel || 'Atlas 逐周分片 × 当前联盟计分规则')}${esc(rulesSource)}` +
+        '</p>'
+      );
+    }
+
+    function renderWeeklyStatus() {
+      const host = refs.weeklyStatus;
+      if (!host) return;
+      const needed = Boolean(viewEnabled && currentViewNeedsWeekly() && viewTableActive());
+      if (!needed) {
+        if (!host.hidden || host.innerHTML) {
+          host.hidden = true;
+          host.innerHTML = '';
+        }
+        return;
+      }
+      host.hidden = false;
+      const status = latestWeekly.status;
+      const doc = latestWeekly.doc;
+      let html = '';
+      if (status === 'ready' && doc && doc.ok !== false) {
+        html = weeklyCaptionHtml();
+        const anomalies =
+          (Number(doc.totals?.conflictEntries) || 0) + (Number(doc.totals?.duplicateEntries) || 0);
+        if (anomalies > 0) {
+          html += `<p class="center-weekly-note is-warn" data-weekly-note="1">周分去重：同周重复记录 ${esc(String(doc.totals.duplicateEntries || 0))} 条已去重，冲突记录 ${esc(String(doc.totals.conflictEntries || 0))} 条已隔离（不重复累加、不计入统计）。</p>`;
+        }
+      } else if (status === 'ready' && doc && doc.ok === false) {
+        html = `<p class="center-weekly-note is-error" data-weekly-note="1">周分未计算：${esc(doc.reason || '无可靠计分规则')}（周字段显示 —，不套用默认规则）</p>`;
+      } else if (status === 'error') {
+        html =
+          `<p class="center-weekly-note is-error" data-weekly-note="1">周分数据加载失败：${esc(latestWeekly.reason || '未知错误')}（周字段显示 —，不估算、不反推）` +
+          '<button type="button" class="button ghost center-weekly-retry" data-center-action="weekly-retry">重试加载周分</button></p>';
+      } else if (status === 'loading') {
+        html =
+          '<p class="center-weekly-note" data-weekly-note="1">正在按需加载 2026 周分数据（Atlas 8 个位置分片 × 当前联盟规则，仅首次进入周视图时请求）…</p>';
+      } else {
+        html = `<p class="center-weekly-note is-error" data-weekly-note="1">${esc(latestWeekly.reason || '周分数据尚未就绪，周字段显示 —')}</p>`;
+      }
+      host.innerHTML = html;
+    }
+
+    function lockWeekDialogBody() {
+      if (!doc.body || !doc.body.style) return;
+      if (weekDialogSavedBodyOverflow === null) {
+        weekDialogSavedBodyOverflow = doc.body.style.overflow || '';
+      }
+      doc.body.style.overflow = 'hidden';
+    }
+
+    function releaseWeekDialogBodyLock() {
+      if (weekDialogSavedBodyOverflow !== null && doc.body && doc.body.style) {
+        doc.body.style.overflow = weekDialogSavedBodyOverflow;
+        weekDialogSavedBodyOverflow = null;
+      }
+    }
+
+    function weekDialogSourceLine() {
+      const doc = latestWeekly.doc;
+      const leagueName = latestModel?.leagueName || latestModel?.league || '';
+      const base = `Atlas 逐周分片 × ${leagueName || '当前联盟'}计分规则`;
+      return doc && doc.rulesSource ? `${base}（规则来源：${doc.rulesSource}）` : base;
+    }
+
+    function renderWeekDialog() {
+      const host = refs.weekDialog;
+      if (!host) return;
+      if (!uiState.weekDialog || !weeklyMod || !weeklyDocUsable()) {
+        if (!host.hidden || host.innerHTML) {
+          host.hidden = true;
+          host.innerHTML = '';
+        }
+        releaseWeekDialogBodyLock();
+        return;
+      }
+      const doc = latestWeekly.doc;
+      const record = doc.byKey ? doc.byKey[uiState.weekDialog.key] : null;
+      if (!record) {
+        uiState.weekDialog = null;
+        host.hidden = true;
+        host.innerHTML = '';
+        releaseWeekDialogBodyLock();
+        return;
+      }
+      const body = weeklyMod.renderWeekDialogHtml(record, {
+        zoom: uiState.weekDialog.zoom,
+        season: latestModel?.season || viewMod.SEASON,
+        docSeason: doc.season,
+        sourceLine: weekDialogSourceLine(),
+        settledWeeks: doc.settledWeeks || [],
+      });
+      host.hidden = false;
+      host.innerHTML = body;
+      lockWeekDialogBody();
+      const focusSel = pendingWeekFocusSelector || '[data-center-action="weekly-close"]';
+      pendingWeekFocusSelector = '';
+      if (typeof host.querySelector === 'function') {
+        const target =
+          host.querySelector(focusSel) || host.querySelector('[data-center-action="weekly-close"]');
+        if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+      }
+    }
+
+    function openWeekDialog(key) {
+      if (!weeklyMod || !refs.weekDialog || !weeklyDocUsable()) return;
+      const doc = latestWeekly.doc;
+      const record = doc.byKey ? doc.byKey[String(key || '')] : null;
+      if (!record) return;
+      const pos = saveScrollPosition();
+      uiState.weekDialog = {
+        key: record.key,
+        zoom: 1,
+        scroll: pos,
+        returnFocusKey: record.key,
+      };
+      pendingWeekFocusSelector = '';
+      renderWeekDialog();
+    }
+
+    function closeWeekDialog(restoreFocus = true, skipScroll = false) {
+      const dlg = uiState.weekDialog;
+      if (!dlg) {
+        releaseWeekDialogBodyLock();
+        return;
+      }
+      uiState.weekDialog = null;
+      pendingWeekFocusSelector = '';
+      releaseWeekDialogBodyLock();
+      if (refs.weekDialog) {
+        refs.weekDialog.hidden = true;
+        refs.weekDialog.innerHTML = '';
+      }
+      if (skipScroll) return;
+      restoreScrollPosition(dlg.scroll);
+      if (restoreFocus && rootEl && typeof rootEl.querySelector === 'function') {
+        const safeKey = String(dlg.returnFocusKey || '').replace(/["\\]/g, '');
+        const trigger = rootEl.querySelector(
+          `[data-center-action="weekly-open"][data-center-player-key="${safeKey}"]`
+        );
+        if (trigger && typeof trigger.focus === 'function') {
+          trigger.focus({ preventScroll: true });
+        }
+      }
+    }
+
+    function handleWeekClick(action, hit) {
+      if (action === 'weekly-open') {
+        openWeekDialog(String(hit.getAttribute('data-center-player-key') || ''));
+        return true;
+      }
+      if (action === 'weekly-close' || action === 'weekly-backdrop') {
+        closeWeekDialog(true);
+        return true;
+      }
+      if (
+        action === 'weekly-zoom-in' ||
+        action === 'weekly-zoom-out' ||
+        action === 'weekly-zoom-reset'
+      ) {
+        if (!uiState.weekDialog) return true;
+        const steps = [1, 1.5, 2, 2.5];
+        const cur = steps.includes(uiState.weekDialog.zoom) ? uiState.weekDialog.zoom : 1;
+        const idx = steps.indexOf(cur);
+        const next =
+          action === 'weekly-zoom-in'
+            ? steps[Math.min(steps.length - 1, idx + 1)]
+            : action === 'weekly-zoom-out'
+              ? steps[Math.max(0, idx - 1)]
+              : 1;
+        let prevLeft = 0;
+        const oldScroll =
+          refs.weekDialog && typeof refs.weekDialog.querySelector === 'function'
+            ? refs.weekDialog.querySelector('[data-week-chart-scroll="1"]')
+            : null;
+        if (oldScroll && Number.isFinite(Number(oldScroll.scrollLeft))) {
+          prevLeft = Number(oldScroll.scrollLeft);
+        }
+        uiState.weekDialog.zoom = next;
+        pendingWeekFocusSelector =
+          (action === 'weekly-zoom-in' && next >= 2.5) ||
+          (action === 'weekly-zoom-out' && next <= 1)
+            ? '[data-center-action="weekly-zoom-reset"]'
+            : `[data-center-action="${action}"]`;
+        renderWeekDialog();
+        const newScroll =
+          refs.weekDialog && typeof refs.weekDialog.querySelector === 'function'
+            ? refs.weekDialog.querySelector('[data-week-chart-scroll="1"]')
+            : null;
+        if (newScroll && prevLeft > 0) {
+          try {
+            newScroll.scrollLeft = prevLeft;
+          } catch (_err) {
+            // 忽略测试桩只读 scrollLeft
+          }
+        }
+        return true;
+      }
+      if (action === 'weekly-retry') {
+        weeklyToken += 1;
+        latestWeekly = { status: 'idle', doc: null, error: null, reason: '', sig: '', key: '' };
+        render();
+        return true;
+      }
+      return false;
+    }
+
     function afterActiveViewChanged(emitParams = true) {
       reconcileViewSort();
       uiState.viewMenuOpen = false;
@@ -1898,14 +2323,34 @@
           id: f.id,
           label: f.label,
           sortKey: f.sortKey,
+          spark: Boolean(f.spark),
           sortable: isViewFieldSortable(fid),
-          reason: boardAllowed ? '' : '参考榜未授权，排序已禁用',
+          reason: f.spark
+            ? '图形列（周分折线）不参与排序；选秀排名面板块仅显示文本占位，折线请到赛季模式图鉴/基础名单查看'
+            : boardAllowed
+              ? ''
+              : '参考榜未授权，排序已禁用',
         };
       });
       const cellsByKey = {};
       for (const row of Array.isArray(visibleRows) ? visibleRows : []) {
         const map = {};
-        for (const fid of currentViewModel().cols) map[fid] = computeViewField(fid, row);
+        for (const fid of currentViewModel().cols) {
+          const info = computeViewField(fid, row);
+          const f = viewMod.FIELD_MAP[fid];
+          if (f && f.spark) {
+            map[fid] = {
+              text: info.html ? '折线图见赛季列表' : '—',
+              value: null,
+              blocked: false,
+              hint:
+                info.hint ||
+                '选秀排名面板以文本显示：周分折线请在赛季模式图鉴/基础名单查看（图形列不参与排序）',
+            };
+          } else {
+            map[fid] = info;
+          }
+        }
         cellsByKey[row.espnId] = map;
       }
       return { id: currentViewModel().id, columns, cellsByKey };
@@ -3423,6 +3868,8 @@
       }
       reconcileCompareStore();
       renderViewUi();
+      ensureWeeklyLoaded();
+      renderWeeklyStatus();
       const scope = uiState.scope;
       if (uiState.subPos !== 'ALL' && !subPosApplicable(model.league, uiState.positions)) {
         uiState.subPos = 'ALL';
@@ -3784,6 +4231,9 @@
           : null;
       if (!hit) return;
       const action = hit.getAttribute('data-center-action');
+      if (action && action.indexOf('weekly-') === 0) {
+        if (handleWeekClick(action, hit)) return;
+      }
       if (viewEnabled && action && action.indexOf('view-') === 0) {
         handleViewClick(action, hit);
         return;
@@ -4280,6 +4730,24 @@
     }
 
     function onKeydown(event) {
+      if (uiState.weekDialog) {
+        if (!event) return;
+        if (handledViewKeyEvents) {
+          if (handledViewKeyEvents.has(event)) return;
+          handledViewKeyEvents.add(event);
+        }
+        if (event.key === 'Escape') {
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+          if (typeof event.stopPropagation === 'function') event.stopPropagation();
+          closeWeekDialog(true);
+          return;
+        }
+        if (event.key === 'Tab') {
+          trapTabInContainer(refs.weekDialog, event);
+          return;
+        }
+        return;
+      }
       if (viewEnabled && event) {
         if (handledViewKeyEvents && handledViewKeyEvents.has(event)) return;
         if (uiState.viewEditor) {
@@ -4457,9 +4925,14 @@
     function update(input = {}) {
       const index = input.index || null;
       const league = String(input.league || index?.defaultLeague || '');
-      if (lastLeague && league !== lastLeague) {
+      const leagueChanged = Boolean(lastLeague && league !== lastLeague);
+      if (leagueChanged) {
         uiState.eligibility = [];
         uiState.subPos = 'ALL';
+        // 切盟丢弃旧响应：递增 token，旧周分请求即使后到也不会写入新联盟状态
+        weeklyToken += 1;
+        latestWeekly = { status: 'idle', doc: null, error: null, reason: '', sig: '', key: '' };
+        if (uiState.weekDialog) closeWeekDialog(false, true);
       }
       lastLeague = league;
 
@@ -4546,6 +5019,8 @@
         leagueName,
         rulesState: input.rulesState || 'loading',
         rulesMode: input.rulesMode || 'none',
+        rulesVersion: String(input.rulesVersion || ''),
+        rulesSource: String(input.rulesSource || ''),
         season: index?.season ?? null,
         weeksReg: index?.weeksReg || [],
         rows: ranked,
@@ -4586,6 +5061,10 @@
 
     function getViewState() {
       if (!viewEnabled) return null;
+      const weeklyDoc = latestWeekly.doc;
+      const weeklyVisible = Boolean(currentViewNeedsWeekly());
+      const dlg = uiState.weekDialog;
+      const record = dlg && weeklyDoc && weeklyDoc.byKey ? weeklyDoc.byKey[dlg.key] : null;
       return {
         currentId: viewStore.getCurrentId(),
         defaultId: viewStore.getDefaultId(),
@@ -4600,6 +5079,25 @@
         boardAllowed: viewBoardAllowed(),
         warnings: viewStore.getWarnings(),
         notice: viewStore.getNotice(),
+        weekly: {
+          visible: weeklyVisible,
+          status: latestWeekly.status,
+          reason: latestWeekly.reason || '',
+          key: latestWeekly.key || '',
+          docOk: Boolean(weeklyDoc && weeklyDoc.ok !== false),
+          docLeague: weeklyDoc?.league || '',
+          docSeason: weeklyDoc?.season ?? null,
+          settledWeeks: Array.isArray(weeklyDoc?.settledWeeks)
+            ? weeklyDoc.settledWeeks.slice()
+            : [],
+          records: Number(weeklyDoc?.totals?.records) || 0,
+          sourceLabel: weeklyDoc?.sourceLabel || '',
+          rulesSource: weeklyDoc?.rulesSource || '',
+          dialogOpen: Boolean(dlg),
+          dialogKey: dlg ? dlg.key : '',
+          dialogZoom: dlg ? dlg.zoom : null,
+          dialogHasRecord: Boolean(record),
+        },
       };
     }
 

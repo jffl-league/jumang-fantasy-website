@@ -1,4 +1,4 @@
-/* JFFL Player Data Center · WB-07 信息自选与自定义视图（2026 单赛季，纯计算 + 版本化存储 + HTML 渲染）。 */
+/* JFFL Player Data Center · WB-07/WB-08 信息自选、自定义视图与逐周指标（2026 单赛季，纯计算 + 版本化存储 + HTML 渲染）。 */
 (function (root) {
   'use strict';
 
@@ -13,13 +13,27 @@
   const compareMod =
     root.JFFLAtlasCenterCompare ||
     (typeof require === 'function' ? require('./center-compare.js') : null);
+  const weeklyMod =
+    root.JFFLAtlasCenterWeekly ||
+    (typeof require === 'function' ? require('./center-weekly.js') : null);
 
+  // 存储格式保持 v1（回退到 WB-07-R2 时仍可读取自定义配置，未知周分字段由旧版 cleanCols 跳过）。
   const STORAGE_KEY = 'jfflCenterViews.v1';
   const STORAGE_VERSION = 1;
   const SEASON = 2026;
   const MAX_NAME_LEN = 24;
   const DEFAULT_VIEW_ID = 'general';
   const SEASON_VIEW_ID = 'season';
+  const STABILITY_VIEW_ID = 'stability';
+  const BOOM_VIEW_ID = 'boom';
+  const TREND_VIEW_ID = 'trend';
+
+  const FIELD_GROUPS = [
+    { id: 'basic', label: '基本信息与赛季汇总' },
+    { id: 'stability', label: '得分稳定性' },
+    { id: 'boom', label: '爆发力' },
+    { id: 'trend', label: '得分趋势' },
+  ];
 
   const FIXED_COLS = [
     { id: 'rank', label: '排名' },
@@ -127,14 +141,320 @@
       requiresBoard: false,
       years: [SEASON],
     },
+    // ===== WB-08：得分稳定性（每项首列均为有效场次 n） =====
+    {
+      id: 'wGames',
+      label: '有效场次',
+      short: '场次',
+      type: 'count',
+      typeLabel: '计数',
+      unit: '场',
+      defaultDir: 'desc',
+      sortKey: 'wGames',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'stability',
+      weekly: true,
+    },
+    {
+      id: 'wAvg',
+      label: '周均',
+      short: '周均',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'desc',
+      sortKey: 'wAvg',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'stability',
+      weekly: true,
+    },
+    {
+      id: 'wMedian',
+      label: '中位数',
+      short: '中位',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'desc',
+      sortKey: 'wMedian',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'stability',
+      weekly: true,
+    },
+    {
+      id: 'wStd',
+      label: '总体标准差',
+      short: '标准差',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'asc',
+      sortKey: 'wStd',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'stability',
+      weekly: true,
+    },
+    {
+      id: 'wP25',
+      label: 'P25',
+      short: 'P25',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'desc',
+      sortKey: 'wP25',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'stability',
+      weekly: true,
+    },
+    {
+      id: 'wHitRate',
+      label: '达标率',
+      short: '达标率',
+      type: 'pct',
+      typeLabel: '比例',
+      unit: '%',
+      defaultDir: 'desc',
+      sortKey: 'wHitRate',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'stability',
+      weekly: true,
+    },
+    {
+      id: 'wLowRate',
+      label: '低迷率',
+      short: '低迷率',
+      type: 'pct',
+      typeLabel: '比例',
+      unit: '%',
+      defaultDir: 'asc',
+      sortKey: 'wLowRate',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'stability',
+      weekly: true,
+    },
+    {
+      id: 'wStreak',
+      label: '连续达标场数',
+      short: '连续达标',
+      type: 'count',
+      typeLabel: '计数',
+      unit: '场',
+      defaultDir: 'desc',
+      sortKey: 'wStreak',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'stability',
+      weekly: true,
+    },
+    // ===== WB-08：爆发力 =====
+    {
+      id: 'wMax',
+      label: '单场最高',
+      short: '最高',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'desc',
+      sortKey: 'wMax',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'boom',
+      weekly: true,
+    },
+    {
+      id: 'wP75',
+      label: 'P75',
+      short: 'P75',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'desc',
+      sortKey: 'wP75',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'boom',
+      weekly: true,
+    },
+    {
+      id: 'wP90',
+      label: 'P90',
+      short: 'P90',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'desc',
+      sortKey: 'wP90',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'boom',
+      weekly: true,
+    },
+    {
+      id: 'wBoomRate',
+      label: '爆发率',
+      short: '爆发率',
+      type: 'pct',
+      typeLabel: '比例',
+      unit: '%',
+      defaultDir: 'desc',
+      sortKey: 'wBoomRate',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'boom',
+      weekly: true,
+    },
+    {
+      id: 'wTop5',
+      label: '位置前五次数',
+      short: '前五',
+      type: 'count',
+      typeLabel: '计数',
+      unit: '次',
+      defaultDir: 'desc',
+      sortKey: 'wTop5',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'boom',
+      weekly: true,
+    },
+    {
+      id: 'wTop10',
+      label: '位置前十次数',
+      short: '前十',
+      type: 'count',
+      typeLabel: '计数',
+      unit: '次',
+      defaultDir: 'desc',
+      sortKey: 'wTop10',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'boom',
+      weekly: true,
+    },
+    {
+      id: 'wBest3',
+      label: '最佳三场均分',
+      short: '最佳三场',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'desc',
+      sortKey: 'wBest3',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'boom',
+      weekly: true,
+    },
+    // ===== WB-08：得分趋势 =====
+    {
+      id: 'wLast',
+      label: '最近一场',
+      short: '最近',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'desc',
+      sortKey: 'wLast',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'trend',
+      weekly: true,
+    },
+    {
+      id: 'wLast3',
+      label: '近三场均分',
+      short: '近三',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'desc',
+      sortKey: 'wLast3',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'trend',
+      weekly: true,
+    },
+    {
+      id: 'wLast5',
+      label: '近五场均分',
+      short: '近五',
+      type: 'score',
+      typeLabel: '得分',
+      unit: '分',
+      defaultDir: 'desc',
+      sortKey: 'wLast5',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'trend',
+      weekly: true,
+    },
+    {
+      id: 'wDelta5',
+      label: '近五场相对周均变化',
+      short: '近五变化',
+      type: 'change',
+      typeLabel: '变化',
+      unit: '%',
+      defaultDir: 'desc',
+      sortKey: 'wDelta5',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'trend',
+      weekly: true,
+    },
+    {
+      id: 'wSpark',
+      label: '周分折线',
+      short: '折线',
+      type: 'spark',
+      typeLabel: '图形',
+      unit: '—',
+      defaultDir: 'desc',
+      sortKey: 'wSpark',
+      requiresBoard: false,
+      years: [SEASON],
+      group: 'trend',
+      weekly: true,
+      spark: true,
+      sortable: false,
+    },
   ];
   const FIELD_MAP = Object.fromEntries(FIELDS.map((f) => [f.id, f]));
   const FIELD_IDS = FIELDS.map((f) => f.id);
 
+  const STABILITY_COLS = [
+    'wGames',
+    'wAvg',
+    'wMedian',
+    'wStd',
+    'wP25',
+    'wHitRate',
+    'wLowRate',
+    'wStreak',
+  ];
+  const BOOM_COLS = ['wGames', 'wMax', 'wP75', 'wP90', 'wBoomRate', 'wTop5', 'wTop10', 'wBest3'];
+  const TREND_COLS = ['wGames', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark'];
+
   const BUILTIN_VIEWS = [
     { id: DEFAULT_VIEW_ID, name: '综合信息', cols: ['team', 'pr', 'round', 'bye'] },
     { id: SEASON_VIEW_ID, name: '赛季得分', cols: ['team', 'pts', 'avg', 'games', 'sr'] },
+    { id: STABILITY_VIEW_ID, name: '得分稳定性', cols: STABILITY_COLS.slice() },
+    { id: BOOM_VIEW_ID, name: '爆发力', cols: BOOM_COLS.slice() },
+    { id: TREND_VIEW_ID, name: '得分趋势', cols: TREND_COLS.slice() },
   ];
+  const BUILTIN_VIEW_IDS = BUILTIN_VIEWS.map((v) => v.id);
+
+  function isBuiltinViewId(id) {
+    return BUILTIN_VIEW_IDS.includes(String(id || ''));
+  }
 
   function isPlainObject(v) {
     return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -210,6 +530,13 @@
   function isFieldBlocked(fieldId, boardAllowed) {
     const field = FIELD_MAP[fieldId];
     return Boolean(field && field.requiresBoard && !boardAllowed);
+  }
+
+  /** 字段是否可排序：图形字段（周分折线）与门禁字段不提供排序。 */
+  function isFieldSortable(fieldId, boardAllowed) {
+    const field = FIELD_MAP[fieldId];
+    if (!field || field.spark || field.sortable === false) return false;
+    return !isFieldBlocked(fieldId, boardAllowed);
   }
 
   function defaultDirForField(fieldId) {
@@ -311,9 +638,139 @@
     return Math.ceil(k / teams);
   }
 
+  const WEEKLY_FIELD_SPECS = {
+    wGames: { stat: 'n', kind: 'count' },
+    wAvg: { stat: 'mu', kind: 'score' },
+    wMedian: { stat: 'median', kind: 'score', need: 2 },
+    wStd: { stat: 'sd', kind: 'score', need: 2 },
+    wP25: { stat: 'p25', kind: 'score', need: 2 },
+    wHitRate: { stat: 'hitRate', kind: 'pct', need: 2, needsPositiveMean: true },
+    wLowRate: { stat: 'lowRate', kind: 'pct', need: 2, needsPositiveMean: true },
+    wStreak: { stat: 'streak', kind: 'count', need: 2, needsPositiveMean: true },
+    wMax: { stat: 'max', kind: 'score' },
+    wP75: { stat: 'p75', kind: 'score', need: 2 },
+    wP90: { stat: 'p90', kind: 'score', need: 2 },
+    wBoomRate: { stat: 'boomRate', kind: 'pct', need: 2, needsPositiveMean: true },
+    wTop5: { stat: 'top5Count', kind: 'count', needRank: 5, eligibleKey: 'top5Eligible' },
+    wTop10: { stat: 'top10Count', kind: 'count', needRank: 10, eligibleKey: 'top10Eligible' },
+    wBest3: { stat: 'best3', kind: 'score', need: 3 },
+    wLast: { stat: 'latest', kind: 'score' },
+    wLast3: { stat: 'last3', kind: 'score', need: 3 },
+    wLast5: { stat: 'last5', kind: 'score', need: 5 },
+    wDelta5: { stat: 'diff5', kind: 'pctSigned', need: 5, needsPositiveMean: true },
+  };
+
+  function weeklyUnavailableHint(ctx) {
+    if (ctx.doc && ctx.doc.ok === false) {
+      return `周分未计算：${ctx.reason || ctx.doc.reason || '无可靠计分规则'}；显示 —，不套用默认规则`;
+    }
+    if (ctx.status === 'loading') return '周分数据按需加载中（Atlas 逐周分片），完成后显示';
+    if (ctx.status === 'error') {
+      return `周分数据加载失败：${ctx.reason || '未知错误'}；显示 —，不估算、不反推`;
+    }
+    if (ctx.status === 'unavailable') {
+      return ctx.reason || '当前联盟计分规则不可用，周分未计算（不套用默认规则），显示 —';
+    }
+    if (ctx.status === 'ready' && ctx.doc) {
+      return '该球员在当前周分文档中无记录（可能为基础名单/团队防守 D/ST，Atlas 无逐周数据），显示 —';
+    }
+    return '周分数据尚未加载（仅在进入周视图或含周字段的自定义视图时按需加载），显示 —';
+  }
+
+  function weeklyFieldHint(spec, stats) {
+    if (!(stats?.n > 0)) {
+      return '无有效已结算出场（N=0）：保留球员行并提示缺失，不把缺记录当作 0 分';
+    }
+    if (spec.needRank) {
+      const eligible = Number(stats?.[spec.eligibleKey]) || 0;
+      return `可评周不足（要求同周同位置完整有效样本 ≥${spec.needRank} 人，当前可评 ${eligible} 周，周分/位置样本不足时显示 —）`;
+    }
+    if (spec.need && (stats?.n || 0) < spec.need) {
+      return `有效场次不足 ${spec.need} 场（n=${stats?.n || 0}），该指标不计算，显示 —`;
+    }
+    if (spec.needsPositiveMean && !(stats?.mu > 0)) {
+      return `周均 μ 非正（μ=${weeklyMod ? weeklyMod.fmtScore(stats?.mu) : '—'}），阈值相关指标不适用，显示 —`;
+    }
+    return '';
+  }
+
+  function formatWeeklyValue(kind, raw) {
+    if (!weeklyMod) return '—';
+    if (kind === 'score') return weeklyMod.fmtScore(raw);
+    if (kind === 'pct') return weeklyMod.fmtPct(raw);
+    if (kind === 'pctSigned') return weeklyMod.fmtSignedPct(raw);
+    return Number.isFinite(raw) ? String(raw) : '—';
+  }
+
+  function computeWeeklyField(field, profile, options) {
+    const rawWeekly =
+      options.weekly && typeof options.weekly === 'object'
+        ? options.weekly
+        : profile && profile.weeklyOption && typeof profile.weeklyOption === 'object'
+          ? profile.weeklyOption
+          : null;
+    const ctx = {
+      status: rawWeekly?.status || 'idle',
+      doc: rawWeekly?.doc || null,
+      record: rawWeekly?.record || null,
+      reason: String(rawWeekly?.reason || rawWeekly?.error || ''),
+    };
+    if (!ctx.record && ctx.doc && weeklyMod && typeof weeklyMod.findRecord === 'function') {
+      ctx.record = weeklyMod.findRecord(ctx.doc, profile);
+    }
+    if (!ctx.reason && ctx.doc && ctx.doc.ok === false && ctx.doc.reason) {
+      ctx.reason = ctx.doc.reason;
+    }
+    if (field.spark) {
+      let html = '';
+      if (ctx.record && ctx.doc && ctx.doc.ok !== false && weeklyMod) {
+        html = weeklyMod.renderSparkCellHtml(ctx.record, {
+          name: profile?.name || ctx.record.name,
+        });
+      }
+      return {
+        text: html ? '' : '—',
+        value: null,
+        blocked: false,
+        hint: html ? '' : weeklyUnavailableHint(ctx),
+        html,
+        spark: true,
+        record: ctx.record || null,
+      };
+    }
+    const spec = WEEKLY_FIELD_SPECS[field.id];
+    if (!spec || !weeklyMod) {
+      return { text: '—', value: null, blocked: false, hint: '周分算法模块未加载，显示 —' };
+    }
+    if (!ctx.record || (ctx.doc && ctx.doc.ok === false)) {
+      return { text: '—', value: null, blocked: false, hint: weeklyUnavailableHint(ctx) };
+    }
+    const stats = ctx.record.stats || {};
+    const raw = stats[spec.stat];
+    const value =
+      raw !== null && raw !== undefined && Number.isFinite(Number(raw)) ? Number(raw) : null;
+    if (value === null) {
+      return {
+        text: '—',
+        value: null,
+        blocked: false,
+        hint: weeklyFieldHint(spec, stats),
+        record: ctx.record,
+      };
+    }
+    return {
+      text: formatWeeklyValue(spec.kind, value),
+      value,
+      blocked: false,
+      hint: '',
+      record: ctx.record,
+    };
+  }
+
   /**
    * 统一字段取值：返回 { text, value, blocked, hint }。
    * value 用于原值排序（如 avg 用未四舍五入的 total/games），text 用于展示（得分保留两位）。
+   * WB-08 周分字段依赖 options.weekly = { status, doc, record, reason }；缺数据显 — 并给出原因。
    */
   function computeField(fieldId, profile = {}, options = {}) {
     const field = FIELD_MAP[fieldId];
@@ -328,6 +785,7 @@
         hint: '依赖历史参考榜：G2/G3 未开放或参考榜未加载/未授权，已按门禁显示 — 并禁用排序',
       };
     }
+    if (field.weekly) return computeWeeklyField(field, profile, options);
     switch (fieldId) {
       case 'team': {
         const team = String(profile.team || '')
@@ -631,7 +1089,7 @@
           return {
             ok: false,
             error: findBuiltinView(id)
-              ? '内置视图（综合信息 / 赛季得分）不可改名，可通过编辑器另存后改名。'
+              ? '内置视图不可改名，可通过编辑器另存后改名。'
               : '要改名的自定义视图不存在。',
           };
         }
@@ -650,7 +1108,7 @@
       },
       deleteView(id) {
         if (findBuiltinView(id)) {
-          return { ok: false, error: '内置视图（综合信息 / 赛季得分）不可删除。' };
+          return { ok: false, error: '内置视图不可删除。' };
         }
         const idx = state.items.findIndex((v) => v.id === id);
         if (idx < 0) return { ok: false, error: '该自定义视图不存在或已被删除。' };
@@ -687,7 +1145,7 @@
     );
   }
 
-  /** 下拉菜单：仅内置 2 项 + 自定义项；标注当前勾号与默认徽标。 */
+  /** 下拉菜单：内置 5 项（综合信息 / 赛季得分 / 得分稳定性 / 爆发力 / 得分趋势）+ 自定义项；标注当前勾号与默认徽标。 */
   function renderViewMenuHtml(opts = {}) {
     const views = Array.isArray(opts.views) ? opts.views : BUILTIN_VIEWS;
     const currentId = opts.currentId || DEFAULT_VIEW_ID;
@@ -715,7 +1173,7 @@
       );
     };
 
-    const currentIsCustom = currentView.id !== DEFAULT_VIEW_ID && currentView.id !== SEASON_VIEW_ID;
+    const currentIsCustom = !isBuiltinViewId(currentView.id);
     const menu =
       `<div id="center-view-dropdown" class="center-view-dropdown" role="menu" aria-label="信息视图列表"${open ? '' : ' hidden'}>` +
       `<div class="center-view-group-label">选择信息视图</div>` +
@@ -758,20 +1216,34 @@
       : draft.sourceId
         ? '基于现有视图新建'
         : '新建自定义视图';
-    const availableHtml = FIELDS.map((f) => {
+    const chipHtml = (f) => {
       const selected = draft.cols.includes(f.id);
       const gateTag =
         f.requiresBoard && !boardAllowed
           ? '<span class="center-view-gate-tag">无榜显 —</span>'
           : '';
+      const weeklyTag = f.weekly ? '<span class="center-view-weekly-tag">周分按需</span>' : '';
+      const dirNote = f.spark
+        ? '图形列，不参与排序'
+        : `默认排序：${f.defaultDir === 'desc' ? '降序' : '升序'}`;
       return (
         `<button type="button" class="center-view-field-chip${selected ? ' is-selected' : ''}" ` +
         `data-center-action="view-toggle-field" data-field-id="${esc(f.id)}" aria-pressed="${selected ? 'true' : 'false'}" ` +
-        `title="${esc(f.label)}（单位：${esc(f.unit)}；默认排序：${f.defaultDir === 'desc' ? '降序' : '升序'}）">` +
+        `title="${esc(f.label)}（单位：${esc(f.unit)}；${esc(dirNote)}）">` +
         `<span class="center-view-chip-label">${esc(f.label)}</span>` +
-        `<span class="center-view-chip-tags">${typeTagHtml(f)}${gateTag}</span>` +
+        `<span class="center-view-chip-tags">${typeTagHtml(f)}${gateTag}${weeklyTag}</span>` +
         `<span class="center-view-chip-state" aria-hidden="true">${selected ? '✓' : '＋'}</span>` +
         '</button>'
+      );
+    };
+    const availableHtml = FIELD_GROUPS.map((group) => {
+      const fields = FIELDS.filter((f) => (f.group || 'basic') === group.id);
+      if (!fields.length) return '';
+      return (
+        `<div class="center-view-field-group" data-field-group="${esc(group.id)}">` +
+        `<h4 class="center-view-field-group-title">${esc(group.label)} <span>${fields.length}</span></h4>` +
+        `<div class="center-view-field-group-chips">${fields.map(chipHtml).join('')}</div>` +
+        '</div>'
       );
     }).join('');
 
@@ -807,7 +1279,7 @@
       `<button type="button" class="center-view-editor-close" data-center-action="view-cancel" aria-label="取消并关闭编辑器">×</button></div>` +
       `<div class="center-view-editor-body">` +
       `<section class="center-view-editor-col" aria-label="可选字段"><h3>可选字段（${FIELDS.length}）</h3>` +
-      '<p class="center-view-editor-hint">点击字段即可加入或移出右侧列顺序。</p>' +
+      '<p class="center-view-editor-hint">点击字段即可加入或移出右侧列顺序；周分字段仅在含周字段的视图首次进入时按需加载。</p>' +
       `<div class="center-view-available-list">${availableHtml}</div>` +
       '<div class="center-view-fixed-box"><h4>固定身份列（不可删除）</h4>' +
       `<div class="center-view-fixed-list">${fixedHtml}</div>` +
@@ -868,14 +1340,15 @@
     const field = FIELD_MAP[fieldId];
     if (!field) return '<td class="c-field" data-label="未知">—</td>';
     const titleAttr = info.hint ? ` title="${esc(info.hint)}"` : '';
-    const cls = `c-field c-field-${field.id}${info.blocked ? ' is-gated' : ''}`;
+    const cls = `c-field c-field-${field.id}${info.blocked ? ' is-gated' : ''}${field.spark ? ' is-graphic' : ''}`;
     const valAttr =
       info.value === null || info.value === undefined
         ? ''
         : ` data-value="${esc(String(info.value))}"`;
+    const body = field.spark && info.html ? info.html : esc(info.text);
     return (
       `<td class="${cls}" data-field-id="${esc(field.id)}" data-label="${esc(field.label)}"${valAttr}${titleAttr}>` +
-      esc(info.text) +
+      body +
       '</td>'
     );
   }
@@ -887,13 +1360,24 @@
     MAX_NAME_LEN,
     DEFAULT_VIEW_ID,
     SEASON_VIEW_ID,
+    STABILITY_VIEW_ID,
+    BOOM_VIEW_ID,
+    TREND_VIEW_ID,
     FIXED_COLS,
     FIXED_COL_IDS,
     FIXED_LOCKED_REASON,
+    FIELD_GROUPS,
     FIELDS,
     FIELD_MAP,
     FIELD_IDS,
     BUILTIN_VIEWS,
+    BUILTIN_VIEW_IDS,
+    STABILITY_COLS,
+    BOOM_COLS,
+    TREND_COLS,
+    WEEKLY_FIELD_SPECS,
+    isBuiltinViewId,
+    isFieldSortable,
     cleanCols,
     getViewById,
     validateName,

@@ -39,6 +39,7 @@
     await import('./center-compare.js');
     await import('./center-snake.js');
     await import('./center-board.js');
+    await import('./center-weekly.js');
     await import('./center-views.js');
     await import('./center-list.js');
     centerListMod = root.JFFLAtlasCenterList || centerListMod;
@@ -200,11 +201,13 @@
     const state = {
       index: null,
       shards: {},
+      shardPending: {},
       dynByPosLeague: {},
       dynEpoch: 0,
       activeLeague: 'elite',
       rulesState: 'loading',
       rulesMode: 'none',
+      rulesSource: '',
       posFilter: 'ALL',
       subPosFilter: 'ALL',
       teamFilter: 'ALL',
@@ -241,6 +244,7 @@
     let referenceState = { status: 'idle', doc: null, error: null, key: '' };
     let referenceToken = 0;
     let baseRequestToken = 0;
+    const weeklyDocCache = new Map();
     let bootListenersBound = false;
     let oldControlsBound = false;
     let centerPageShowBound = false;
@@ -333,11 +337,13 @@
     async function applyRules(id, info, profile) {
       if (id !== generation) return null;
       const rules = profile?.rules || {};
+      state.rulesSource = String(profile?.source || '');
       if (!Object.keys(rules).length) {
         effective = null;
         tablePool = null;
         state.rulesMode = 'none';
         state.rulesState = 'unavailable';
+        state.rulesSource = '';
         state.dynByPosLeague = {};
         setSpotlight('当前联盟计分规则暂不可用');
         renderTable();
@@ -371,6 +377,7 @@
       state.dynByPosLeague = {};
       state.rulesMode = 'none';
       state.rulesState = 'computing';
+      state.rulesSource = '';
       setSpotlight('计算中：正在按当前联盟规则重算得分…');
       renderTable();
       try {
@@ -380,6 +387,7 @@
         state.dynByPosLeague = {};
         state.rulesMode = 'dynamic';
         state.rulesState = 'ready';
+        state.rulesSource = String(profile?.source || '');
         const pool = Object.assign(
           {},
           ...Object.keys(state.shards).map((pos) => ensureDynamicForShard(pos))
@@ -395,21 +403,33 @@
         state.dynByPosLeague = {};
         state.rulesMode = 'none';
         state.rulesState = 'error';
+        state.rulesSource = '';
         setSpotlight('当前联盟得分暂不可用');
         renderTable();
       }
       return profile;
     }
-    async function ensureShard(pos) {
+    function ensureShard(pos) {
       const key = String(pos || '').toUpperCase();
-      if (!POS_ORDER.includes(key)) return null;
-      if (state.shards[key]) return state.shards[key];
+      if (!POS_ORDER.includes(key)) return Promise.resolve(null);
+      if (state.shards[key]) return Promise.resolve(state.shards[key]);
+      // 同一位置分片共享在途请求：并发触发（如切换联盟/规则版本变化）不重复下载
+      if (state.shardPending[key]) return state.shardPending[key];
       const shardFile = state.index?.positions?.[key]?.shard || `players-${key.toLowerCase()}.json`;
-      const resp = await fetch(`./data/${shardFile}`, { cache: 'no-cache' });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
-      state.shards[key] = data;
-      return data;
+      const pending = fetch(`./data/${shardFile}`, { cache: 'no-cache' })
+        .then((resp) => {
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return resp.json();
+        })
+        .then((data) => {
+          state.shards[key] = data;
+          return data;
+        })
+        .finally(() => {
+          delete state.shardPending[key];
+        });
+      state.shardPending[key] = pending;
+      return pending;
     }
 
     function ensureDynamicForShard(pos) {
@@ -530,6 +550,70 @@
       const allowSnapshot = state.rulesMode === 'snapshot';
       const sc = scoreForLeague(item, state.activeLeague, dynScore, allowSnapshot);
       return validScore(sc) ? sc : null;
+    }
+
+    function weeklyRulesHash(rules) {
+      return Object.keys(rules || {})
+        .sort()
+        .map((k) => `${k}=${rules[k]}`)
+        .join('|');
+    }
+
+    function centerRulesVersion() {
+      const byeStamp = byeWeeksDoc ? 'bye' : byeWeeksLoaded ? 'nobye' : 'bye-pending';
+      return `${weeklyRulesHash(currentRules())}|${state.rulesSource || ''}|${byeStamp}`;
+    }
+
+    /**
+     * WB-08 按需周分：仅当列表进入周视图/含周字段自定义视图时由 center-list 调用。
+     * 缓存键包含联盟/赛季/规则指纹/数据版本/轮空表状态；切盟后的旧响应由 center-list token 丢弃。
+     */
+    async function loadCenterWeekly(ctx = {}) {
+      const index = state.index;
+      const weeklyMod = root.JFFLAtlasCenterWeekly || null;
+      if (!index || !weeklyMod) return { doc: null, key: '', error: '周分模块未加载' };
+      const league = state.activeLeague;
+      if (ctx && ctx.league && ctx.league !== league) {
+        return { doc: null, key: '', error: '联盟已切换（丢弃旧响应）' };
+      }
+      if (state.rulesState !== 'ready' || !effective) {
+        return { doc: null, key: '', error: '当前联盟计分规则尚未就绪，未计算周分' };
+      }
+      const rules = currentRules();
+      if (!Object.keys(rules).length) {
+        return { doc: null, key: '', error: '无可靠计分规则：未计算周分（不套用默认规则）' };
+      }
+      const season = Number(index.season) || 2026;
+      const hash = weeklyRulesHash(rules);
+      const dataVersion = String(index.inputsSha256 || '');
+      const byeStamp = byeWeeksDoc ? 'bye' : byeWeeksLoaded ? 'nobye' : 'bye-pending';
+      const key = `${league}|${season}|${hash}|${dataVersion}|${byeStamp}`;
+      const cached = weeklyDocCache.get(key);
+      if (cached && cached.doc && cached.doc.ok !== false) return { doc: cached.doc, key };
+      const positions = Object.keys(index.positions || {});
+      const shardPositions = positions.length ? positions : POS_ORDER;
+      const shards = await Promise.all(shardPositions.map((pos) => ensureShard(pos)));
+      const players = [];
+      for (const shard of shards) {
+        if (shard && Array.isArray(shard.players)) {
+          for (const p of shard.players) players.push(p);
+        }
+      }
+      const info = index.scoringByLeague?.[league] || {};
+      const doc = weeklyMod.buildWeeklyDoc({
+        players,
+        rules,
+        league,
+        leagueName: info.shortName || info.name || league,
+        season,
+        dataVersion,
+        rulesSource: state.rulesSource || '',
+        sourceLabel: 'Atlas 逐周分片（players-*.json）× 当前联盟计分规则',
+        weeksReg: Array.isArray(index.weeksReg) ? index.weeksReg : [],
+        byeWeeks: byeWeeksDoc,
+      });
+      weeklyDocCache.set(key, { doc, key });
+      return { doc, key };
     }
 
     function centerBaseKey() {
@@ -721,6 +805,8 @@
         leagueName: info?.shortName || info?.name || state.activeLeague,
         rulesState: state.rulesState,
         rulesMode: state.rulesMode,
+        rulesVersion: centerRulesVersion(),
+        rulesSource: state.rulesSource || '',
         byeWeeks: byeWeeksDoc,
         getScore: centerScoreFor,
         season: state.index.season,
@@ -789,6 +875,7 @@
         root: section,
         initial: { ...(initialCenterState || {}), highlight },
         viewModule: root.JFFLAtlasCenterViews || null,
+        weeklyLoader: loadCenterWeekly,
         onStateChange: (params) => {
           centerParams = params || {};
           syncUrl();
