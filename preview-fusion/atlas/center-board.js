@@ -197,10 +197,10 @@
 
   function rangeStatusNotice(rankedTotal, range, rangeLimit) {
     if (range === 'all' || range === 500) {
-      if (rankedTotal <= EXPECTED_ARCHIVE_COUNT) {
+      if (rankedTotal < BOARD_MAX_DISPLAY) {
         return {
           kind: 'insufficient_data',
-          text: `数据不足：当前历史参考存档仅有 ${rankedTotal} 条有效排名（2026 原榜 ${EXPECTED_ARCHIVE_COUNT} 人），已显示全部 ${Math.min(rangeLimit, rankedTotal)} 条，未虚构第 ${rankedTotal + 1}–500 名。`,
+          text: `数据不足：当前历史参考存档仅有 ${rankedTotal} 条有效排名，缺失顺位不补齐。`,
         };
       }
       return {
@@ -208,10 +208,10 @@
         text: `前 500 范围：实际显示 ${Math.min(500, rankedTotal)} 条（榜内共 ${rankedTotal} 条有效排名）。`,
       };
     }
-    if (rangeLimit === EXPECTED_ARCHIVE_COUNT && rankedTotal === EXPECTED_ARCHIVE_COUNT) {
+    if (rangeLimit === EXPECTED_ARCHIVE_COUNT && rankedTotal >= EXPECTED_ARCHIVE_COUNT) {
       return {
         kind: 'user_selected_400',
-        text: `当前主动选择「前 400」范围，历史存档共 400 人已完整覆盖；如需查看更多参考位置可切至「前 500」（当前仅 400 条）。`,
+        text: `当前主动选择「前 400」范围，历史存档共 ${rankedTotal} 条有效排名。`,
       };
     }
     return {
@@ -252,10 +252,14 @@
       .filter((r) => Number.isInteger(r.displayRank) && r.displayRank >= 1)
       .sort((a, b) => a.displayRank - b.displayRank || a.espnId.localeCompare(b.espnId));
     const unrankedTotal = all.length - ranked.length;
-    const inRangeIds = new Set(ranked.slice(0, rangeLimit).map((r) => r.espnId));
+    const inRangeIds = new Set(
+      ranked.filter((r) => r.displayRank <= rangeLimit).map((r) => r.espnId)
+    );
     const queryActive = tokens.length > 0;
     // 与官网核心检索口径一致：输入搜索词时在存档全榜内检索，范围外命中明确标注「范围外」，不拼入非存档成员
-    const pool = queryActive ? ranked : ranked.slice(0, rangeLimit);
+    const pool = queryActive
+      ? ranked.filter((r) => r.displayRank <= BOARD_MAX_DISPLAY)
+      : ranked.filter((r) => r.displayRank <= rangeLimit);
 
     const filtered = pool.filter((row) => {
       if (team !== 'ALL' && row.currentTeam !== team && row.archiveTeam !== team) return false;
@@ -412,11 +416,16 @@
   }
 
   function renderBoardPanel(model) {
+    const extended =
+      model.doc?.expectedCount === 500 || model.doc?.rows?.some((r) => r.displayRank > 400);
     const head =
       '<div class="center-board-head" data-board-mode="archive_reference">' +
       '<h2>2026 选秀参考排名</h2>' +
       '<p class="center-board-source" data-board-source-text="true">JFFL V1.3.2 历史存档 · 原榜参考 ESPN Live Draft Trends · 非选秀日核验快照</p>' +
-      '<p class="center-source-note">2026-12-20 为交付包冻结日，非选秀日核验时点。名次严格按原榜 displayRank 1–400 展示，禁止改用得分、ADP 或真实选中顺位；旧队码（存档时点）与现队码（当前）分开列示。</p></div>';
+      '<p class="center-source-note">2026-12-20 为交付包冻结日，非选秀日核验时点。按存档 displayRank 展示，禁止改用得分、ADP 或真实选中顺位；旧队码（存档时点）与现队码（当前）分开列示。</p></div>' +
+      (extended
+        ? '<p class="center-source-note">前400名沿用历史存档，401–500名按2026年12月27日 ESPN STANDARD 排序扩展。展示序号不等于原始排名。</p>'
+        : '');
 
     if (model.status === 'loading' || model.status === 'idle') {
       return (
@@ -445,7 +454,7 @@
         head +
         `<div class="center-board-empty" data-board-state="empty" data-board-reason="${esc(reason)}">` +
         `<p><strong>${esc(reasonText)}</strong></p>` +
-        `<p>存档内记录数：${esc(String(doc.archiveTotal ?? '—'))}；本次正式可用量：${esc(String(doc.availableCount ?? 0))} 人。不足 400 时不伪造或补齐缺失顺位。</p>` +
+        `<p>存档内记录数：${esc(String(doc.archiveTotal ?? '—'))}；本次正式可用量：${esc(String(doc.availableCount ?? 0))} 人。缺失顺位不补齐。</p>` +
         renderGatesBlock(doc) +
         ((gatesMissing(doc) || []).length
           ? `<div class="center-source-note"><p>正式展示仍需补充的最小证据：</p><ul>${gatesMissing(
@@ -470,8 +479,8 @@
     const s = model.snake;
     const rangePills = BOARD_RANGES.map((opt) => {
       const label =
-        opt === 500 && view.rankedTotal <= EXPECTED_ARCHIVE_COUNT
-          ? '前 500（仅 400 条）'
+        opt === 500 && view.rankedTotal < BOARD_MAX_DISPLAY
+          ? `前 500（仅 ${view.rankedTotal} 条）`
           : `前 ${opt}`;
       return `<button type="button" class="atlas-sub-pill center-range-pill" data-board-action="board-range" data-board-range="${opt}" aria-pressed="${String(view.range) === String(opt)}">${label}</button>`;
     }).join('');
@@ -633,7 +642,7 @@
     return (
       head +
       (isPreview
-        ? `<div class="center-board-preview-banner" data-preview-banner="true" data-preview-only="true"><b>${doc.state === 'ok' ? '历史参考榜' : '本地隔离预览（未正式发布）'}</b> · 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人历史参考排名（原榜 400 人）。${doc.notice ? esc(doc.notice) : ''}${doc.completeNotice ? esc(doc.completeNotice) : ''}</div>`
+        ? `<div class="center-board-preview-banner" data-preview-banner="true" data-preview-only="true"><b>${doc.state === 'ok' ? '历史参考榜' : '本地隔离预览（未正式发布）'}</b> · 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人历史参考排名（目标 ${extended ? 500 : 400} 人）。${doc.notice ? esc(doc.notice) : ''}${doc.completeNotice ? esc(doc.completeNotice) : ''}</div>`
         : `<div class="center-board-preview-banner" data-preview-banner="false"><b>正式参考榜</b> · 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人。</div>`) +
       extraBar +
       `<p class="center-board-range-note" data-board-range-note="${esc(view.rangeNotice.kind)}" data-range="${esc(String(view.range))}">${esc(view.rangeNotice.text)}</p>` +

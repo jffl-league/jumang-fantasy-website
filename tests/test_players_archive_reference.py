@@ -130,6 +130,26 @@ class ArchiveReferenceTests(unittest.TestCase):
         )
         self.assertEqual(payload["reason"], "reference_not_provided")
 
+    def test_extended_candidate(self) -> None:
+        doc = _archive_doc(500)
+        doc.update(expectedCount=500, candidateOnly=True)
+        self._write(doc)
+        out = self._load(preview=True)
+        self.assertTrue(out["complete"])
+        self.assertEqual(out["expectedCount"], 500)
+        self.assertEqual(out["availableCount"], 500)
+        self.assertEqual(self._load(preview=True, env="prod")["rows"], [])
+        doc["rows"].pop(402)
+        self._write(doc)
+        partial = self._load(preview=True)
+        self.assertFalse(partial["complete"])
+        self.assertIn("499/500", partial["completeNotice"])
+        self.assertEqual(partial["rows"][-1]["displayRank"], 500)
+        for bad in [_archive_doc(501), dict(doc, expectedCount=400)]:
+            self._write(bad)
+            with self.assertRaises(archive_reference.ReferenceDataError):
+                self._load(preview=True)
+
     def test_fastapi_route_formal_empty_vs_preview_and_etag(self) -> None:
         from dataclasses import replace
 

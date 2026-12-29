@@ -443,3 +443,24 @@ test('board: 标题、来源说明、正式空态 G1–G4 与红虚线 CSS 规�
   assert.match(css, /border-top:\s*2px dashed #ff6377/i);
   assert.match(css, /color:\s*#ff909e/i);
 });
+
+test('WB12.1B 500人榜保持默认400，范围按名次截取，搜索不越过500', () => {
+  const rows = Board.enrichRows(archiveFixture(500));
+  const first = Board.buildBoardView(rows, {});
+  assert.equal(first.rows.length, 400);
+  assert.match(first.rangeNotice.text, /共 500 条/);
+  assert.equal(Board.buildBoardView(rows, { range: 500 }).rows.length, 500);
+  assert.equal(Board.buildBoardView(rows.slice(1), { range: 400 }).rows.length, 399);
+  assert.equal(
+    Board.buildBoardView(rows.slice(1), { range: 500 }).rangeNotice.kind,
+    'insufficient_data'
+  );
+  assert.equal(
+    Board.buildBoardView(rows, { query: rows[499].name }).rows.some((r) => r.displayRank === 500),
+    true
+  );
+  const rail = Snake.buildPickRail({ teams: 18, slot: 1, rounds: 30 }, 500).buttons;
+  assert.equal(rail.length, 30);
+  assert.equal(rail[29].pick, 540);
+  assert.equal(rail[29].disabled, true);
+});

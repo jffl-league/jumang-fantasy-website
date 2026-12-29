@@ -87,7 +87,7 @@ def _validate_doc(doc: Any) -> list[dict[str, Any]]:
         rank = raw.get("displayRank")
         if isinstance(rank, bool) or not isinstance(rank, (int, float)):
             raise ReferenceDataError("reference_rank_invalid")
-        if int(rank) != rank or int(rank) < 1:
+        if not 1 <= rank <= 500 or int(rank) != rank:
             raise ReferenceDataError("reference_rank_invalid")
         display_rank = int(rank)
         espn_id = str(raw.get("espnId", "")).strip()
@@ -200,7 +200,7 @@ def _empty_payload(
         "state": "empty",
         "reason": reason,
         "previewOnly": False,
-        "expectedCount": EXPECTED_COUNT,
+        "expectedCount": meta.get("expectedCount", EXPECTED_COUNT),
         "availableCount": 0,
         "rows": [],
     }
@@ -237,20 +237,28 @@ def load_reference_payload(
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ReferenceDataError("reference_json_invalid") from exc
     rows = _validate_doc(doc)
+    highest = max((r["displayRank"] for r in rows), default=0)
+    expected = doc.get("expectedCount", 500 if highest > EXPECTED_COUNT else EXPECTED_COUNT)
+    if type(expected) is not int or expected not in (400, 500) or highest > expected:
+        raise ReferenceDataError("reference_expected_count_invalid")
     gates = evaluate_reference_gates(doc, rows)
     meta = {
         "source": str(doc.get("source") or ""),
         "archiveDate": str(doc.get("archiveDate") or "2026-12-20"),
         "draftDayVerified": bool(doc.get("draftDayVerified")),
         "archiveTotal": len(rows),
-        "complete": len(rows) == EXPECTED_COUNT,
+        "expectedCount": expected,
+        "complete": len(rows) == expected,
         "gates": gates,
         "publishable": bool(gates["publishable"]),
         "dataVersion": digest[:16],
         "sha256": digest,
     }
+    if expected == 500:
+        meta["sourceText"] = "前400沿用历史存档，401–500按 ESPN STANDARD 排序扩展，非选秀日快照"
+        meta["draftDayVerified"] = False
     allow_local_preview = bool(preview_enabled) and str(env_name) != "prod"
-    if not allow_local_preview and not gates["publishable"]:
+    if not allow_local_preview and (not gates["publishable"] or doc.get("candidateOnly")):
         return _empty_payload(
             "reference_publish_blocked",
             {**meta, "publishable": False},
@@ -262,9 +270,9 @@ def load_reference_payload(
             },
         ), digest
     complete_notice = (
-        f"历史存档当前可用 {len(rows)}/{EXPECTED_COUNT} 行，按原始 displayRank 返回，"
+        f"历史存档当前可用 {len(rows)}/{expected} 行，按原始 displayRank 返回，"
         "未伪造或补齐缺失顺位。"
-        if len(rows) < EXPECTED_COUNT
+        if len(rows) < expected
         else ""
     )
     payload = {
@@ -274,7 +282,7 @@ def load_reference_payload(
         "previewOnly": allow_local_preview,
         "publishable": False if allow_local_preview else bool(gates["publishable"]),
         "reason": "local_isolated_preview" if allow_local_preview else "authorized_archive",
-        "expectedCount": EXPECTED_COUNT,
+        "expectedCount": meta.get("expectedCount", EXPECTED_COUNT),
         "availableCount": len(rows),
         "completeNotice": complete_notice,
         "notice": (

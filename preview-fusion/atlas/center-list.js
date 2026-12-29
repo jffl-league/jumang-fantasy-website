@@ -2607,7 +2607,7 @@
       if (uiState.scope === SCOPE_BOARD) {
         host.innerHTML =
           '<ul class="center-source-list"><li><b>2026 选秀参考排名（archive_reference）</b>' +
-          '<span>来源：JFFL V1.3.2 历史存档（archive/top400.json 只读适配），原榜参考 ESPN Live Draft Trends</span>' +
+          '<span>来源：JFFL V1.3.2 历史存档，前400名参考 ESPN Live Draft Trends，扩展段如有则按 ESPN STANDARD 排序</span>' +
           '<span>冻结日：2026-12-20（交付包冻结日，非选秀日核验时点）</span>' +
           '<span>名次：严格按原榜 displayRank，不以得分、ADP 或真实成交顺位替代</span></li></ul>' +
           '<p class="center-source-note" data-source="status">区分三种数据口径：archive_reference（历史参考榜）· 2026 实际选秀复盘（recap）· 2027 正式快照（snapshot）。正式展示受 G1–G4 发布门禁约束。</p>';
@@ -3564,13 +3564,21 @@
       options.onScopeChange?.(SCOPE_ATLAS);
     }
     let sharedMarkers = null;
+    function draftLimit() {
+      return uiState.boardRange === 500 || uiState.boardRange === 'all' ? 500 : 400;
+    }
     function draftRows(rows) {
       hydrateBoardPrefs();
       const authorized = viewBoardAllowed();
       const byId = new Map();
       if (authorized)
         for (const r of latestReference.doc.rows || []) {
-          if (r.espnId && Number.isInteger(r.displayRank) && r.displayRank > 0)
+          if (
+            r.espnId &&
+            Number.isInteger(r.displayRank) &&
+            r.displayRank > 0 &&
+            r.displayRank <= draftLimit()
+          )
             byId.set(String(r.espnId), r.displayRank);
         }
       return rows.map((r) => {
@@ -3579,9 +3587,10 @@
       });
     }
     function draftTools(rows) {
-      const size = viewBoardAllowed()
+      const maximum = viewBoardAllowed()
         ? Math.max(400, ...(latestReference.doc.rows || []).map((r) => Number(r.displayRank) || 0))
         : 400;
+      const size = Math.min(draftLimit(), maximum);
       const eligible = rows.filter((r) => r.displayRank != null);
       const ordered = uiState.sortKey === 'rank' && uiState.sortDir === 'asc';
       sharedMarkers =
@@ -3594,19 +3603,32 @@
           : null;
       if (refs.draftSetup && boardMod && snakeMod) {
         refs.draftSetup.hidden = false;
-        refs.draftSetup.innerHTML = boardMod.renderRailAndSettings({
-          snake: uiState.snakeDraft,
-          settingsOpen: uiState.draftSettingsOpen,
-          snakeError: uiState.snakeError,
-          rail: snakeMod.buildPickRail(uiState.snakeDraft, size),
-          boardNotice:
-            uiState.boardNotice ||
-            (!viewBoardAllowed()
-              ? '参考榜未就绪，选秀排名和签位线暂不可用'
-              : !ordered
-                ? '点击选秀模式恢复选秀顺序和签位线'
-                : ''),
-        });
+        const choices =
+          maximum > 400
+            ? '<div class="center-board-ranges" role="group" aria-label="选秀排名范围">' +
+              [400, 500]
+                .map(
+                  (n) =>
+                    `<button type="button" class="atlas-sub-pill center-range-pill" data-board-action="board-range" data-board-range="${n}" aria-pressed="${draftLimit() === n}">前 ${n}</button>`
+                )
+                .join('') +
+              '</div>'
+            : '';
+        refs.draftSetup.innerHTML =
+          choices +
+          boardMod.renderRailAndSettings({
+            snake: uiState.snakeDraft,
+            settingsOpen: uiState.draftSettingsOpen,
+            snakeError: uiState.snakeError,
+            rail: snakeMod.buildPickRail(uiState.snakeDraft, size),
+            boardNotice:
+              uiState.boardNotice ||
+              (!viewBoardAllowed()
+                ? '参考榜未就绪，选秀排名和签位线暂不可用'
+                : !ordered
+                  ? '点击选秀模式恢复选秀顺序和签位线'
+                  : ''),
+          });
       }
       if (refs.summary)
         refs.summary.textContent =
@@ -3755,7 +3777,7 @@
       if (refs.summary) {
         refs.summary.textContent =
           view.rangeNotice.kind === 'user_selected_400'
-            ? '2026 选秀参考排名（历史存档）· 主动选择前 400 · 原榜共 400 条'
+            ? `2026 选秀参考排名（历史存档）· 主动选择前 400 · 原榜共 ${view.rankedTotal} 条`
             : view.rangeNotice.kind === 'insufficient_data'
               ? `2026 选秀参考排名 · 数据不足（仅 ${view.rankedTotal} 条）`
               : `2026 选秀参考排名 · ${view.rangeLabel}范围 · 筛选命中 ${view.rows.length} 人`;
