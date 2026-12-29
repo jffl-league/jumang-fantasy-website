@@ -4,18 +4,65 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import re
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any, cast
+
+from src.common.constants import BJT
 
 try:  # 优先用 requests：自动处理 gzip/分块/重试，大响应比 urllib 稳得多
     import requests
 except ImportError:  # 极端情况下退回标准库
     requests = None
+
+
+DEFAULT_CONNECT_TIMEOUT = 15.0
+DEFAULT_READ_TIMEOUT = 25.0
+DEFAULT_TOTAL_TIMEOUT = 60.0
+DEFAULT_PROGRESS_INTERVAL = 5.0
+_STREAM_CHUNK_SIZE = 16384
+
+
+class EspnFetchTimeoutError(TimeoutError):
+    """ESPN 响应总耗时超过硬超时上限（主动断开以触发重试换连接）。"""
+
+
+def _read_env_float(name: str, default: float, *, allow_zero: bool = False) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        val = float(raw.strip())
+    except ValueError:
+        return default
+    if allow_zero and val == 0.0:
+        return 0.0
+    return val if val > 0 else default
+
+
+def _should_stream_progress() -> bool:
+    if os.environ.get("JFFL_JSON_ONLY") == "1":
+        return False
+    return sys.stderr.isatty() or os.environ.get("JFFL_STREAM_PROGRESS") == "1"
+
+
+def _emit_espn_progress(total_bytes: int, elapsed: float) -> None:
+    ts = datetime.now(BJT).strftime("%H:%M:%S")
+    kb = total_bytes / 1024.0
+    rate = (kb / elapsed) if elapsed > 0 else 0.0
+    sys.stderr.write(
+        f"[PROGRESS {ts}] [espn] 正在接收数据... "
+        f"已收 {kb:.1f} KB | 耗时 {elapsed:.0f}s | 速率 {rate:.1f} KB/s\n"
+    )
+    sys.stderr.flush()
 
 
 ESPN_BROWSER_HEADERS: dict[str, str] = {
@@ -62,12 +109,12 @@ COMPACT_LEAGUE_VIEWS: tuple[tuple[str, str], ...] = (
 def _fetch_public_json(url: str) -> dict[str, Any]:
     headers = dict(ESPN_BROWSER_HEADERS)
     if requests is not None:
-        resp = requests.get(url, headers=headers, timeout=(10, 60))
+        resp = requests.get(url, headers=headers, timeout=(10, 25))
         resp.raise_for_status()
         data = resp.json()
     else:
         req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=25) as resp:
             data = json.load(resp)
     return data if isinstance(data, dict) else {}
 
@@ -233,30 +280,74 @@ def _http_get_bytes(
     swid: str,
     espn_s2: str,
 ) -> bytes:
+    connect_timeout = _read_env_float("JFFL_ESPN_CONNECT_TIMEOUT", DEFAULT_CONNECT_TIMEOUT)
+    read_timeout = _read_env_float("JFFL_ESPN_READ_TIMEOUT", DEFAULT_READ_TIMEOUT)
+    total_timeout = _read_env_float(
+        "JFFL_ESPN_TOTAL_TIMEOUT", DEFAULT_TOTAL_TIMEOUT, allow_zero=True
+    )
+    progress_interval = _read_env_float("JFFL_ESPN_PROGRESS_INTERVAL", DEFAULT_PROGRESS_INTERVAL)
+    stream_progress = _should_stream_progress()
+
+    started = time.monotonic()
+    last_progress = started
+    total_bytes = 0
+    chunks: list[bytes] = []
+
     if requests is not None:
-        resp = requests.get(
+        with requests.get(
             url,
             params=params,
             headers=headers,
             cookies={"SWID": swid, "espn_s2": espn_s2},
-            timeout=(20, 180),
-        )
-        if resp.status_code >= 400:
-            # 转成 urllib 的 HTTPError，让调用方沿用同一套 401/403/404 分类
-            raise urllib.error.HTTPError(
-                url, resp.status_code, resp.reason or "", cast(Any, resp.headers), None
-            )
-        return resp.content
+            timeout=(connect_timeout, read_timeout),
+            stream=True,
+        ) as resp:
+            if resp.status_code >= 400:
+                # 转成 urllib 的 HTTPError，让调用方沿用同一套 401/403/404/429 分类
+                raise urllib.error.HTTPError(
+                    url, resp.status_code, resp.reason or "", cast(Any, resp.headers), None
+                )
+            for chunk in resp.iter_content(chunk_size=_STREAM_CHUNK_SIZE):
+                if chunk:
+                    chunks.append(chunk)
+                    total_bytes += len(chunk)
+                now = time.monotonic()
+                elapsed = now - started
+                if total_timeout > 0 and elapsed > total_timeout:
+                    raise EspnFetchTimeoutError(
+                        f"ESPN 响应总耗时超过 {total_timeout:.0f}s"
+                        f"（已接收 {total_bytes / 1024:.1f} KB），主动断开连接以重试"
+                    )
+                if stream_progress and now - last_progress >= progress_interval:
+                    _emit_espn_progress(total_bytes, elapsed)
+                    last_progress = now
+        return b"".join(chunks)
 
     body = urllib.parse.urlencode(params)
     req = urllib.request.Request(
         url + "?" + body,
         headers=dict(headers, **{"Cookie": "SWID=%s; espn_s2=%s" % (swid, espn_s2)}),
     )
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        raw = resp.read()
+    with urllib.request.urlopen(req, timeout=read_timeout) as resp:
+        while True:
+            chunk = resp.read(_STREAM_CHUNK_SIZE)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total_bytes += len(chunk)
+            now = time.monotonic()
+            elapsed = now - started
+            if total_timeout > 0 and elapsed > total_timeout:
+                raise EspnFetchTimeoutError(
+                    f"ESPN 响应总耗时超过 {total_timeout:.0f}s"
+                    f"（已接收 {total_bytes / 1024:.1f} KB），主动断开连接以重试"
+                )
+            if stream_progress and now - last_progress >= progress_interval:
+                _emit_espn_progress(total_bytes, elapsed)
+                last_progress = now
         declared = resp.headers.get("Content-Length")
         encoding = (resp.headers.get("Content-Encoding") or "").lower()
+    raw = b"".join(chunks)
     if declared and declared.isdigit() and len(raw) != int(declared):
         raise OSError("响应长度不完整：收到 %d 字节，声明 %s 字节" % (len(raw), declared))
     if "gzip" in encoding:

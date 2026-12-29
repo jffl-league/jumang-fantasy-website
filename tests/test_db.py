@@ -382,6 +382,57 @@ class TestJfflDb(unittest.TestCase):
                     assert fast_tag is not None
                     self.assertEqual(fast_tag[1], raw_digest)
 
+    def test_ingest_selective_leagues_and_skip_atlas(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ws"
+            db_path = Path(tmp) / "partial.db"
+            _build_synthetic_workspace(root)
+
+            # Only ingest elite, skip rookie & atlas
+            res_one = ingest_workspace(
+                root, db_path=db_path, leagues=["elite"], include_atlas=False
+            )
+            self.assertEqual(res_one["leagues"], ["elite"])
+            self.assertTrue(res_one["atlasSkipped"])
+            self.assertIsNone(res_one["atlasSeason"])
+
+            with JfflStore(db_path) as store:
+                self.assertIsNotNone(store.get_document("elite", "league"))
+                self.assertIsNone(store.get_document("rookie", "league"))
+                self.assertEqual(store.count_atlas_players(2026), 0)
+
+            # Finalize shared/atlas only (empty leagues list)
+            res_atlas = ingest_workspace(root, db_path=db_path, leagues=[], include_atlas=True)
+            self.assertEqual(res_atlas["leagues"], [])
+            self.assertFalse(res_atlas["atlasSkipped"])
+            self.assertEqual(res_atlas["atlasPlayers"], 3)
+            with JfflStore(db_path) as store:
+                self.assertIsNone(store.get_document("rookie", "league"))
+                self.assertEqual(store.count_atlas_players(2026), 3)
+
+            # CLI --league + --skip-atlas
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = cli_main(
+                    [
+                        "db",
+                        "ingest",
+                        "--root",
+                        str(root),
+                        "--db",
+                        str(db_path),
+                        "--league",
+                        "rookie",
+                        "--skip-atlas",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(out.getvalue())
+            self.assertEqual(payload["leagues"], ["rookie"])
+            self.assertTrue(payload["atlasSkipped"])
+            with JfflStore(db_path) as store:
+                self.assertIsNotNone(store.get_document("rookie", "league"))
+
 
 if __name__ == "__main__":
     unittest.main()

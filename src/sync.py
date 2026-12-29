@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -50,9 +50,51 @@ def _sync_progress(msg: str) -> None:
     sys.stderr.flush()
 
 
+def _describe_step_cmd(cmd: list[str]) -> str:
+    """从子命令参数提取简洁可读的步骤标签，供心跳提示使用。"""
+    league: str | None = None
+    for idx, token in enumerate(cmd):
+        if token == "--league" and idx + 1 < len(cmd):
+            league = cmd[idx + 1]
+            break
+        if token.startswith("--league="):
+            league = token.split("=", 1)[1]
+            break
+    label = "step"
+    if len(cmd) >= 4 and cmd[1] == "-m" and cmd[2] == "src.cli":
+        sub = cmd[3]
+        if sub == "atlas" and len(cmd) >= 5:
+            label = f"atlas {cmd[4]}"
+        elif sub == "db" and len(cmd) >= 5:
+            label = f"db {cmd[4]}"
+        else:
+            label = sub
+    elif any("build-long.cjs" in part for part in cmd):
+        label = "build-long.cjs"
+    elif cmd:
+        label = Path(cmd[0]).name
+    return f"{label} [{league}]" if league else label
+
+
+def _heartbeat_interval_sec() -> float:
+    raw = os.environ.get("JFFL_HEARTBEAT_SEC")
+    if raw is None or not raw.strip():
+        return 10.0
+    try:
+        return float(raw.strip())
+    except ValueError:
+        return 10.0
+
+
 def default_step_runner(cmd: list[str], cwd: Path) -> tuple[int, str, str]:
-    """执行子命令并返回 (returncode, stdout, stderr)；交互终端或显式开关下实时透传 stderr。"""
+    """执行子命令并返回 (returncode, stdout, stderr)；交互终端或显式开关下实时透传 stderr 与心跳。"""
     stream_stderr = sys.stderr.isatty() or os.environ.get("JFFL_STREAM_PROGRESS") == "1"
+    hb_sec = _heartbeat_interval_sec() if stream_stderr else 0.0
+    label = _describe_step_cmd(cmd)
+    started = time.monotonic()
+    last_activity = [started]
+    stop_event = threading.Event()
+
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),
@@ -68,16 +110,107 @@ def default_step_runner(cmd: list[str], cwd: Path) -> tuple[int, str, str]:
             return
         for line in proc.stderr:
             stderr_lines.append(line)
+            last_activity[0] = time.monotonic()
             if stream_stderr:
                 sys.stderr.write(line)
                 sys.stderr.flush()
 
+    def _heartbeat() -> None:
+        wait_step = min(1.0, max(0.05, hb_sec))
+        while not stop_event.wait(timeout=wait_step):
+            now = time.monotonic()
+            if now - last_activity[0] >= hb_sec:
+                ts = datetime.now(BJT).strftime("%H:%M:%S")
+                elapsed = now - started
+                sys.stderr.write(f"[ALIVE {ts}] {label} 仍在运行中...（已耗时 {elapsed:.0f}s）\n")
+                sys.stderr.flush()
+                last_activity[0] = now
+
     t_err = threading.Thread(target=_pump_stderr, daemon=True)
     t_err.start()
-    stdout_text = proc.stdout.read() if proc.stdout is not None else ""
-    t_err.join()
-    rc = proc.wait()
+    t_hb: threading.Thread | None = None
+    if hb_sec > 0:
+        t_hb = threading.Thread(target=_heartbeat, daemon=True)
+        t_hb.start()
+    try:
+        stdout_text = proc.stdout.read() if proc.stdout is not None else ""
+        t_err.join()
+        rc = proc.wait()
+    finally:
+        stop_event.set()
+        if t_hb is not None:
+            t_hb.join(timeout=1.0)
     return rc, stdout_text or "", "".join(stderr_lines)
+
+
+def ingest_sync_dbs(
+    root: Path,
+    db_paths: Sequence[Path],
+    *,
+    leagues: Sequence[str] | None = None,
+    include_atlas: bool = True,
+    force: bool = False,
+    quiet: bool = False,
+    label: str = "",
+) -> dict[str, Any]:
+    """将指定联盟（或共享文档/图鉴）幂等写入一个或多个 SQLite 数据库。"""
+    from src.db.ingest import ingest_workspace
+
+    deduped: list[Path] = []
+    seen: set[Path] = set()
+    for raw_path in db_paths:
+        resolved = raw_path.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            deduped.append(resolved)
+
+    t0 = time.monotonic()
+    updated: list[str] = []
+    skipped: list[str] = []
+    errors: dict[str, str] = {}
+    tag = f"[{label}] " if label else ""
+
+    for db_path in deduped:
+        if not force and db_path.is_file():
+            skipped.append(db_path.name)
+            continue
+        try:
+            ingest_workspace(
+                root,
+                db_path=db_path,
+                leagues=leagues,
+                include_atlas=include_atlas,
+            )
+            updated.append(db_path.name)
+        except Exception as exc:
+            errors[db_path.name] = f"{type(exc).__name__}: {exc}"
+
+    dur = round(time.monotonic() - t0, 2)
+    if errors:
+        status = "INGEST_WARN"
+        if not quiet:
+            _sync_progress(f"[WARN] {tag}数据库入库部分失败 ({dur:.2f}s): {errors}")
+    elif updated:
+        status = "INGESTED"
+        if not quiet:
+            _sync_progress(
+                f"[SYNC] {tag}已立即写入数据库 ({', '.join(updated)}, {dur:.2f}s)，前台立即可见"
+            )
+    else:
+        status = "NO_CHANGE"
+        if not quiet:
+            _sync_progress(f"[SYNC] {tag}无变更且数据库已存在，跳过入库 ({', '.join(skipped)})")
+
+    result: dict[str, Any] = {
+        "status": status,
+        "exitCode": 0 if not errors else 1,
+        "updated": updated,
+        "skipped": skipped,
+        "durationSec": dur,
+    }
+    if errors:
+        result["errors"] = errors
+    return result
 
 
 def cli_cmd(subcmd: str, *extra: str) -> list[str]:
@@ -540,6 +673,19 @@ def run_single_sync(
             elif not args.dry_run and "BUILT " in out:
                 changed = True
 
+    # 4.5 单盟即时入库（当直接以单盟模式传入 --ingest-db 时）
+    ingest_db_args = [Path(p) for p in (getattr(args, "ingest_db", None) or [])]
+    if ingest_db_args and not args.dry_run:
+        steps["ingest"] = ingest_sync_dbs(
+            root,
+            ingest_db_args,
+            leagues=[ctx.slug],
+            include_atlas=False,
+            force=changed,
+            quiet=bool(args.json_only),
+            label=ctx.slug,
+        )
+
     # 5. 可选 zip 打包
     if args.pack and not args.dry_run:
         rc, pack_info = run_pack_step(root, runner)
@@ -643,6 +789,12 @@ def main(argv: list[str] | None = None) -> int:
         "--write-status",
         action="store_true",
         help="数据变更或失败时更新 preview-fusion/data/sync-status.json 只读状态快照",
+    )
+    ap.add_argument(
+        "--ingest-db",
+        action="append",
+        default=[],
+        help="每完成一个联盟即刻幂等写入目标 SQLite 数据库（可重复传入，例如 prod.db 与 dev.db）",
     )
     ap.add_argument(
         "--league-jitter-min",

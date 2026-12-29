@@ -56,6 +56,7 @@ def run_multi_sync(
     """按配置清单依次同步所有已启用联盟，统一刷新 leagues.json 并执行单次打包与部署。"""
     from src.sync import (
         _sync_progress,
+        ingest_sync_dbs,
         run_atlas_step,
         run_deploy_step,
         run_nflverse_prefetch_step,
@@ -126,6 +127,7 @@ def run_multi_sync(
     jitter_min = float(getattr(args, "league_jitter_min", 0.0) or 0.0)
     jitter_max = float(getattr(args, "league_jitter_max", 0.0) or 0.0)
     jitter_rng = rng or random.Random()
+    ingest_dbs = [Path(p) for p in (getattr(args, "ingest_db", None) or [])]
     circuit_breaker: dict[str, Any] = {"tripped": False, "reason": None, "league": None}
     fetched_active_count = 0
     last_post_fetch_elapsed = 0.0
@@ -161,10 +163,12 @@ def run_multi_sync(
                 wait_sec = max(0.0, target_wait - last_post_fetch_elapsed)
                 if wait_sec > 0.05:
                     if not json_only:
-                        say(
+                        wait_msg = (
                             f"[ALL] 风控错峰：已间隔 {last_post_fetch_elapsed:.1f}s，"
                             f"补足等待 {wait_sec:.1f}s 后抓取下一盟 ({slug})..."
                         )
+                        say(wait_msg)
+                        _sync_progress(f"[WAIT] {wait_msg}")
                     sleep_fn(wait_sec)
                 elif not json_only and target_wait > 0:
                     say(
@@ -182,6 +186,7 @@ def run_multi_sync(
                     "pack": False,
                     "deploy": False,
                     "summary_json": None,
+                    "ingest_db": [],
                 }
             )
             league_t0 = mono_clock()
@@ -194,8 +199,21 @@ def run_multi_sync(
                 on_before_pbp=_on_before_pbp,
                 shared_public_file=shared_public_file,
             )
+            league_changed = bool(res.get("changed"))
+            league_steps = dict(res.get("steps") or {})
+            if rc == 0 and not dry_run and ingest_dbs:
+                ingest_info = ingest_sync_dbs(
+                    root,
+                    ingest_dbs,
+                    leagues=[slug],
+                    include_atlas=False,
+                    force=league_changed,
+                    quiet=json_only,
+                    label=slug,
+                )
+                league_steps["ingest"] = ingest_info
             league_elapsed = max(0.0, mono_clock() - league_t0)
-            fetch_step = (res.get("steps") or {}).get("fetch")
+            fetch_step = league_steps.get("fetch")
             if isinstance(fetch_step, dict):
                 fetch_dur = float(fetch_step.get("durationSec") or 0.0)
                 last_post_fetch_elapsed = max(0.0, league_elapsed - fetch_dur)
@@ -203,7 +221,6 @@ def run_multi_sync(
                 last_post_fetch_elapsed = 0.0
 
             fetched_active_count += 1
-            league_changed = bool(res.get("changed"))
             any_changed = any_changed or league_changed
             active_results.append((slug, rc, res))
             if rc != 0:
@@ -213,7 +230,7 @@ def run_multi_sync(
                 "exitCode": rc,
                 "changed": league_changed,
                 "durationSec": res.get("durationSec"),
-                "steps": res.get("steps") or {},
+                "steps": league_steps,
             }
             trip_reason = _detect_circuit_breaker_reason(rc, res)
             if trip_reason:
@@ -240,6 +257,7 @@ def run_multi_sync(
         res.get("status") == "SKIP_OUTSIDE_WINDOW" for _, _, res in active_results
     )
 
+    atlas_changed = False
     if not skip_atlas:
         if dry_run:
             steps["atlas"] = {"status": "SKIPPED_DRY_RUN", "exitCode": 0}
@@ -261,6 +279,19 @@ def run_multi_sync(
             steps["atlas"] = atlas_info
             if atlas_changed:
                 any_changed = True
+
+    if ingest_dbs and not dry_run and not all_active_failed:
+        any_missing = any(not p.is_file() for p in ingest_dbs)
+        if manifest_status == "BUILT" or atlas_changed or any_missing:
+            steps["ingest"] = ingest_sync_dbs(
+                root,
+                ingest_dbs,
+                leagues=(None if any_missing else []),
+                include_atlas=True,
+                force=True,
+                quiet=json_only,
+                label="manifest/atlas",
+            )
 
     pack_rc = 0
     deploy_rc = 0

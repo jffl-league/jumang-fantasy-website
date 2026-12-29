@@ -947,6 +947,148 @@ class TestCliAndSync(unittest.TestCase):
             self.assertEqual(fetch_cmd[fetch_cmd.index("--checkpoint") + 1], "F")
             self.assertEqual(build_cmd[build_cmd.index("--checkpoint") + 1], "F")
 
+    def test_default_step_runner_emits_alive_heartbeat_to_stderr_only(self) -> None:
+        import os
+        import sys
+        from unittest import mock
+
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with (
+            mock.patch.dict(
+                os.environ,
+                {"JFFL_STREAM_PROGRESS": "1", "JFFL_HEARTBEAT_SEC": "0.05"},
+                clear=False,
+            ),
+            contextlib.redirect_stdout(out_buf),
+            contextlib.redirect_stderr(err_buf),
+        ):
+            rc, out, _err = sync.default_step_runner(
+                [sys.executable, "-c", "import time; time.sleep(0.18); print('SYNC_RESULT {}')"],
+                Path.cwd(),
+            )
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), "SYNC_RESULT {}")
+        self.assertEqual(out_buf.getvalue(), "")
+        self.assertIn("[ALIVE ", err_buf.getvalue())
+        self.assertIn("仍在运行中", err_buf.getvalue())
+
+    def test_sync_all_leagues_ingests_per_league_before_next_league_starts(self) -> None:
+        from src.db.store import JfflStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_two_league_workspace(root, rookie_enabled=True)
+            prod_db = root / "data" / "prod.db"
+            dev_db = root / "data" / "dev.db"
+            # Write valid minimal league.json files for both leagues
+            elite_dir = root / "preview-fusion" / "data"
+            rookie_dir = root / "preview-fusion" / "data" / "rookie"
+            elite_dir.mkdir(parents=True, exist_ok=True)
+            rookie_dir.mkdir(parents=True, exist_ok=True)
+            (elite_dir / "league.json").write_text(
+                json.dumps({"season": 2026, "week": 16, "leagueId": 1}),
+                encoding="utf-8",
+            )
+            (rookie_dir / "league.json").write_text(
+                json.dumps({"season": 2026, "week": 16, "leagueId": 2}),
+                encoding="utf-8",
+            )
+            elite_in_db_when_rookie_started: list[bool] = []
+
+            def _runner(cmd, _cwd):
+                sub = cmd[cmd.index("src.cli") + 1] if "src.cli" in cmd else ""
+                league = cmd[cmd.index("--league") + 1] if "--league" in cmd else ""
+                if sub == "fetch" and league == "rookie":
+                    if prod_db.is_file():
+                        with JfflStore(prod_db) as store:
+                            elite_in_db_when_rookie_started.append(
+                                store.get_document("elite", "league") is not None
+                            )
+                    else:
+                        elite_in_db_when_rookie_started.append(False)
+                    return 6, 'SYNC_RESULT {"status": "NETWORK_ERROR"}\n', ""
+                if sub == "fetch":
+                    return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "F"}\n', ""
+                if sub == "build":
+                    return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+
+            out_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf):
+                rc = sync.run_sync(
+                    _make_args(
+                        root,
+                        all_leagues=True,
+                        skip_pbp=True,
+                        skip_long=True,
+                        skip_atlas=True,
+                        ingest_db=[str(prod_db), str(dev_db)],
+                    ),
+                    runner=_runner,
+                )
+            # Rookie failed -> PARTIAL_FAILED, but elite MUST already be in prod.db & dev.db
+            self.assertEqual(rc, 6)
+            self.assertEqual(elite_in_db_when_rookie_started, [True])
+            res = _last_sync_result(out_buf.getvalue())
+            self.assertEqual(res["status"], "PARTIAL_FAILED")
+            self.assertEqual(res["leagues"]["elite"]["steps"]["ingest"]["status"], "INGESTED")
+            for db_path in (prod_db, dev_db):
+                with JfflStore(db_path) as store:
+                    self.assertIsNotNone(store.get_document("elite", "league"))
+                    self.assertIsNone(store.get_document("rookie", "league"))
+
+    def test_single_sync_ingest_db_skips_when_no_change_and_db_exists(self) -> None:
+        from src.db.store import JfflStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "preview-fusion" / "data"
+            data_dir.mkdir(parents=True, exist_ok=True)
+            (data_dir / "league.json").write_text(
+                json.dumps({"season": 2026, "week": 16, "leagueId": 1}),
+                encoding="utf-8",
+            )
+            db_path = root / "data" / "single.db"
+
+            def _runner_built(cmd, _cwd):
+                sub = cmd[cmd.index("src.cli") + 1] if "src.cli" in cmd else ""
+                if sub == "fetch":
+                    return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "F"}\n', ""
+                if sub == "build":
+                    return 0, 'SYNC_RESULT {"status": "BUILT"}\n', ""
+                return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+
+            out1 = io.StringIO()
+            with contextlib.redirect_stdout(out1):
+                rc1 = sync.run_sync(
+                    _make_args(root, skip_pbp=True, skip_long=True, ingest_db=[str(db_path)]),
+                    runner=_runner_built,
+                )
+            self.assertEqual(rc1, 0)
+            self.assertEqual(
+                _last_sync_result(out1.getvalue())["steps"]["ingest"]["status"], "INGESTED"
+            )
+            with JfflStore(db_path) as store:
+                self.assertIsNotNone(store.get_document("elite", "league"))
+
+            def _runner_noop(cmd, _cwd):
+                sub = cmd[cmd.index("src.cli") + 1] if "src.cli" in cmd else ""
+                if sub == "fetch":
+                    return 0, 'SYNC_RESULT {"status": "FETCHED", "checkpoint": "F"}\n', ""
+                return 0, 'SYNC_RESULT {"status": "NO_CHANGE"}\n', ""
+
+            out2 = io.StringIO()
+            with contextlib.redirect_stdout(out2):
+                rc2 = sync.run_sync(
+                    _make_args(root, skip_pbp=True, skip_long=True, ingest_db=[str(db_path)]),
+                    runner=_runner_noop,
+                )
+            self.assertEqual(rc2, 0)
+            self.assertEqual(
+                _last_sync_result(out2.getvalue())["steps"]["ingest"]["status"], "NO_CHANGE"
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

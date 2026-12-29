@@ -637,7 +637,11 @@ def _run_staged_panel_pbp_pipeline(
         "--skip-long",
         "--skip-atlas",
         "--json-only",
+        "--ingest-db",
+        str(db_path),
     ]
+    if mirror_db_path is not None and mirror_db_path != db_path:
+        panel_cmd.extend(["--ingest-db", str(mirror_db_path)])
     if checkpoint:
         panel_cmd.extend(["--checkpoint", checkpoint])
 
@@ -825,7 +829,11 @@ def run_prod_sync_pipeline(
             "--write-status",
             "--skip-long",
             "--json-only",
+            "--ingest-db",
+            str(db_path),
         ]
+        if mirror_db_path is not None and mirror_db_path != db_path:
+            cmd.extend(["--ingest-db", str(mirror_db_path)])
         if skip_pbp:
             cmd.append("--skip-pbp")
         if skip_atlas:
