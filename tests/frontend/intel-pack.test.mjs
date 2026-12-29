@@ -118,20 +118,34 @@ test('compileIntelMarkdown enforces mutual exclusion, custom depths, and size gu
     positions: { RB: { enabled: true, depth: 'ALL' } },
   });
   assert.match(lineup.markdown, /Mode=A\(lineup\)/);
-  assert.match(lineup.markdown, /TASK:/);
+  assert.doesNotMatch(lineup.markdown, /TASK:/);
+  assert.doesNotMatch(lineup.markdown, /AI_RULE:/);
   assert.match(lineup.markdown, /数据快照时间：/);
-  assert.match(lineup.markdown, /## 0\. Glossary & Guardrails/);
-  assert.match(lineup.markdown, /## 1\. Scoring Rules \(69\/69 Items/);
+  assert.match(lineup.markdown, /## 0\. Glossary & Scope/);
+  assert.match(lineup.markdown, /Scope:/);
+  assert.match(
+    lineup.markdown,
+    /FORMAT: Teams=16 Div=4 Reg=14W Playoffs=Top7\(reseed\) Relegation=Bottom4\(drop3\)/
+  );
+  assert.match(lineup.markdown, /## 1\. League Format & Scoring Rules \(69\/69 Items/);
+  assert.match(lineup.markdown, /PPG\(25-90\)/);
+  assert.match(lineup.markdown, /\d+(?:\.\d+)?\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)/);
+  assert.match(lineup.markdown, /Pts [\d.-]+\/Proj [\d.-]+/);
+  assert.match(lineup.markdown, /Δ[+-]?[\d.]+/);
+  assert.match(lineup.markdown, /\|(?:DE|DT|EDGE|CB|S)\|/);
+  assert.match(lineup.markdown, /Rk\|Team\|W-L-T\|PF\|PA\|ExpW\|PO%\|St/);
   assert.doesNotMatch(lineup.markdown, /## 4\. Occupied Blacklist/);
   assert.doesNotMatch(lineup.markdown, /## 5\. Available Pools/);
 
-  // Mode A: waiver includes blacklist + all 9 pools + task prompt
+  // Mode A: waiver includes blacklist + all 9 pools without prompt bloat
   const waiver = IntelCompiler.compileIntelMarkdown(facts, {
     teamId: sampleTeam.id,
     mode: 'preset',
     presetId: 'waiver',
   });
   assert.match(waiver.markdown, /Mode=A\(waiver\)/);
+  assert.doesNotMatch(waiver.markdown, /TASK:/);
+  assert.doesNotMatch(waiver.markdown, /AI_RULE:/);
   assert.match(waiver.markdown, /## 4\. Occupied Blacklist/);
   assert.match(waiver.markdown, /## 5\. Available Pools/);
   assert.match(waiver.markdown, /POOL_DST\(/);
@@ -150,6 +164,7 @@ test('compileIntelMarkdown enforces mutual exclusion, custom depths, and size gu
   });
   assert.match(custom.markdown, /Mode=B\(custom\)/);
   assert.doesNotMatch(custom.markdown, /TASK:/);
+  assert.doesNotMatch(custom.markdown, /AI_RULE:/);
   assert.doesNotMatch(custom.markdown, /## 3\. League Standings/);
   assert.match(custom.markdown, /## 4\. Occupied Blacklist/);
   assert.match(custom.markdown, /RB=Top5, D\/ST=ALL/);

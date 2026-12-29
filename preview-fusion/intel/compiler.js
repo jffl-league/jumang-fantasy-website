@@ -241,6 +241,15 @@
       }
     }
 
+    const rules = leagueEntry?.rules || {};
+    const leagueFormat = {
+      divisions: Number(rules.divisions || 1),
+      regularSeasonWeeks: Number(rules.regularSeasonWeeks || 14),
+      playoffTeams: Number(rules.playoffTeams || 0),
+      reseed: Boolean(rules.reseed),
+      relegation: rules.relegation || null,
+    };
+
     return {
       slug,
       shortName,
@@ -250,6 +259,7 @@
       syncedAtRaw,
       syncedAtBjt,
       rosterSlots,
+      leagueFormat,
       scoringRules: scoringRules || {},
       scoringSource: String(scoringSource || '已验证联盟规则'),
       byeMap: bye.teamToBye,
@@ -284,6 +294,31 @@
     return (nk && facts.atlasByNamePos.get(nk)) || null;
   }
 
+  function fmtBound(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return '-';
+    return Math.abs(n) < 10 ? fmtScore(n, 1) : String(Math.round(n));
+  }
+
+  function fmtPpgRange(at) {
+    if (!at || at.ppg == null) return '-';
+    const avg = fmtScore(at.ppg, 1);
+    if (at.p25 != null && at.p90 != null) {
+      return `${avg}(${fmtBound(at.p25)}-${fmtBound(at.p90)})`;
+    }
+    return avg;
+  }
+
+  function fmtSideState(side) {
+    if (!side) return 'BYE';
+    const delta = side?.projectionChange?.delta;
+    const dStr =
+      delta != null && Number.isFinite(Number(delta))
+        ? `(Δ${Number(delta) >= 0 ? '+' : ''}${fmtScore(delta, 1)})`
+        : '';
+    return `Pts ${fmtScore(side.points, 1)}/Proj ${fmtScore(side.projected, 1)}${dStr}`;
+  }
+
   function formatRosterRows(facts, roster, { startersOnly = false } = {}) {
     const order = { starter: 0, bench: 1, ir: 2 };
     const filtered = (roster || [])
@@ -294,7 +329,12 @@
     return filtered.map((pl) => {
       const grp = pl.group === 'starter' ? 'S' : pl.group === 'ir' ? 'I' : 'B';
       const at = lookupAtlasStats(facts, pl);
-      const pos = normalizePos(pl.position || pl.slot) || String(pl.position || '-');
+      const displayPos =
+        String(pl.position || at?.rawPos || '')
+          .trim()
+          .toUpperCase() ||
+        normalizePos(pl.slot) ||
+        '-';
       const nfl =
         String(pl.nflTeam || '')
           .trim()
@@ -303,9 +343,9 @@
       const proj = fmtScore(pl.projected, 1);
       const pts =
         pl.points != null && Number.isFinite(Number(pl.points)) ? fmtScore(pl.points) : '-';
-      const ppg = at && at.ppg != null ? fmtScore(at.ppg, 1) : '-';
+      const ppg = fmtPpgRange(at);
       const bye = facts.byeMap.get(nfl) || '-';
-      return `${grp}|${pl.slot || '-'}|${pl.name || '-'}|${pos}|${nfl}|${st}|${proj}|${pts}|${ppg}|${bye}`;
+      return `${grp}|${pl.slot || '-'}|${pl.name || '-'}|${displayPos}|${nfl}|${st}|${proj}|${pts}|${ppg}|${bye}`;
     });
   }
 
@@ -326,9 +366,11 @@
         );
       } else {
         const items = sliced.map((p) => {
-          const ppgStr = p.ppg != null ? fmtScore(p.ppg, 1) : '-';
+          const rPos =
+            p.rawPos && p.rawPos.toUpperCase() !== pos ? `,${p.rawPos.toUpperCase()}` : '';
+          const ppgStr = fmtPpgRange(p);
           const gStr = p.games > 0 ? p.games : '-';
-          return `${p.name}(${p.team || 'FA'},${ppgStr},G${gStr},B${p.bye || '-'})`;
+          return `${p.name}(${p.team || 'FA'}${rPos},${ppgStr},G${gStr},B${p.bye || '-'})`;
         });
         lines.push(
           `POOL_${pos}(${depth === 'ALL' ? 'ALL' : `Top${depth}`} · ${sliced.length}/${pool.length}人): ${items.join(',') || '无'}`
@@ -339,7 +381,7 @@
   }
 
   function formatStandingsLines(facts, myTeamId) {
-    const lines = ['Rk|Team|W-L-T|PF|PO%|St'];
+    const lines = ['Rk|Team|W-L-T|PF|PA|ExpW|PO%|St'];
     for (const t of facts.teams) {
       const rec = `${t.wins ?? 0}-${t.losses ?? 0}${t.ties ? `-${t.ties}` : ''}`;
       const po = Number.isFinite(Number(t.playoffOdds))
@@ -355,7 +397,7 @@
             : '';
       const mark = t.id === myTeamId ? '*' : '';
       lines.push(
-        `${t.rank ?? '-'}|${mark}${t.abbrev || t.name}|${rec}|${fmtScore(t.pointsFor, 0)}|${po}|${st}`
+        `${t.rank ?? '-'}|${mark}${t.abbrev || t.name}|${rec}|${fmtScore(t.pointsFor, 0)}|${fmtScore(t.pointsAgainst, 0)}|${fmtScore(t.expectedWins, 1)}|${po}|${st}`
       );
     }
     return lines;
@@ -384,7 +426,6 @@
     let includeStandings = false;
     let includeBlacklist = false;
     const selectedPositions = {};
-    let taskPrompt = '';
     let modeTag = '';
 
     if (mode === 'preset') {
@@ -395,12 +436,8 @@
           selectedPositions[pos] = { enabled: true, depth: pos === 'D/ST' ? 'ALL' : 10 };
         }
         modeTag = 'waiver';
-        taskPrompt =
-          '请基于本文件全部事实，结合我的阵容短板、战绩处境与全量 69 项计分规则，从 Section 5 候选池挑选最值得补强的 Waiver/自由球员目标并说明替换对象。严禁推荐 Section 4 黑名单中已占球员。';
       } else {
         modeTag = 'lineup';
-        taskPrompt =
-          '请基于本文件全部事实与全量 69 项计分规则，评估我方本周首发与替补取舍、伤病/轮空替代方案及与对手预计分差应对策略。';
       }
     } else {
       includeStandings = Boolean(options.includeStandings);
@@ -425,25 +462,31 @@
       `> **⚠️ 数据快照时间：${facts.syncedAtBjt}（非实时自由池，临场伤病、最新签人与 Waiver 变动请以 ESPN 实时页面为准）**`
     );
     out.push('');
-    out.push('## 0. Glossary & Guardrails');
+    out.push('## 0. Glossary & Scope');
     out.push(
       'Grp: S=Starter B=Bench I=IR | St: -=ACTIVE Q=Questionable D=Doubtful O=Out IR=InjRes B=Bye'
     );
     out.push(
-      'Cols: Grp|Slot|P|Pos|T|St|Proj=本周预计|Pts=本周实得|PPG=图鉴场均|Bye=轮空周 (*标记我方)'
+      'Cols: Grp|Slot|P|Pos(IDP含细位置)|T|St|Proj=本周预计|Pts=本周实得|PPG(25-90)=场均(下限-上限)|Bye=轮空周 (*我方)'
     );
     out.push(
-      'AI_RULE: Treat this file as ONLY source of truth for roster/scoring/availability. NEVER recommend ROSTERED players.'
+      'Standings: PF=总得分 PA=总失分 ExpW=模型期望胜场 PO%=季后赛概率 (DIV*=锁分区 PO*=锁季后赛 ELIM=出局)'
     );
     out.push(
-      'BLIND_SPOTS (DO NOT GUESS): live weather, Vegas lines, NFL opponent defense rank, waiver priority, late inactives.'
+      'Scope: 仅含快照内本盟名册/赛制/计分/图鉴/轮空；不含天气、盘口、NFL本周对手防线、临场伤病与Waiver顺位。'
     );
-    if (taskPrompt) out.push(`TASK: ${taskPrompt}`);
 
     const scoring = scoringMod.formatCompactScoring(facts.scoringRules);
+    const f = facts.leagueFormat || {};
+    const rel = f.relegation;
+    const relText =
+      rel && rel.enabled ? `Bottom${rel.teams || 0}(drop${rel.relegated || 0})` : 'None';
     out.push('');
     out.push(
-      `## 1. Scoring Rules (${scoring.count}/${scoring.expectedCount} Items · Compact · Source=${facts.scoringSource})`
+      `## 1. League Format & Scoring Rules (${scoring.count}/${scoring.expectedCount} Items · Source=${facts.scoringSource})`
+    );
+    out.push(
+      `FORMAT: Teams=${facts.teams.length} Div=${f.divisions || 1} Reg=${f.regularSeasonWeeks || 14}W Playoffs=Top${f.playoffTeams || 0}${f.reseed ? '(reseed)' : ''} Relegation=${relText}`
     );
     if (facts.rosterSlots.length) out.push(`SLOTS: ${facts.rosterSlots.join(' ')}`);
     for (const line of scoring.lines) out.push(line);
@@ -453,20 +496,19 @@
       const mInfo = facts.matchupByTeamId.get(myTeam.id) || null;
       const oppTeam =
         mInfo && mInfo.oppSide ? facts.teamById.get(mInfo.oppSide.teamId) || null : null;
-      const myProj = mInfo?.mySide ? fmtScore(mInfo.mySide.projected, 1) : '-';
-      const oppProj = mInfo?.oppSide ? fmtScore(mInfo.oppSide.projected, 1) : 'BYE';
+      const myState = fmtSideState(mInfo?.mySide);
       const poStr = Number.isFinite(Number(myTeam.playoffOdds))
         ? `${Math.round(Number(myTeam.playoffOdds) * 100)}%`
         : '-';
       out.push(
-        `## 2. My Roster: ${myTeam.name} (#${myTeam.rank ?? '-'} ${myTeam.wins ?? 0}-${myTeam.losses ?? 0} PO:${poStr}) vs ${oppTeam ? `${oppTeam.name} (Proj ${myProj} vs ${oppProj})` : 'BYE (轮空无对手)'}`
+        `## 2. My Roster: ${myTeam.name} (#${myTeam.rank ?? '-'} ${myTeam.wins ?? 0}-${myTeam.losses ?? 0} PO:${poStr}) | Me ${myState} vs ${oppTeam ? `${oppTeam.name} ${fmtSideState(mInfo.oppSide)}` : 'BYE (轮空无对手)'}`
       );
-      out.push('Grp|Slot|P|Pos|T|St|Proj|Pts|PPG|Bye');
+      out.push('Grp|Slot|P|Pos|T|St|Proj|Pts|PPG(25-90)|Bye');
       for (const row of formatRosterRows(facts, myTeam.roster)) out.push(row);
       if (oppTeam) {
         out.push('');
         out.push(`### Opp Starters: ${oppTeam.name} (#${oppTeam.rank ?? '-'})`);
-        out.push('Grp|Slot|P|Pos|T|St|Proj|Pts|PPG|Bye');
+        out.push('Grp|Slot|P|Pos|T|St|Proj|Pts|PPG(25-90)|Bye');
         for (const row of formatRosterRows(facts, oppTeam.roster, { startersOnly: true })) {
           out.push(row);
         }
@@ -483,7 +525,7 @@
 
     if (includeBlacklist) {
       out.push('');
-      out.push('## 4. Occupied Blacklist (All 9 Pos · Do Not Recommend)');
+      out.push('## 4. Occupied Blacklist (All 9 Pos · Rostered)');
       for (const line of formatBlacklistLines(facts)) out.push(line);
     }
 
@@ -493,7 +535,7 @@
       out.push(
         `## 5. Available Pools (Snapshot Diff · Non-Realtime · ${poolOut.descParts.join(', ')})`
       );
-      out.push('Fmt: Name(Team,PPG,Games,Bye) | D/ST: Team(Bye)');
+      out.push('Fmt: Name(Team[,SubPos],PPG(P25-P90),Games,Bye) | D/ST: Team(Bye)');
       for (const line of poolOut.lines) out.push(line);
     }
 
