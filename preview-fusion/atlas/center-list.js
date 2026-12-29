@@ -853,12 +853,13 @@
     const highlighted = opts.highlighted ? ' is-highlighted' : '';
     const isAtlas = row.status === 'atlas' && row.hasAtlas;
     const rank = isAtlas && row.atlasRank != null ? String(row.atlasRank) : '—';
-    let nameCell = `<button type="button" class="center-player-button" data-center-action="base-detail" data-center-player-id="${esc(row.playerKey)}" title="查看基础摘要（暂无球员图鉴）">${esc(row.name || '（未知球员）')}</button>`;
+    const fullNameTitle = opts.viewMode ? ` title="${esc(row.name || '（未知球员）')}"` : '';
+    let nameCell = `<button type="button" class="center-player-button" data-center-action="base-detail" data-center-player-id="${esc(row.playerKey)}" title="${opts.viewMode ? esc(row.name || '（未知球员）') : '查看基础摘要（暂无球员图鉴）'}">${esc(row.name || '（未知球员）')}</button>`;
     if (isAtlas) {
       const atlasId = row.atlasId || resolveOfficialAtlasId(row.playerKey, opts.identityIndex);
       const league = encodeURIComponent(String(opts.league || ''));
       const href = `./?league=${league}&player=${encodeURIComponent(atlasId)}`;
-      nameCell = `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.playerKey)}">${esc(row.name || '（未知球员）')}</a>`;
+      nameCell = `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.playerKey)}"${fullNameTitle}>${esc(row.name || '（未知球员）')}</a>`;
     }
     const teamTag =
       row.status === 'team_entity'
@@ -1005,11 +1006,12 @@
     const avatar = row.headshot ? `<img src="${esc(row.headshot)}" alt="" loading="lazy">` : '';
     const rank = row.rank == null ? '—' : String(row.rank);
     const posRank = row.posRank == null ? '—' : String(row.posRank);
+    const fullNameTitle = opts.viewMode ? ` title="${esc(row.name || '（未知球员）')}"` : '';
     const fixedPart =
       `<tr class="center-row${highlighted}${unranked}" data-center-row-id="${esc(row.id)}">` +
       `<td class="c-rank">${esc(rank)}</td>` +
       `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
-      `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.id)}">${esc(row.name || '（未知球员）')}</a></div></td>` +
+      `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.id)}"${fullNameTitle}>${esc(row.name || '（未知球员）')}</a></div></td>` +
       `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>`;
     if (opts.dynamicCellsHtml !== undefined) return fixedPart + opts.dynamicCellsHtml + '</tr>';
     return (
@@ -1063,6 +1065,7 @@
       comparePanel: el('center-compare-panel'),
       viewMenu: el('center-view-menu'),
       viewEditor: el('center-view-editor'),
+      scrollHint: el('center-scroll-hint'),
       th: {},
       arrow: {},
     };
@@ -1160,6 +1163,7 @@
       uiState.viewMenuOpen = false;
       uiState.viewEditor = null;
       uiState.viewEditorError = '';
+      uiState.scrollHintDismissed = false;
     }
     let viewCtxInputs = null;
     let viewCtxValue = null;
@@ -1167,6 +1171,10 @@
     let viewFocusEditorOnRender = false;
     let viewDragFieldId = '';
     let savedViewBodyOverflow = null;
+    let viewNameTipEl = null;
+    let viewNamePressTimer = null;
+    let viewNameSuppressClick = false;
+    let viewNameTipFromFocus = false;
     let compareColorSlots = {};
     let compareReturnView = null;
     let compareCtxInputs = null;
@@ -1574,6 +1582,157 @@
       );
     }
 
+    const NAME_TIP_SELECTOR = '.center-player-link, .center-player-static, .center-board-name-btn';
+
+    function setNodeClassFlag(node, name, on) {
+      if (!node || !node.classList) return;
+      if (on) {
+        if (typeof node.classList.add === 'function') node.classList.add(name);
+      } else if (typeof node.classList.remove === 'function') {
+        node.classList.remove(name);
+      }
+    }
+
+    function activeTableViewWraps() {
+      const wraps = [];
+      if (uiState.scope === SCOPE_BOARD) {
+        const boardWrap =
+          typeof rootEl.querySelector === 'function'
+            ? rootEl.querySelector('.center-board-wrap')
+            : null;
+        if (boardWrap) wraps.push(boardWrap);
+      } else if (viewTableActive() && refs.tableWrap) {
+        wraps.push(refs.tableWrap);
+      }
+      return wraps;
+    }
+
+    function updateViewScrollIndicators() {
+      if (!viewEnabled) return;
+      let anyScrollable = false;
+      for (const wrap of activeTableViewWraps()) {
+        const sw = Number(wrap.scrollWidth) || 0;
+        const cw = Number(wrap.clientWidth) || 0;
+        const sl = Number(wrap.scrollLeft) || 0;
+        const scrollable = sw > cw + 1;
+        if (scrollable) anyScrollable = true;
+        setNodeClassFlag(wrap, 'is-h-scrollable', scrollable);
+        setNodeClassFlag(wrap, 'can-scroll-left', scrollable && sl > 2);
+        setNodeClassFlag(wrap, 'can-scroll-right', scrollable && sl + cw < sw - 2);
+        if (!wrap.__jfflTableViewScrollBound && typeof wrap.addEventListener === 'function') {
+          wrap.__jfflTableViewScrollBound = true;
+          wrap.addEventListener('scroll', onTableViewScroll, { passive: true });
+        }
+      }
+      if (refs.scrollHint) {
+        refs.scrollHint.hidden = !(anyScrollable && !uiState.scrollHintDismissed);
+      }
+    }
+
+    function onTableViewScroll(event) {
+      const wrap = event && event.currentTarget;
+      if (wrap && Number(wrap.scrollLeft) > 8) uiState.scrollHintDismissed = true;
+      if (!viewNameTipFromFocus) hideViewNameTip();
+      updateViewScrollIndicators();
+    }
+
+    function onTableViewportResize() {
+      hideViewNameTip();
+      updateViewScrollIndicators();
+    }
+
+    function isNameTruncated(node) {
+      if (!node || typeof node.getBoundingClientRect !== 'function') return false;
+      const sw = Number(node.scrollWidth);
+      const cw = Number(node.clientWidth);
+      return Number.isFinite(sw) && Number.isFinite(cw) && sw > cw + 1;
+    }
+
+    function hideViewNameTip() {
+      if (viewNamePressTimer) {
+        clearTimeout(viewNamePressTimer);
+        viewNamePressTimer = null;
+      }
+      viewNameTipFromFocus = false;
+      if (viewNameTipEl) {
+        viewNameTipEl.hidden = true;
+        viewNameTipEl.textContent = '';
+      }
+    }
+
+    function showViewNameTip(target) {
+      if (!isNameTruncated(target)) return;
+      const text = String(target.textContent || '').trim();
+      if (!text) return;
+      if (!viewNameTipEl && typeof doc.createElement === 'function') {
+        const tip = doc.createElement('div');
+        tip.id = 'center-name-tip';
+        tip.className = 'center-name-tip';
+        tip.setAttribute('role', 'tooltip');
+        tip.hidden = true;
+        if (doc.body && typeof doc.body.appendChild === 'function') doc.body.appendChild(tip);
+        viewNameTipEl = tip;
+      }
+      if (!viewNameTipEl) return;
+      viewNameTipEl.textContent = text;
+      viewNameTipEl.hidden = false;
+      const rect = target.getBoundingClientRect();
+      const vw = Number(root.innerWidth) || 0;
+      const maxWidth = Math.min(260, vw ? vw - 16 : 260);
+      let left = rect.left;
+      if (vw) left = Math.max(8, Math.min(left, vw - maxWidth - 8));
+      viewNameTipEl.style.left = `${Math.round(left)}px`;
+      viewNameTipEl.style.top = `${Math.round(rect.bottom + 6)}px`;
+      viewNameTipEl.style.maxWidth = `${Math.round(maxWidth)}px`;
+    }
+
+    function cancelViewNamePress() {
+      if (viewNamePressTimer) {
+        clearTimeout(viewNamePressTimer);
+        viewNamePressTimer = null;
+      }
+    }
+
+    function onViewNamePointerDown(event) {
+      if (!viewEnabled) return;
+      const target = event && event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const node = target.closest(NAME_TIP_SELECTOR);
+      if (!node || !isNameTruncated(node)) return;
+      cancelViewNamePress();
+      viewNamePressTimer = setTimeout(() => {
+        viewNamePressTimer = null;
+        viewNameSuppressClick = true;
+        viewNameTipFromFocus = false;
+        showViewNameTip(node);
+        setTimeout(() => {
+          viewNameSuppressClick = false;
+        }, 700);
+      }, 450);
+    }
+
+    function onViewNameFocusIn(event) {
+      if (!viewEnabled) return;
+      const target = event && event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const node = target.closest(NAME_TIP_SELECTOR);
+      if (node) {
+        viewNameTipFromFocus = true;
+        showViewNameTip(node);
+      }
+    }
+
+    function onViewNameFocusOut() {
+      if (viewEnabled) hideViewNameTip();
+    }
+
+    function onViewNameLongPressClick(event) {
+      if (!viewNameSuppressClick) return;
+      viewNameSuppressClick = false;
+      if (event && typeof event.preventDefault === 'function') event.preventDefault();
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    }
+
     function lockViewBodyOverflow() {
       if (savedViewBodyOverflow === null && doc.body && doc.body.style) {
         savedViewBodyOverflow = doc.body.style.overflow || '';
@@ -1689,18 +1848,29 @@
 
     function saveScrollPosition() {
       const y = Number(root.scrollY);
-      return Number.isFinite(y) ? y : 0;
+      let x = null;
+      const wrap = activeTableViewWraps()[0] || (viewTableActive() ? refs.tableWrap : null);
+      if (wrap && Number.isFinite(Number(wrap.scrollLeft))) x = Number(wrap.scrollLeft);
+      return { y: Number.isFinite(y) ? y : 0, x };
     }
 
-    function restoreScrollPosition(y) {
-      if (Number.isFinite(y) && typeof root.scrollTo === 'function') {
-        root.scrollTo(0, y);
+    function restoreScrollPosition(pos) {
+      const y = typeof pos === 'number' ? pos : pos && pos.y;
+      const x = pos && typeof pos === 'object' ? pos.x : null;
+      if (Number.isFinite(y) && typeof root.scrollTo === 'function') root.scrollTo(0, y);
+      if (x !== null) {
+        const wrap = activeTableViewWraps()[0] || (viewTableActive() ? refs.tableWrap : null);
+        if (wrap) {
+          wrap.scrollLeft = x;
+          updateViewScrollIndicators();
+        }
       }
     }
 
     function afterActiveViewChanged(emitParams = true) {
       reconcileViewSort();
       uiState.viewMenuOpen = false;
+      uiState.scrollHintDismissed = false;
       if (emitParams) emit();
       render();
     }
@@ -1978,6 +2148,7 @@
             compareOpen: uiState.compareOpen,
             compareKey: canonicalCompareKeyOf(cmpSource),
             compared: isComparedCanonical(cmpSource),
+            viewMode: useView,
           };
           if (useView) opts.dynamicCellsHtml = dynamicCellsForRow(row);
           return base ? renderBaseRowMarkup(row, opts) : renderRowMarkup(row, opts);
@@ -2816,6 +2987,14 @@
               })
             : '';
       }
+      const prevBoardWrap =
+        typeof rootEl.querySelector === 'function'
+          ? rootEl.querySelector('.center-board-wrap')
+          : null;
+      const prevBoardScrollLeft =
+        prevBoardWrap && Number.isFinite(Number(prevBoardWrap.scrollLeft))
+          ? Number(prevBoardWrap.scrollLeft)
+          : null;
       if (panelHost) {
         panelHost.hidden = false;
         panelHost.innerHTML = boardMod.renderBoardPanel({
@@ -2844,6 +3023,10 @@
           ].sort((a, b) => a - b),
           league: latestModel?.league || '',
         });
+        if (prevBoardScrollLeft !== null && typeof rootEl.querySelector === 'function') {
+          const nextWrap = rootEl.querySelector('.center-board-wrap');
+          if (nextWrap) nextWrap.scrollLeft = prevBoardScrollLeft;
+        }
       }
       if (refs.status) {
         refs.status.textContent = latestBoardStatusText();
@@ -3255,6 +3438,7 @@
         }
         if (refs.search && refs.search.value !== uiState.query) refs.search.value = uiState.query;
         renderPanelScope(scope);
+        updateViewScrollIndicators();
         return;
       }
       if (refs.tableWrap) refs.tableWrap.hidden = false;
@@ -3368,6 +3552,7 @@
       renderBaseDetail();
       updateClearButtons(scope);
       renderCompareTray();
+      updateViewScrollIndicators();
     }
 
     function renderLoadError() {
@@ -3865,6 +4050,7 @@
     }
 
     function applyScopeChange(next) {
+      uiState.scrollHintDismissed = false;
       const previousScope = uiState.scope;
       uiState.scope = normalizeScope(next);
       uiState.viewMenuOpen = false;
@@ -4025,6 +4211,7 @@
     }
 
     function onScroll() {
+      if (viewEnabled && !viewNameTipFromFocus) hideViewNameTip();
       if (uiState.scope === SCOPE_BOARD) {
         if (
           !boardMod ||
@@ -4250,6 +4437,13 @@
       rootEl.addEventListener('dragover', onDragOver);
       rootEl.addEventListener('drop', onDrop);
       rootEl.addEventListener('dragend', onDragEnd);
+      rootEl.addEventListener('pointerdown', onViewNamePointerDown);
+      rootEl.addEventListener('pointerup', cancelViewNamePress);
+      rootEl.addEventListener('pointercancel', cancelViewNamePress);
+      rootEl.addEventListener('pointermove', cancelViewNamePress);
+      rootEl.addEventListener('focusin', onViewNameFocusIn);
+      rootEl.addEventListener('focusout', onViewNameFocusOut);
+      rootEl.addEventListener('click', onViewNameLongPressClick, true);
     }
     if (typeof doc.addEventListener === 'function') {
       doc.addEventListener('keydown', onKeydown);
@@ -4257,6 +4451,7 @@
     }
     if (typeof root.addEventListener === 'function') {
       root.addEventListener('scroll', onScroll, { passive: true });
+      if (viewEnabled) root.addEventListener('resize', onTableViewportResize, { passive: true });
     }
 
     function update(input = {}) {

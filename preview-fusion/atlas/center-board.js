@@ -554,13 +554,13 @@
       ? '<thead><tr>' +
         (compareOpen ? '<th scope="col">对比</th>' : '') +
         `<th scope="col" class="c-rank" aria-sort="${view.sortKey === 'rank' ? (view.sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" class="center-sort" data-board-action="sort" data-board-sort="rank">参考名次 K <span class="center-arrow">${arrowRank}</span></button></th>` +
-        '<th scope="col">球员</th><th scope="col">位置/资格</th>' +
+        '<th scope="col" class="c-name">球员</th><th scope="col">位置/资格</th>' +
         dynHeadCells +
         '<th scope="col">详情</th></tr></thead>'
       : '<thead><tr>' +
         (compareOpen ? '<th scope="col">对比</th>' : '') +
         `<th scope="col" aria-sort="${view.sortKey === 'rank' ? (view.sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" class="center-sort" data-board-action="sort" data-board-sort="rank">参考名次 K <span class="center-arrow">${arrowRank}</span></button></th>` +
-        '<th scope="col">球员</th><th scope="col">位置/资格</th><th scope="col">存档队码</th><th scope="col">现队码</th><th scope="col">参考轮次</th>' +
+        '<th scope="col" class="c-name">球员</th><th scope="col">位置/资格</th><th scope="col">存档队码</th><th scope="col">现队码</th><th scope="col">参考轮次</th>' +
         `<th scope="col" aria-sort="${view.sortKey === 'total' ? (view.sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" class="center-sort" data-board-action="sort" data-board-sort="total">赛季总分 <span class="center-arrow">${arrowTotal}</span></button></th>` +
         '<th scope="col">详情</th></tr></thead>';
 
