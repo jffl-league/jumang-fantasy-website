@@ -464,3 +464,99 @@ test('WB12.1B 500人榜保持默认400，范围按名次截取，搜索不越过
   assert.equal(rail[29].pick, 540);
   assert.equal(rail[29].disabled, true);
 });
+
+function previewModel(doc, extra = {}) {
+  const rows = Board.enrichRows({ rows: doc.rows || [] });
+  const view = Board.buildBoardView(rows, { range: 400 });
+  return {
+    status: 'ready',
+    doc: {
+      state: 'preview',
+      previewOnly: true,
+      availableCount: rows.length,
+      expectedCount: 500,
+      notice: '',
+      completeNotice: '',
+      ...doc,
+    },
+    view,
+    visibleRows: view.rows.slice(0, 2),
+    markers: { byIndex: new Map(), exactRanks: new Set(), active: false },
+    followList: [],
+    compareList: [],
+    compareOpen: false,
+    snake: { teams: 16, slot: 10, rounds: 21 },
+    ...extra,
+  };
+}
+
+test('WB12.1C 扩展来源说明仅在有效展示且存在 401–500 行时显示', () => {
+  const rows500 = archiveFixture(500).rows;
+  const rows400 = archiveFixture(400).rows;
+  const shown = Board.renderBoardPanel(previewModel({ rows: rows500, expectedCount: 500 }));
+  assert.match(shown, /data-extension-note="true"/);
+  assert.match(shown, /401–500名按2026年12月27日 ESPN STANDARD 排序扩展/);
+  // expectedCount=500 但实际只有前 400 行时不显示扩展说明
+  const noRows = Board.renderBoardPanel(previewModel({ rows: rows400, expectedCount: 500 }));
+  assert.doesNotMatch(noRows, /401–500名按2026年12月27日/);
+  assert.doesNotMatch(noRows, /data-board-state="empty"/);
+  // 空榜（被阻止）、加载中、错误三种状态均不显示扩展来源说明
+  const blocked = Board.renderBoardPanel({
+    status: 'ready',
+    doc: {
+      state: 'empty',
+      reason: 'reference_publish_blocked',
+      expectedCount: 500,
+      archiveTotal: 500,
+      availableCount: 0,
+      rows: [],
+      gates: { G1: { status: 'pass', reason: 'ok' } },
+    },
+  });
+  assert.match(blocked, /data-board-state="empty"/);
+  assert.doesNotMatch(blocked, /401–500名按2026年12月27日/);
+  assert.doesNotMatch(blocked, /data-extension-note/);
+  const loading = Board.renderBoardPanel({
+    status: 'loading',
+    doc: { expectedCount: 500, rows: rows500 },
+  });
+  assert.match(loading, /data-board-state="loading"/);
+  assert.doesNotMatch(loading, /401–500名按2026年12月27日/);
+  const error = Board.renderBoardPanel({
+    status: 'error',
+    doc: { expectedCount: 500, rows: rows500 },
+    error: { message: 'boom' },
+  });
+  assert.match(error, /data-board-state="error"/);
+  assert.doesNotMatch(error, /401–500名按2026年12月27日/);
+});
+
+test('WB12.1C 缺少门禁证据显示未检查或隐藏，不误报全部失败', () => {
+  const partial = Board.renderBoardPanel({
+    status: 'ready',
+    doc: {
+      state: 'empty',
+      reason: 'reference_publish_blocked',
+      gates: {
+        G1: { status: 'pass', reason: 'ok' },
+        G2: { status: 'fail', reason: '仅 0/500 行具备 published=true' },
+        G4: { reason: '缺少检查记录' },
+      },
+    },
+  });
+  assert.match(partial, /data-gate="G1" data-gate-status="pass"/);
+  assert.match(partial, /data-gate="G2" data-gate-status="fail"/);
+  assert.match(partial, /仅 0\/500 行具备 published=true/);
+  assert.match(partial, /data-gate="G3" data-gate-status="unchecked"/);
+  assert.match(partial, /G3 未检查/);
+  assert.match(partial, /data-gate="G4" data-gate-status="unchecked"/);
+  assert.match(partial, /缺少检查记录/);
+  assert.doesNotMatch(partial, /G3 未通过/);
+  // 完全没有 gates 证据时隐藏门禁块，不渲染成四项未通过。
+  const hidden = Board.renderBoardPanel({
+    status: 'ready',
+    doc: { state: 'empty', reason: 'reference_publish_blocked', gates: {} },
+  });
+  assert.doesNotMatch(hidden, /data-board-gates/);
+  assert.doesNotMatch(hidden, /未通过/);
+});

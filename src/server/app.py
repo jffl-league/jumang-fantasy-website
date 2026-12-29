@@ -91,9 +91,10 @@ def resolve_server_config(
     )
     resolved_db = db_path.resolve() if db_path is not None else default_db_path(work_root).resolve()
     resolved_site = _resolve_site_dir(work_root, site_dir)
-    resolved_env = (
-        env_name.strip() if env_name is not None else os.environ.get("JFFL_APP_ENV", "dev").strip()
-    ) or "dev"
+    raw_env = (
+        env_name.strip() if env_name is not None else os.environ.get("JFFL_APP_ENV", "").strip()
+    )
+    resolved_env = raw_env or "dev"
     default_league = get_default_league_slug(work_root)
     if auto_sync is not None:
         resolved_auto_sync = auto_sync
@@ -129,6 +130,15 @@ def resolve_server_config(
     # 仅配置 base_list_dir 不等于启用，避免隐式改变既有 B.4 行为。
     core_enabled_raw = os.environ.get("JFFL_CORE_ROSTER_ENABLED", "").strip().lower()
     core_roster_enabled = core_enabled_raw in ("1", "true", "yes", "on")
+    preview_flag = os.environ.get("JFFL_ARCHIVE_REFERENCE_PREVIEW", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    # 历史参考榜预览仅允许「显式识别为 dev」且开关开启；缺失环境的 legacy 默认虽然仍为 dev，
+    # 但不算显式 dev，禁止借默认值放行候选行。
+    reference_preview = preview_flag and raw_env == "dev"
     return ServerConfig(
         root=work_root,
         db_path=resolved_db,
@@ -142,8 +152,7 @@ def resolve_server_config(
         base_list_dir=base_list_dir,
         draft_data_dir=draft_data_dir,
         core_roster_enabled=core_roster_enabled,
-        reference_preview=os.environ.get("JFFL_ARCHIVE_REFERENCE_PREVIEW", "").strip().lower()
-        in ("1", "true", "yes", "on"),
+        reference_preview=reference_preview,
     )
 
 
@@ -636,7 +645,24 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
             headers={"Cache-Control": "no-store", "X-JFFL-Env": config.env_name},
         )
 
-    def _draft_json(raw_payload: dict[str, Any], etag: str | None, request: Request) -> Response:
+    def _draft_json(
+        raw_payload: dict[str, Any],
+        etag: str | None,
+        request: Request,
+        *,
+        no_store: bool = False,
+    ) -> Response:
+        if no_store:
+            raw = json.dumps(raw_payload, ensure_ascii=False, separators=(",", ":"))
+            return Response(
+                content=raw,
+                media_type="application/json; charset=utf-8",
+                headers={
+                    "Cache-Control": "no-store",
+                    "Pragma": "no-cache",
+                    "X-JFFL-Env": config.env_name,
+                },
+            )
         headers = {"Cache-Control": "no-cache", "X-JFFL-Env": config.env_name}
         if etag:
             headers["ETag"] = etag
@@ -713,7 +739,10 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
             return _draft_error(
                 503, "reference_read_failed", schema=archive_reference.REFERENCE_SCHEMA
             )
-        return _draft_json(payload, etag, request)
+        # 预览与所有空态 / 被阻止响应禁止任何缓存（含浏览器与 CDN），且不返回 ETag 触发 304；
+        # 仅已授权正式展示状态保留 no-cache + ETag 条件请求。
+        no_store = payload.get("state") != "ok"
+        return _draft_json(payload, None if no_store else etag, request, no_store=no_store)
 
     @app.get("/data/center/draft-snapshot-2027.json")
     def draft_snapshot_2027(

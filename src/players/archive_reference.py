@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,8 @@ from typing import Any
 REFERENCE_SCHEMA = "jffl-draft-reference-1"
 REFERENCE_FILE_NAME = "draft-reference-2026.json"
 REFERENCE_PREVIEW_ENV = "JFFL_ARCHIVE_REFERENCE_PREVIEW"
+REFERENCE_PREVIEW_ENV_NAME = "dev"
+RUNTIME_ENV_MARKERS = ("dev", "prod")
 REFERENCE_SEASON = 2026
 EXPECTED_COUNT = 400
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -171,17 +174,78 @@ def evaluate_reference_gates(doc: Mapping[str, Any], rows: list[dict[str, Any]])
     }
 
 
-def _resolve_file(draft_data_dir: Path | str | None, site_dir: Path | str | None) -> Path | None:
+def _is_link(path: Path) -> bool:
+    """符号链接（POSIX symlink / Windows symlink 或 junction）一律视为越界风险。"""
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(os.path, "isjunction", None)
+        return bool(is_junction and is_junction(path))
+    except OSError:
+        return False
+
+
+def _first_symlink_component(path: Path) -> Path | None:
+    """返回路径中第一个已存在的链接组件（防止通过目录链接越界读取其他环境）。"""
+    parts = path.parts
+    if not parts:
+        return None
+    current = Path(parts[0])
+    for part in parts[1:]:
+        current = current / part
+        try:
+            if _is_link(current):
+                return current
+        except OSError:
+            return None
+        if not current.exists():
+            break
+    return None
+
+
+def _path_has_cross_env(parts: tuple[str, ...], env_name: str) -> bool:
+    """路径中出现 dev/prod 运行时目录标记时，必须与当前环境一致，禁止跨环境读取。"""
+    markers = [p.lower() for p in parts if p.lower() in RUNTIME_ENV_MARKERS]
+    if not markers:
+        return False
+    target = env_name.strip().lower()
+    return any(marker != target for marker in markers)
+
+
+def _resolve_file(
+    root: Path | str | None,
+    draft_data_dir: Path | str | None,
+    site_dir: Path | str | None,
+    env_name: str,
+) -> Path | None:
     if not draft_data_dir:
         return None
     try:
-        base = Path(draft_data_dir).expanduser().resolve()
+        raw = str(draft_data_dir).strip()
+        if not raw:
+            return None
+        lexical = Path(os.path.abspath(str(Path(raw).expanduser())))
+        if _first_symlink_component(lexical) is not None:
+            return None
+        base = lexical.resolve()
+        scopes: list[tuple[Path, Path]] = []
+        if root is not None:
+            root_abs = Path(os.path.abspath(str(root)))
+            scopes.append((root_abs, root_abs.resolve()))
         if site_dir is not None:
-            site = Path(site_dir).expanduser().resolve()
-            if base == site or base.is_relative_to(site):
+            site_raw = str(site_dir).strip()
+            if site_raw:
+                site_abs = Path(os.path.abspath(str(Path(site_raw).expanduser())))
+                scopes.append((site_abs, site_abs.resolve()))
+        for scope_abs, scope_resolved in scopes:
+            if base == scope_resolved or base.is_relative_to(scope_resolved):
                 return None
+            if lexical == scope_abs or lexical.is_relative_to(scope_abs):
+                return None
+        if _path_has_cross_env(base.parts, str(env_name)):
+            return None
         target = base / REFERENCE_FILE_NAME
-        if target.is_symlink() or not target.is_file():
+        if _is_link(target) or not target.is_file():
             return None
         resolved = target.resolve()
         if resolved.parent != base:
@@ -219,13 +283,12 @@ def load_reference_payload(
     season: int | None = None,
 ) -> tuple[dict[str, Any], str | None]:
     """读取历史参考榜。返回 ``(payload, etag)``；正式空态也以 HTTP 200 + state=empty 表达。"""
-    del root  # 根路径不参与运行时文件定位，保留参数签名与供给模块一致
     target_season = REFERENCE_SEASON if season is None else int(season)
     if target_season != REFERENCE_SEASON:
         return _empty_payload(
             "unsupported_reference_season", {"referenceSeason": target_season}
         ), None
-    path = _resolve_file(draft_data_dir, site_dir)
+    path = _resolve_file(root, draft_data_dir, site_dir, env_name)
     if path is None:
         return _empty_payload("reference_not_provided", {}), None
     raw_bytes = path.read_bytes()
@@ -257,7 +320,9 @@ def load_reference_payload(
     if expected == 500:
         meta["sourceText"] = "前400沿用历史存档，401–500按 ESPN STANDARD 排序扩展，非选秀日快照"
         meta["draftDayVerified"] = False
-    allow_local_preview = bool(preview_enabled) and str(env_name) != "prod"
+    allow_local_preview = (
+        bool(preview_enabled) and str(env_name).strip() == REFERENCE_PREVIEW_ENV_NAME
+    )
     if not allow_local_preview and (not gates["publishable"] or doc.get("candidateOnly")):
         return _empty_payload(
             "reference_publish_blocked",

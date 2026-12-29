@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 from fastapi import FastAPI, Response
 
 from src.players import archive_reference
-from src.server.app import ServerConfig, create_app
+from src.server.app import ServerConfig, create_app, resolve_server_config
 
 
 def _archive_doc(count: int = 400) -> dict:
@@ -97,9 +100,14 @@ class ArchiveReferenceTests(unittest.TestCase):
         self.assertEqual(prev["rows"][0]["espnId"], "9000001")
         self.assertEqual(prev["rows"][-1]["displayRank"], 400)
         self.assertFalse(prev["publishable"])
-        prod = self._load(preview=True, env="prod")
-        self.assertEqual(prod["state"], "empty")
-        self.assertEqual(prod["rows"], [])
+        for other_env in ("prod", "staging", "devv", "DEV", "", None):
+            out = self._load(preview=True, env=other_env)  # type: ignore[arg-type]
+            self.assertEqual(out["state"], "empty", other_env)
+            self.assertEqual(out["reason"], "reference_publish_blocked", other_env)
+            self.assertEqual(out["rows"], [], other_env)
+            self.assertEqual(out["availableCount"], 0, other_env)
+            self.assertFalse(out["previewOnly"], other_env)
+        self.assertEqual(self._load(preview=False, env="dev")["rows"], [])
 
     def test_partial_archive_never_fabricates_missing_ranks(self) -> None:
         doc = _archive_doc(370)
@@ -150,9 +158,124 @@ class ArchiveReferenceTests(unittest.TestCase):
             with self.assertRaises(archive_reference.ReferenceDataError):
                 self._load(preview=True)
 
-    def test_fastapi_route_formal_empty_vs_preview_and_etag(self) -> None:
-        from dataclasses import replace
+    def test_path_isolation_cross_env_and_symlink_rejected(self) -> None:
+        dev_dir = self.base / "envs" / "dev" / "draft"
+        prod_dir = self.base / "envs" / "prod" / "draft"
+        dev_dir.mkdir(parents=True)
+        prod_dir.mkdir(parents=True)
+        dev_doc = _archive_doc(500)
+        dev_doc.update(expectedCount=500, candidateOnly=True)
+        prod_doc = _archive_doc(400)
+        (dev_dir / archive_reference.REFERENCE_FILE_NAME).write_text(
+            json.dumps(dev_doc), encoding="utf-8"
+        )
 
+        def load(directory: Path, *, env: str, preview: bool = True) -> dict:
+            payload, _ = archive_reference.load_reference_payload(
+                self.root,
+                draft_data_dir=directory,
+                site_dir=self.site,
+                env_name=env,
+                preview_enabled=preview,
+            )
+            return payload
+
+        # 同名文件按环境读取：prod 目录无文件时绝不回退读取 dev。
+        self.assertEqual(load(dev_dir, env="dev")["availableCount"], 500)
+        fallback = load(prod_dir, env="prod")
+        self.assertEqual(fallback["reason"], "reference_not_provided")
+        self.assertEqual(fallback["rows"], [])
+        # 路径带另一环境标记（dev 路径配 prod 环境，或反之）一律拒绝。
+        self.assertEqual(load(dev_dir, env="prod")["reason"], "reference_not_provided")
+        (prod_dir / archive_reference.REFERENCE_FILE_NAME).write_text(
+            json.dumps(prod_doc), encoding="utf-8"
+        )
+        self.assertEqual(load(prod_dir, env="dev")["reason"], "reference_not_provided")
+        self.assertEqual(load(prod_dir, env="prod")["reason"], "reference_publish_blocked")
+        # 运行时目录落在仓库或站点内一律拒绝。
+        inside_repo = self.root / "data" / "draft-center" / "dev"
+        inside_repo.mkdir(parents=True)
+        (inside_repo / archive_reference.REFERENCE_FILE_NAME).write_text(
+            json.dumps(dev_doc), encoding="utf-8"
+        )
+        self.assertEqual(load(inside_repo, env="dev")["reason"], "reference_not_provided")
+        # 文件软链接与目录软链接越界均拒绝（Windows 无符号链接权限时跳过链接断言）。
+        try:
+            link_file = dev_dir / "link-target.json"
+            link_file.symlink_to(prod_dir / archive_reference.REFERENCE_FILE_NAME)
+            original = dev_dir / archive_reference.REFERENCE_FILE_NAME
+            backup = dev_dir / "backup.json"
+            original.rename(backup)
+            original.symlink_to(prod_dir / archive_reference.REFERENCE_FILE_NAME)
+            self.assertEqual(load(dev_dir, env="dev")["reason"], "reference_not_provided")
+            original.unlink()
+            backup.rename(original)
+            link_dir = self.base / "envs" / "dev" / "draft-link"
+            link_dir.symlink_to(prod_dir, target_is_directory=True)
+            self.assertEqual(load(link_dir, env="dev")["reason"], "reference_not_provided")
+            link_file.unlink()
+        except (OSError, NotImplementedError):
+            pass
+        # 无符号链接权限的环境下，用 mock 覆盖链接分支：目录组件为链接、目标文件为链接均拒绝。
+        with mock.patch.object(archive_reference, "_first_symlink_component", return_value=dev_dir):
+            self.assertEqual(load(dev_dir, env="dev")["reason"], "reference_not_provided")
+
+        def only_target_link(path: Path) -> bool:
+            return path.name == archive_reference.REFERENCE_FILE_NAME
+
+        with mock.patch.object(archive_reference, "_is_link", side_effect=only_target_link):
+            self.assertEqual(load(dev_dir, env="dev")["reason"], "reference_not_provided")
+
+    def test_resolve_server_config_preview_requires_explicit_dev(self) -> None:
+        env_keys = (
+            "JFFL_APP_ENV",
+            "JFFL_ARCHIVE_REFERENCE_PREVIEW",
+            "JFFL_DRAFT_DATA_DIR",
+            "JFFL_BASE_LIST_DIR",
+        )
+
+        def resolve(env: dict[str, str], *, explicit: str | None = None) -> ServerConfig:
+            base_env = {k: v for k, v in os.environ.items() if k not in env_keys}
+            base_env.update(env)
+            with mock.patch.dict(os.environ, base_env, clear=True):
+                return resolve_server_config(
+                    root=self.root, site_dir=self.site, env_name=explicit, auto_sync=False
+                )
+
+        self.assertEqual(resolve({}).env_name, "dev")  # legacy 默认仅为兼容，不授予预览
+        self.assertFalse(resolve({"JFFL_ARCHIVE_REFERENCE_PREVIEW": "1"}).reference_preview)
+        self.assertFalse(resolve({"JFFL_APP_ENV": "dev"}).reference_preview)
+        self.assertFalse(
+            resolve(
+                {"JFFL_APP_ENV": "prod", "JFFL_ARCHIVE_REFERENCE_PREVIEW": "1"}
+            ).reference_preview
+        )
+        self.assertFalse(
+            resolve(
+                {"JFFL_APP_ENV": "staging", "JFFL_ARCHIVE_REFERENCE_PREVIEW": "1"}
+            ).reference_preview
+        )
+        self.assertFalse(
+            resolve(
+                {"JFFL_APP_ENV": "DEV", "JFFL_ARCHIVE_REFERENCE_PREVIEW": "1"}
+            ).reference_preview
+        )
+        self.assertTrue(
+            resolve(
+                {"JFFL_APP_ENV": "dev", "JFFL_ARCHIVE_REFERENCE_PREVIEW": "1"}
+            ).reference_preview
+        )
+        self.assertTrue(
+            resolve({"JFFL_ARCHIVE_REFERENCE_PREVIEW": "1"}, explicit="dev").reference_preview
+        )
+        self.assertTrue(
+            resolve({"JFFL_ARCHIVE_REFERENCE_PREVIEW": "true"}, explicit="dev").reference_preview
+        )
+        self.assertFalse(
+            resolve({"JFFL_ARCHIVE_REFERENCE_PREVIEW": "0"}, explicit="dev").reference_preview
+        )
+
+    def test_fastapi_route_cache_headers_preview_blocked_and_authorized(self) -> None:
         self._write(_archive_doc(400))
         cfg = ServerConfig(
             root=self.root,
@@ -179,25 +302,47 @@ class ArchiveReferenceTests(unittest.TestCase):
 
         app_formal = create_app(cfg)
         r_formal = call(app_formal)
+        body_formal = json.loads(bytes(r_formal.body))
         self.assertEqual(r_formal.status_code, 200)
-        self.assertEqual(json.loads(bytes(r_formal.body))["state"], "empty")
-        self.assertEqual(json.loads(bytes(r_formal.body))["rows"], [])
+        self.assertEqual(body_formal["state"], "empty")
+        self.assertEqual(body_formal["rows"], [])
+        self.assertEqual(r_formal.headers.get("cache-control"), "no-store")
+        self.assertIsNone(r_formal.headers.get("etag"))
 
         cfg_prev = replace(cfg, reference_preview=True)
         app_prev = create_app(cfg_prev)
         r_prev = call(app_prev)
-        body = json.loads(bytes(r_prev.body))
+        body_prev = json.loads(bytes(r_prev.body))
         self.assertEqual(r_prev.status_code, 200)
-        self.assertEqual(len(body["rows"]), 400)
-        etag = r_prev.headers.get("etag")
-        self.assertIsNotNone(etag)
-        r_304 = call(app_prev, {"if-none-match": str(etag)})
-        self.assertEqual(r_304.status_code, 304)
+        self.assertEqual(body_prev["state"], "preview")
+        self.assertEqual(len(body_prev["rows"]), 400)
+        self.assertEqual(r_prev.headers.get("cache-control"), "no-store")
+        self.assertIsNone(r_prev.headers.get("etag"))
+        r_cond = call(app_prev, {"if-none-match": '"anything"'})
+        self.assertEqual(r_cond.status_code, 200)
         r_season = call(app_formal, season=2027)
         self.assertEqual(
             json.loads(bytes(r_season.body))["reason"],
             "unsupported_reference_season",
         )
+        self.assertEqual(r_season.headers.get("cache-control"), "no-store")
+
+        # 仅正式授权档案（G1–G4 全部通过）保留 no-cache + ETag/304。
+        authorized = _archive_doc(400)
+        authorized.update(usage="public_reference", publishable=True)
+        for row in authorized["rows"]:
+            row["published"] = True
+        self._write(authorized)
+        app_auth = create_app(cfg)
+        r_auth = call(app_auth)
+        body_auth = json.loads(bytes(r_auth.body))
+        self.assertEqual(body_auth["state"], "ok")
+        self.assertEqual(len(body_auth["rows"]), 400)
+        etag = r_auth.headers.get("etag")
+        self.assertIsNotNone(etag)
+        self.assertEqual(r_auth.headers.get("cache-control"), "no-cache")
+        r_304 = call(app_auth, {"if-none-match": str(etag)})
+        self.assertEqual(r_304.status_code, 304)
 
 
 if __name__ == "__main__":

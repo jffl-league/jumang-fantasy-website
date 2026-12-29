@@ -16,4 +16,11 @@ test('PM2 prod and dev receive isolated base list runtime dirs from the shared r
   assert.notEqual(prod.env.JFFL_BASE_LIST_DIR, dev.env.JFFL_BASE_LIST_DIR);
   assert.equal(prod.env.JFFL_AUTO_SYNC, '1');
   assert.equal(dev.env.JFFL_AUTO_SYNC, '0');
+  // 历史参考榜运行时目录按环境分离，Prod 显式配置，禁止回退读取 Dev。
+  assert.equal(prod.env.JFFL_DRAFT_DATA_DIR, path.join(baseRoot, 'prod', 'draft'));
+  assert.equal(dev.env.JFFL_DRAFT_DATA_DIR, path.join(baseRoot, 'dev', 'draft'));
+  assert.notEqual(prod.env.JFFL_DRAFT_DATA_DIR, dev.env.JFFL_DRAFT_DATA_DIR);
+  // 共享进程配置不得默认开启预览开关。
+  assert.equal(prod.env.JFFL_ARCHIVE_REFERENCE_PREVIEW, undefined);
+  assert.equal(dev.env.JFFL_ARCHIVE_REFERENCE_PREVIEW, undefined);
 });

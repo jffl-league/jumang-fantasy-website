@@ -404,28 +404,38 @@
   }
 
   function renderGatesBlock(doc) {
-    const gates = (doc && doc.gates) || {};
+    const gates = doc && doc.gates;
+    if (!gates || typeof gates !== 'object' || Object.keys(gates).length === 0) return '';
     const items = ['G1', 'G2', 'G3', 'G4']
       .map((key) => {
-        const g = gates[key] || {};
-        const st = g.status === 'pass' ? 'pass' : 'fail';
-        return `<li data-gate="${key}" data-gate-status="${st}"><b>${key} ${st === 'pass' ? '通过' : '未通过'}</b>：${esc(g.reason || '')}</li>`;
+        const g = gates[key] && typeof gates[key] === 'object' ? gates[key] : null;
+        if (g && (g.status === 'pass' || g.status === 'fail')) {
+          const st = g.status;
+          return `<li data-gate="${key}" data-gate-status="${st}"><b>${key} ${st === 'pass' ? '通过' : '未通过'}</b>：${esc(g.reason || '')}</li>`;
+        }
+        const reason = g && g.reason ? esc(g.reason) : '缺少该门禁检查记录';
+        return `<li data-gate="${key}" data-gate-status="unchecked"><b>${key} 未检查</b>：${reason}</li>`;
       })
       .join('');
     return `<ul class="center-board-gates" data-board-gates="true">${items}</ul>`;
   }
 
   function renderBoardPanel(model) {
-    const extended =
-      model.doc?.expectedCount === 500 || model.doc?.rows?.some((r) => r.displayRank > 400);
+    const doc = model.doc || {};
+    const rows = Array.isArray(doc.rows) ? doc.rows : [];
+    const stateValid = doc.state === 'preview' || doc.state === 'ok';
+    const hasExtensionRows = rows.some((r) => Number(r && r.displayRank) > 400);
+    const extendedTarget = doc.expectedCount === 500 || hasExtensionRows;
+    // 扩展来源说明只在有效展示状态且确实存在 401–500 行时出现；空榜 / 被阻止 / 错误 / 加载中不展示。
+    const extensionNote =
+      stateValid && hasExtensionRows
+        ? '<p class="center-source-note" data-extension-note="true">前400名沿用历史存档，401–500名按2026年12月27日 ESPN STANDARD 排序扩展。展示序号不等于原始排名。</p>'
+        : '';
     const head =
       '<div class="center-board-head" data-board-mode="archive_reference">' +
       '<h2>2026 选秀参考排名</h2>' +
       '<p class="center-board-source" data-board-source-text="true">JFFL V1.3.2 历史存档 · 原榜参考 ESPN Live Draft Trends · 非选秀日核验快照</p>' +
-      '<p class="center-source-note">2026-12-20 为交付包冻结日，非选秀日核验时点。按存档 displayRank 展示，禁止改用得分、ADP 或真实选中顺位；旧队码（存档时点）与现队码（当前）分开列示。</p></div>' +
-      (extended
-        ? '<p class="center-source-note">前400名沿用历史存档，401–500名按2026年12月27日 ESPN STANDARD 排序扩展。展示序号不等于原始排名。</p>'
-        : '');
+      '<p class="center-source-note">2026-12-20 为交付包冻结日，非选秀日核验时点。按存档 displayRank 展示，禁止改用得分、ADP 或真实选中顺位；旧队码（存档时点）与现队码（当前）分开列示。</p></div>';
 
     if (model.status === 'loading' || model.status === 'idle') {
       return (
@@ -440,13 +450,16 @@
         '<button type="button" class="button ghost" data-board-action="retry">重试参考榜</button>'
       );
     }
-    const doc = model.doc || {};
     const isPreview = doc.state === 'preview' && doc.previewOnly === true;
     if (doc.state !== 'preview' && doc.state !== 'ok') {
       const reason = doc.reason || 'reference_unavailable';
+      const blockedGates =
+        doc.gates && (doc.gates.G2?.status === 'fail' || doc.gates.G3?.status === 'fail');
       const reasonText =
         reason === 'reference_publish_blocked'
-          ? '正式展示暂未开放：该历史存档的 G2（published 发布记录）与 G3（字段级展示授权 / 非 offline_only）门禁未通过。网站未修改任何发布标记，也未绕过发布限制。'
+          ? blockedGates
+            ? '正式展示暂未开放：该历史存档的 G2（published 发布记录）与 G3（字段级展示授权 / 非 offline_only）门禁未通过。网站未修改任何发布标记，也未绕过发布限制。'
+            : '正式展示暂未开放：该历史存档尚未满足公开展示条件。网站未修改任何发布标记，也未绕过发布限制。'
           : reason === 'reference_not_provided'
             ? '运行时目录尚未提供历史参考榜文件（draft-reference-2026.json）。正式空态不跨年回填 2027 快照或 2026 复盘。'
             : `历史参考榜当前不可用（${reason}）。`;
@@ -641,8 +654,9 @@
 
     return (
       head +
+      extensionNote +
       (isPreview
-        ? `<div class="center-board-preview-banner" data-preview-banner="true" data-preview-only="true"><b>${doc.state === 'ok' ? '历史参考榜' : '本地隔离预览（未正式发布）'}</b> · 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人历史参考排名（目标 ${extended ? 500 : 400} 人）。${doc.notice ? esc(doc.notice) : ''}${doc.completeNotice ? esc(doc.completeNotice) : ''}</div>`
+        ? `<div class="center-board-preview-banner" data-preview-banner="true" data-preview-only="true"><b>${doc.state === 'ok' ? '历史参考榜' : '本地隔离预览（未正式发布）'}</b> · 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人历史参考排名（目标 ${extendedTarget ? 500 : 400} 人）。${doc.notice ? esc(doc.notice) : ''}${doc.completeNotice ? esc(doc.completeNotice) : ''}</div>`
         : `<div class="center-board-preview-banner" data-preview-banner="false"><b>正式参考榜</b> · 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人。</div>`) +
       extraBar +
       `<p class="center-board-range-note" data-board-range-note="${esc(view.rangeNotice.kind)}" data-range="${esc(String(view.range))}">${esc(view.rangeNotice.text)}</p>` +
