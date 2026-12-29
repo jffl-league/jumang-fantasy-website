@@ -260,6 +260,87 @@ npm run check:all
   sudo rm -f /etc/jffl/sync.paused   # 恢复自动同步
   ```
 
+### 5.3 海外出口代理加速（零代码方案）
+
+中国大陆云服务器直连 `lm-api-reads.fantasy.espn.com` 偶发跨境链路极慢或超时；可通过一台海外常驻主机建立反向 SSH 隧道提供本机回环 HTTP/CONNECT 代理，**业务代码零改动、零新增依赖**：
+
+- **生效原理**：Python `requests` / `urllib` 原生读取标准环境变量 `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`；`src/common/config.py` 会自动加载 `/etc/jffl/env.d/*.env` 并经 `clean_subprocess_env()` 透传给全部子进程（`fetch` / `pbp` / `atlas` / `discover` / `avatars` 等全覆盖）。HTTPS 请求通过 `CONNECT` 隧道透传，ESPN Cookie 全程端到端 TLS 加密。
+- **对比实测参考**：开启 gzip 后，云服务器直连 `lm-api-reads.fantasy.espn.com` 约 `9.1s`（偶发卡死），经海外主机反向隧道约 `1.3s–1.6s`；而 `site.api.espn.com` 直连仅约 `0.24s`，建议放入 `NO_PROXY` 直连。
+
+**1. 出口节点部署（海外常驻主机 + PM2 + SSH 反向隧道）**
+
+在海外常驻主机仓库外目录（如 `~/.local/jffl-proxy/`）通过 PM2 托管两个进程并执行 `pm2 save`：
+
+- `jffl-proxy`：仅监听 `127.0.0.1:18080` 的轻量 HTTP/CONNECT 代理（仅放行 `80/443` 端口、内置回环/私网 IP 拦截防 SSRF、60s 空闲超时、不记录 Cookie / 鉴权头）。
+- `jffl-proxy-tunnel`：主动建立反向隧道映射至云服务器回环地址（公网零暴露、断线由 PM2 自动重连，建议配 `restart_delay: 5000` 与 `min_uptime: '10s'`）：
+  ```bash
+  ssh -N \
+    -o BatchMode=yes \
+    -o ExitOnForwardFailure=yes \
+    -o ServerAliveInterval=15 \
+    -o ServerAliveCountMax=3 \
+    -o TCPKeepAlive=yes \
+    -R 127.0.0.1:18080:127.0.0.1:18080 \
+    <server-ssh-alias>
+  ```
+
+**2. 云服务器侧启用**
+
+新建 `/etc/jffl/env.d/proxy.env` 并重启 `jffl-prod`（`NO_PROXY` 必须保留本机回环与国内域名；若希望全部 ESPN 请求均走代理，可去掉 `site.api.espn.com`）：
+
+```bash
+sudo tee /etc/jffl/env.d/proxy.env >/dev/null <<'EOF'
+HTTPS_PROXY=http://127.0.0.1:18080
+HTTP_PROXY=http://127.0.0.1:18080
+NO_PROXY=localhost,127.0.0.1,::1,.cn,.tencentcloudapi.com,.qcloud.com,.edgeone.ai,site.api.espn.com
+EOF
+sudo chown --reference=/etc/jffl/env.d /etc/jffl/env.d/proxy.env
+sudo chmod 640 /etc/jffl/env.d/proxy.env
+pm2 restart jffl-prod --update-env
+```
+
+**3. 服务端 `sshd` 心跳保活（推荐）**
+
+避免异常断网后旧连接残留占住 `127.0.0.1:18080`，导致反向隧道无法自动重连：
+
+```bash
+sudo tee /etc/ssh/sshd_config.d/99-jffl-keepalive.conf >/dev/null <<'EOF'
+ClientAliveInterval 30
+ClientAliveCountMax 3
+EOF
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+**4. 连通性与延迟验收**
+
+在云服务器确认监听端口并对比直连与代理耗时：
+
+```bash
+ss -tln | grep :18080
+curl --compressed --max-time 15 -o /dev/null -sS \
+  -w "direct: %{time_total}s HTTP=%{http_code}\n" \
+  "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026"
+curl --compressed --max-time 20 -x http://127.0.0.1:18080 -o /dev/null -sS \
+  -w "proxy:  %{time_total}s HTTP=%{http_code}\n" \
+  "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026"
+```
+
+**5. 随时回退直连**
+
+若需关闭代理，直接删除 `/etc/jffl/env.d/proxy.env` 并重启 `jffl-prod` 即可恢复直连：
+
+```bash
+sudo rm -f /etc/jffl/env.d/proxy.env && pm2 restart jffl-prod --update-env
+```
+
+同时可在出口主机按需停用或移除 PM2 进程：
+
+```bash
+pm2 stop jffl-proxy jffl-proxy-tunnel
+# 若确认不再启用，可彻底移除并保存列表：
+# pm2 delete jffl-proxy jffl-proxy-tunnel && pm2 save
+```
+
 ---
 
 ## 6. 待办事项
