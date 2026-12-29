@@ -367,9 +367,21 @@
     return { byWeek, anomalies, duplicates, conflicts };
   }
 
-  function scoreCounts(counts, rules, rawPos) {
+  function sourceFor(key) {
+    if (key.endsWith('_td')) return 'td';
+    if (key.startsWith('pass_') || key === 'sacked') return 'pass';
+    if (key.startsWith('rush_')) return 'rush';
+    if (key.startsWith('rec_') || key === 'receptions') return 'catch';
+    if (key.endsWith('_tackles')) return 'tackle';
+    if (key === 'sacks') return 'sack';
+    if (key === 'passes_defended') return 'pd';
+    if (key.startsWith('fg_') || key.startsWith('pat_')) return 'kick';
+    if (key === 'kr_yards' || key === 'pr_yards') return 'ret';
+    return 'event';
+  }
+  function scoreCounts(counts, rules, rawPos, observe) {
     if (!scoring || typeof scoring.scorePlayerCounts !== 'function') return 0;
-    const value = scoring.scorePlayerCounts(counts || {}, rules, rawPos || '');
+    const value = scoring.scorePlayerCounts(counts || {}, rules, rawPos || '', observe);
     return validScoreNumber(value) ? value : 0;
   }
 
@@ -486,6 +498,11 @@
       const entries = [];
       const validWeeks = [];
       const validPoints = [];
+      const parts = {};
+      function collect(key, value) {
+        const group = value < 0 ? 'loss' : sourceFor(key);
+        parts[group] = (parts[group] || 0) + value;
+      }
       let hasRecords = Array.isArray(p.weekly);
       for (const week of WEEK_AXIS) {
         const raw = dedup.byWeek.get(week);
@@ -527,7 +544,7 @@
             note: '周记录存在但缺少 counts 计分明细，不视作 0 分',
           };
         } else if (raw) {
-          const pts = scoreCounts(raw.counts, rules, rawPos);
+          const pts = scoreCounts(raw.counts, rules, rawPos, collect);
           const emptyCount = Object.keys(raw.counts).length === 0;
           const isNeg = pts < 0;
           const isZero = !isNeg && Math.abs(pts) <= 1e-12;
@@ -597,6 +614,8 @@
         pos,
         rawPos,
         team: currentTeam,
+        parts: validPoints.length ? parts : null,
+        special: p.totals || null,
         rawGames: Number.isFinite(Number(p.games)) ? Number(p.games) : null,
         hasRecords,
         entries,
@@ -615,6 +634,10 @@
     doc.totals.records = records.length;
     doc.totals.statusCounts = statusCounts;
 
+    rankWeekly(records);
+    return doc;
+  }
+  function rankWeekly(records) {
     // 位置周排名池：同周、同主位置、全联盟完整有效样本。
     const pools = new Map();
     for (const record of records) {
@@ -658,7 +681,6 @@
       record.stats.top10Eligible = top10Eligible;
       record.stats.top10Count = top10Eligible > 0 ? top10Count : null;
     }
-    return doc;
   }
 
   function candidateKeys(row) {
@@ -1059,7 +1081,140 @@
     };
   }
 
+  const teamKeys = {
+    89: 'D/ST 0 Pts Allowed',
+    90: 'D/ST 1-6 Pts Allowed',
+    91: 'D/ST 7-13 Pts Allowed',
+    92: 'D/ST 14-17 Pts Allowed',
+    122: 'D/ST 18-27 Pts Allowed',
+    123: 'D/ST 28-34 Pts Allowed',
+    124: 'D/ST 35-45 Pts Allowed',
+    125: 'D/ST 46+ Pts Allowed',
+    128: 'D/ST <100 Yds Allowed',
+    129: 'D/ST 100-199 Yds Allowed',
+    130: 'D/ST 200-299 Yds Allowed',
+    131: 'D/ST 300-349 Yds Allowed',
+    132: 'D/ST 350-399 Yds Allowed',
+    133: 'D/ST 400-449 Yds Allowed',
+    134: 'D/ST 450-499 Yds Allowed',
+    135: 'D/ST 500-549 Yds Allowed',
+    136: 'D/ST 550+ Yds Allowed',
+    99: 'D/ST Sacks',
+    95: 'D/ST Def INT',
+    96: 'D/ST Fumble Rec',
+    106: 'D/ST Forced Fumble',
+    97: 'D/ST Blocked Kick',
+    98: 'D/ST Safety',
+    93: 'Blocked Kick Return TD',
+    101: 'KR TD',
+    102: 'PR TD',
+    103: 'INT Return TD',
+    104: 'Fumble Return TD',
+    114: 'Kickoff Return Yds',
+    115: 'Punt Return Yds',
+    206: 'D/ST Def 2PT Return',
+    209: 'D/ST Def 1PT Safety',
+  };
+  function dstRecords(data, rules) {
+    if (
+      data?.season !== 2026 ||
+      data.through !== 14 ||
+      data.rows?.length !== 32 ||
+      !Object.values(teamKeys).every((k) => Number.isFinite(rules[k]))
+    )
+      return null;
+    const out = {};
+    for (const row of data.rows) {
+      if (!/^-[0-9]+$/.test(row.espnId) || out[row.espnId] || Object.keys(row.weeks).length !== 13)
+        return null;
+      const parts = {},
+        special = { sacks: 0, def_int: 0, forced_fumble: 0, fumble_rec: 0, krYds: 0, prYds: 0 },
+        validPoints = [];
+      for (const [week, counts] of Object.entries(row.weeks)) {
+        if (!Number.isInteger(+week) || +week < 1 || +week > 14) return null;
+        let sum = 0,
+          pa = 0,
+          ya = 0;
+        for (const [k, n] of Object.entries(counts)) {
+          if (!teamKeys[k] || !Number.isFinite(n)) return null;
+          const id = Number(k);
+          if ([89, 90, 91, 92, 122, 123, 124, 125].includes(id)) pa += n;
+          if (id >= 128 && id <= 136) ya += n;
+          const category =
+            id === 99
+              ? 'sack'
+              : id === 95
+                ? 'pd'
+                : [93, 101, 102, 103, 104].includes(id)
+                  ? 'td'
+                  : [114, 115].includes(id)
+                    ? 'ret'
+                    : teamKeys[k].endsWith('Allowed')
+                      ? 'tier'
+                      : 'event';
+          const pts = n * rules[teamKeys[k]];
+          const group = pts < 0 ? 'loss' : category;
+          parts[group] = (parts[group] || 0) + pts;
+          sum += pts;
+          const metric = {
+            99: 'sacks',
+            95: 'def_int',
+            106: 'forced_fumble',
+            96: 'fumble_rec',
+            114: 'krYds',
+            115: 'prYds',
+          }[k];
+          if (metric) special[metric] += n;
+        }
+        if (pa !== 1 || ya !== 1) return null;
+        validPoints.push(Math.round(sum * 10000) / 10000);
+      }
+      const validWeeks = Object.keys(row.weeks).map(Number);
+      const entries = WEEK_AXIS.map((week) => {
+        const idx = validWeeks.indexOf(week);
+        const valid = idx !== -1;
+        const pts = valid ? validPoints[idx] : null;
+        return {
+          week,
+          valid,
+          pts,
+          team: row.team,
+          opp: '',
+          status: valid
+            ? pts < 0
+              ? 'negative'
+              : pts === 0
+                ? 'zero'
+                : 'played'
+            : week > 14
+              ? 'pending'
+              : 'bye',
+          label: valid ? '已赛' : week > 14 ? '未纳入' : '轮空',
+          note: '',
+        };
+      });
+      out[row.espnId] = {
+        team: row.team,
+        pos: 'DST',
+        parts,
+        special,
+        validPoints,
+        key: 'DST:' + row.team,
+        espnId: row.espnId,
+        name: row.name || row.team + ' D/ST',
+        validWeeks,
+        entries,
+        hasRecords: true,
+        rawGames: validWeeks.length,
+        stats: evaluateWeekRecords(validPoints),
+      };
+    }
+    rankWeekly(Object.values(out));
+    return out;
+  }
+
   const api = {
+    dstRecords,
     SCHEMA,
     WEEK_MIN,
     WEEK_MAX,

@@ -1803,7 +1803,8 @@ test('parseCenterState / centerParamsFor support base scope, filters and base-on
   assert.equal(invalid.scope, 'atlas');
   assert.equal(invalid.sortKey, 'rank');
   assert.equal(invalid.baseFilter, 'all');
-  assert.deepEqual(invalid.positions, []);
+  // WB-09 起图鉴球员（含非法 scope 回退 atlas）正式允许 D/ST，合法的 D/ST 筛选保留
+  assert.deepEqual(invalid.positions, ['D/ST']);
 
   const params = Center.centerParamsFor({
     scope: 'base',
@@ -1849,6 +1850,51 @@ test('parseCenterState / centerParamsFor support base scope, filters and base-on
   assert.equal(backToAtlas.centerBase, '');
   assert.equal(backToAtlas.centerSort, 'name');
   assert.equal(backToAtlas.centerDir, 'desc');
+});
+
+test('WB-09 D/ST scope regression: atlas accepts D/ST while invalid positions stay empty', () => {
+  // 默认 atlas（未指定 centerScope）支持 D/ST，兼容 pos 与 centerPos 两种入口
+  const defaultPos = Center.parseCenterState('?center=1&pos=D%2FST');
+  assert.equal(defaultPos.scope, 'atlas');
+  assert.deepEqual(defaultPos.positions, ['D/ST']);
+  const defaultCenterPos = Center.parseCenterState('?center=1&centerPos=D%2FST');
+  assert.equal(defaultCenterPos.scope, 'atlas');
+  assert.deepEqual(defaultCenterPos.positions, ['D/ST']);
+  assert.deepEqual(Center.parseCenterState('?center=1&centerPos=DST').positions, ['D/ST']);
+
+  // 明确指定 atlas 支持 D/ST
+  const explicitAtlas = Center.parseCenterState('?centerScope=atlas&pos=D%2FST');
+  assert.equal(explicitAtlas.scope, 'atlas');
+  assert.deepEqual(explicitAtlas.positions, ['D/ST']);
+  const explicitAtlasCenterPos = Center.parseCenterState('?centerScope=atlas&centerPos=D%2FST');
+  assert.equal(explicitAtlasCenterPos.scope, 'atlas');
+  assert.deepEqual(explicitAtlasCenterPos.positions, ['D/ST']);
+
+  // 非法 scope 回退 atlas 后保留合法 D/ST
+  const fallbackPos = Center.parseCenterState('?centerScope=weird&pos=D%2FST');
+  assert.equal(fallbackPos.scope, 'atlas');
+  assert.deepEqual(fallbackPos.positions, ['D/ST']);
+  const fallbackCenterPos = Center.parseCenterState('?centerScope=weird&centerPos=D%2FST');
+  assert.equal(fallbackCenterPos.scope, 'atlas');
+  assert.deepEqual(fallbackCenterPos.positions, ['D/ST']);
+
+  // 非法位置仍然返回空数组（不因放宽 D/ST 而接受任意值）
+  const invalidPos = Center.parseCenterState('?centerScope=atlas&centerPos=XYZ');
+  assert.equal(invalidPos.scope, 'atlas');
+  assert.deepEqual(invalidPos.positions, []);
+  const invalidPosFallback = Center.parseCenterState('?centerScope=weird&pos=XYZ');
+  assert.equal(invalidPosFallback.scope, 'atlas');
+  assert.deepEqual(invalidPosFallback.positions, []);
+  assert.deepEqual(Center.parseCenterState('?center=1&centerPos=XX').positions, []);
+
+  // 基础名单原有 D/ST 功能保持正常
+  const basePos = Center.parseCenterState('?centerScope=base&pos=D%2FST');
+  assert.equal(basePos.scope, 'base');
+  assert.deepEqual(basePos.positions, ['D/ST']);
+  const baseFilter = Center.parseCenterState('?centerScope=base&centerBase=dst');
+  assert.equal(baseFilter.scope, 'base');
+  assert.equal(baseFilter.baseFilter, 'dst');
+  assert.deepEqual(baseFilter.positions, []);
 });
 
 test('app center=1 base scope loads on first switch only and renders read-only rows with sources', async () => {

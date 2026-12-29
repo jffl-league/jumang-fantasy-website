@@ -678,7 +678,7 @@ test('WB-08 周分展示：折线固定 W1–W18 轴、缺周连线、真零在�
   );
 });
 
-test('WB-08 视图兼容与编辑器：存储 v1 旧配置可读、新字段可保存、编辑器按字段组列出 29 字段', () => {
+test('WB-08 视图兼容与编辑器：存储 v1 旧配置可读、新字段可保存、编辑器按字段组列出 72 字段', () => {
   const map = new Map([
     [
       'jfflCenterViews.v1',
@@ -734,7 +734,7 @@ test('WB-08 视图兼容与编辑器：存储 v1 旧配置可读、新字段可�
   for (const group of ['basic', 'stability', 'boom', 'trend']) {
     assert.ok(ed.includes(`data-field-group="${group}"`), `缺少字段分组 ${group}`);
   }
-  assert.ok(ed.includes('可选字段（29）'));
+  assert.ok(ed.includes('可选字段（72）'));
   assert.ok(ed.includes('data-field-id="wSpark"'));
   assert.ok(ed.includes('图形列，不参与排序'));
   assert.ok(ed.includes('得分稳定性') && ed.includes('爆发力') && ed.includes('得分趋势'));

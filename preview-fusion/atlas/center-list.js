@@ -210,6 +210,7 @@
   }
 
   function normalizePositionsForScope(raw, scope) {
+    if (scope === SCOPE_ATLAS && /(^|,)D\/?ST(,|$)/i.test(String(raw))) return ['D/ST'];
     if (scope === SCOPE_BASE && baseMod) return baseMod.normalizeBasePositions(raw);
     if (scope === SCOPE_BOARD && boardMod) return boardMod.normalizeBoardPositions(raw);
     if (scope === SCOPE_RANK || scope === SCOPE_RECAP) {
@@ -658,7 +659,7 @@
       !rawScope && params?.get?.('mode') === 'draft' ? SCOPE_BOARD : normalizeScope(rawScope);
     const boardScope = scope === SCOPE_BOARD;
     const allowedPositions =
-      scope === SCOPE_BASE || boardScope
+      scope === SCOPE_BASE || boardScope || scope === SCOPE_ATLAS
         ? BASE_POS_ORDER
         : scope === SCOPE_RECAP
           ? [...POS_ORDER, 'D/ST']
@@ -1316,8 +1317,7 @@
     function renderPosTabs(rows, posCounts) {
       const host = refs.posTabs;
       if (!host) return;
-      const order =
-        uiState.scope === SCOPE_BASE || uiState.scope === SCOPE_BOARD ? BASE_POS_ORDER : POS_ORDER;
+      const order = uiState.scope === SCOPE_ATLAS && !viewEnabled ? POS_ORDER : BASE_POS_ORDER;
       const index = latestModel?.index;
       const allActive = uiState.positions.length === 0 ? 'true' : 'false';
       const buttons = [
@@ -1329,7 +1329,10 @@
           pos === 'D/ST' || pos === 'DST'
             ? '团队防守'
             : String(index?.positions?.[pos]?.label || '');
-        const count = posCounts[pos] || 0;
+        const count =
+          pos === 'D/ST' && uiState.scope === SCOPE_ATLAS && latestModel?.season === 2026
+            ? 32
+            : posCounts[pos] || 0;
         buttons.push(
           `<button type="button" class="atlas-pos-tab center-pos-tab" data-center-action="pos" data-center-pos="${esc(pos)}" aria-pressed="${active}">${esc(pos)}${label ? ` <small>${esc(label)}</small>` : ''} <span>${count}</span></button>`
         );
@@ -1370,14 +1373,33 @@
       return Boolean(doc && (doc.state === 'preview' || doc.state === 'ok'));
     }
 
+    let expandedPosition = '';
+    function atlasDst() {
+      return viewEnabled && uiState.scope === SCOPE_ATLAS && uiState.positions.includes('D/ST');
+    }
+    function singlePosition() {
+      if (atlasDst()) return 'DST';
+      if (
+        uiState.scope === SCOPE_BASE &&
+        (uiState.baseFilter === 'dst' ||
+          (uiState.positions.length === 1 && uiState.positions[0] === 'D/ST'))
+      )
+        return 'DST';
+      return uiState.positions.length === 1 ? uiState.positions[0] : '';
+    }
     function currentViewModel() {
       const view = viewStore.getCurrentView();
+      if (view.id === 'breakdown' || view.id === 'specialist') {
+        const pos = singlePosition();
+        return { ...view, ...viewMod.analysisLayout(view.id, pos, expandedPosition === pos) };
+      }
       return uiState.scope === SCOPE_ATLAS && view.id === 'general'
         ? { ...view, cols: ['team', 'sr', 'pts', 'avg', 'bye', 'draftDelta'] }
         : view;
     }
 
     function currentViewNeedsWeekly() {
+      if (atlasDst()) return true;
       if (!viewEnabled || !viewMod || !weeklyMod) return false;
       const view = currentViewModel();
       if (!view || !Array.isArray(view.cols)) return false;
@@ -1386,6 +1408,14 @@
       );
     }
 
+    function needsDst() {
+      if (atlasDst()) return true;
+      return (
+        viewEnabled &&
+        singlePosition() === 'DST' &&
+        ['specialist', 'breakdown'].includes(currentViewModel().id)
+      );
+    }
     function weeklySig() {
       if (!latestModel) return '';
       return [
@@ -1394,6 +1424,7 @@
         latestModel.rulesState || '',
         latestModel.rulesMode || '',
         latestModel.rulesVersion || '',
+        needsDst() ? 'dst14' : 'personal',
       ].join('|');
     }
 
@@ -1457,6 +1488,7 @@
       try {
         promise = Promise.resolve(
           options.weeklyLoader({
+            dst: needsDst(),
             league,
             season: latestModel.season,
             rulesState: latestModel.rulesState,
@@ -1520,7 +1552,13 @@
       if (!currentViewNeedsWeekly()) return null;
       const doc = latestWeekly.status === 'ready' ? latestWeekly.doc : null;
       const usable = Boolean(doc && doc.ok !== false);
-      const record = usable && weeklyMod ? weeklyMod.findRecord(doc, row) : null;
+      const teamRecord = usable && needsDst() ? doc.dst?.[row.espnId] : null;
+      const record =
+        teamRecord && teamRecord.team === row.team
+          ? teamRecord
+          : usable && weeklyMod
+            ? weeklyMod.findRecord(doc, row)
+            : null;
       return {
         status: latestWeekly.status,
         doc,
@@ -1649,6 +1687,7 @@
     }
 
     function viewProfileForRow(row) {
+      if (row.dstTeam) return { ...row, seasonPosRank: row.rank, boardK: null };
       const ctx = getViewProfilesContext();
       const canonical = canonicalCompareKeyOf(row);
       const p = ctx && canonical ? ctx.profilesByKey[canonical] : null;
@@ -2116,7 +2155,18 @@
       const doc = latestWeekly.doc;
       let html = '';
       if (status === 'ready' && doc && doc.ok !== false) {
-        html = weeklyCaptionHtml();
+        html = needsDst()
+          ? '<p class="center-weekly-caption">' +
+            (doc.dst
+              ? 'ESPN 2026 · W1–W14 · 32 队各 13 场 · 按当前联盟重算 · 破坏传球仅计抄截，负档位计入扣分'
+              : 'D/ST 记录或规则不完整，暂无分项') +
+            '</p>'
+          : weeklyCaptionHtml();
+        const id = currentViewModel().id;
+        if (id === 'breakdown' || id === 'specialist') {
+          const pos = singlePosition();
+          html += viewMod.analysisCaption(id, pos, pos === expandedPosition);
+        }
         const anomalies =
           (Number(doc.totals?.conflictEntries) || 0) + (Number(doc.totals?.duplicateEntries) || 0);
         if (anomalies > 0) {
@@ -2611,6 +2661,8 @@
               useView && ['trend', 'season', 'stability', 'boom'].includes(currentViewModel().id),
           };
           if (useView) opts.dynamicCellsHtml = dynamicCellsForRow(row);
+          if (row.dstTeam)
+            return `<tr class="center-row dst-team" data-center-row-id="${esc(row.id)}"><td class="c-rank">${row.rank}</td><td class="c-name"><div class="center-player-cell"><b class="dst-code">${esc(row.team)}</b><span class="dst-name">${esc(row.name)}</span></div></td><td class="c-pos"><span class="atlas-pos-badge">D/ST</span></td>${opts.dynamicCellsHtml}</tr>`;
           return base ? renderBaseRowMarkup(row, opts) : renderRowMarkup(row, opts);
         })
         .join('');
@@ -3947,7 +3999,35 @@
           for (const row of scopeRows) posCounts[row.pos] = (posCounts[row.pos] || 0) + 1;
         }
       } else {
-        matched = filterCenterRows(model.rows, uiState, {
+        if (atlasDst()) {
+          const records = weeklyDocUsable() ? Object.values(latestWeekly.doc.dst || {}) : [];
+          scopeRows = records
+            .map((r) => {
+              const total = Number(r.validPoints.reduce((a, b) => a + b, 0).toFixed(2));
+              return {
+                id: r.key,
+                playerKey: r.key,
+                espnId: r.espnId,
+                dstTeam: true,
+                name: r.name,
+                team: r.team,
+                pos: 'D/ST',
+                status: 'team_entity',
+                entityType: 'team_entity',
+                valid: true,
+                total,
+                games: r.validPoints.length,
+                ppg: total / r.validPoints.length,
+                bye: r.entries.find((e) => e.status === 'bye')?.week,
+              };
+            })
+            .sort(rankComparator);
+          applyCompetitionRanks(scopeRows, (r, rank) => {
+            r.rank = rank;
+            r.posRank = rank;
+          });
+        }
+        matched = filterCenterRows(scopeRows, uiState, {
           league: model.league,
           eligibilityScope: model.eligibilityScope,
         });
@@ -4011,7 +4091,10 @@
         if (refs.status) {
           refs.status.textContent = rulesStatusText(model);
         }
-        if (refs.summary) refs.summary.textContent = summaryText(model, matched);
+        if (refs.summary)
+          refs.summary.textContent = atlasDst()
+            ? `D/ST · 团队独立排名 · ${matched.length} 支球队 · W1–W14`
+            : summaryText(model, matched);
       }
       renderBaseFilters();
       renderPosTabs(activeModel.rows, posCounts);
@@ -4253,6 +4336,15 @@
           : null;
       if (!hit) return;
       const action = hit.getAttribute('data-center-action');
+      if (action === 'parts-fold') {
+        expandedPosition = expandedPosition === singlePosition() ? '' : singlePosition();
+        reconcileViewSort();
+        render();
+        rootEl
+          .querySelector?.('[data-center-action="parts-fold"]')
+          ?.focus?.({ preventScroll: true });
+        return;
+      }
       if (action && action.indexOf('weekly-') === 0) {
         if (handleWeekClick(action, hit)) return;
       }
@@ -4439,13 +4531,16 @@
         const next = normalizeBaseFilter(hit.getAttribute('data-center-base-filter'));
         if (next === uiState.baseFilter) return;
         uiState.baseFilter = next;
+        if (viewEnabled) reconcileViewSort();
         emit();
         render();
         refocus(hit, selector);
         return;
       }
       if (action === 'pos') {
+        expandedPosition = '';
         const pos = String(hit.getAttribute('data-center-pos') || 'ALL').toUpperCase();
+        if (atlasDst() && pos !== 'D/ST') uiState.positions = [];
         if (pos === 'ALL') uiState.positions = [];
         else if (uiState.positions.includes(pos))
           uiState.positions = uiState.positions.filter((item) => item !== pos);
@@ -4455,6 +4550,7 @@
             uiState.scope
           );
         uiState.subPos = 'ALL';
+        if (viewEnabled) reconcileViewSort();
         emit();
         render();
         refocus(hit, selector);

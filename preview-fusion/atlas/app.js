@@ -587,9 +587,31 @@
       const hash = weeklyRulesHash(rules);
       const dataVersion = String(index.inputsSha256 || '');
       const byeStamp = byeWeeksDoc ? 'bye' : byeWeeksLoaded ? 'nobye' : 'bye-pending';
-      const key = `${league}|${season}|${hash}|${dataVersion}|${byeStamp}`;
+      const key = `${league}|${season}|${hash}|${dataVersion}|${byeStamp}|${ctx.dst ? 'dst14' : 'personal'}`;
       const cached = weeklyDocCache.get(key);
       if (cached && cached.doc && cached.doc.ok !== false) return { doc: cached.doc, key };
+      if (ctx.dst) {
+        if (season !== 2026) return { doc: null, key, error: '本赛季暂无 D/ST 数据' };
+        const res = await fetch('./data/dst-w14.json', { cache: 'no-cache' });
+        const dst = res.ok ? weeklyMod.dstRecords(await res.json(), rules) : null;
+        if (!dst) return { doc: null, key, error: 'D/ST 数据或计分规则不完整' };
+        const records = Object.values(dst);
+        const doc = {
+          ok: true,
+          league,
+          season,
+          dst,
+          byKey: Object.fromEntries(records.map((r) => [r.key, r])),
+          aliases: {},
+          settledWeeks: Array.from({ length: 14 }, (_, i) => i + 1),
+          maxSettledWeek: 14,
+          totals: { records: records.length },
+          sourceLabel: 'ESPN D/ST W1–W14',
+          rulesSource: state.rulesSource || '',
+        };
+        weeklyDocCache.set(key, { doc, key });
+        return { doc, key };
+      }
       const positions = Object.keys(index.positions || {});
       const shardPositions = positions.length ? positions : POS_ORDER;
       const shards = await Promise.all(shardPositions.map((pos) => ensureShard(pos)));

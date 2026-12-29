@@ -39,13 +39,13 @@ function memStorage(initial = {}) {
 
 // ================= 字段注册表与固定列 =================
 
-test('WB-07/WB-08 字段注册表：29 个稳定字段、可用年份仅 2026、类型覆盖计数/得分/名次/周次/比例/变化/图形', () => {
+test('WB-07/WB-08 字段注册表：72 个稳定字段、可用年份仅 2026、类型覆盖计数/得分/名次/周次/比例/变化/图形', () => {
   assert.equal(Views.STORAGE_KEY, 'jfflCenterViews.v1');
   assert.equal(Views.STORAGE_VERSION, 1);
   assert.equal(Views.SEASON, 2026);
-  assert.equal(Views.FIELDS.length, 29);
+  assert.equal(Views.FIELDS.length, 72);
   assert.deepEqual(
-    Views.FIELDS.map((f) => f.id),
+    Views.FIELDS.slice(0, 29).map((f) => f.id),
     [
       'team',
       'pr',
@@ -119,7 +119,7 @@ test('WB-07/WB-08 字段注册表：29 个稳定字段、可用年份仅 2026、
   assert.equal(Views.isFieldSortable('wAvg', true), true);
 });
 
-test('WB-07/WB-08 内置视图：共 5 项（综合信息/赛季得分/得分稳定性/爆发力/得分趋势），无空菜单', () => {
+test('WB-07/WB-08 内置视图：共 7 项（综合信息/赛季得分/得分稳定性/爆发力/得分趋势），无空菜单', () => {
   assert.deepEqual(Views.BUILTIN_VIEWS[0], {
     id: 'general',
     name: '综合信息',
@@ -145,7 +145,7 @@ test('WB-07/WB-08 内置视图：共 5 项（综合信息/赛季得分/得分稳
     name: '得分趋势',
     cols: ['wGames', 'wAvg', 'wLast', 'wLast3', 'wLast5', 'wDelta5', 'wSpark'],
   });
-  assert.equal(Views.BUILTIN_VIEWS.length, 5);
+  assert.equal(Views.BUILTIN_VIEWS.length, 7);
   const html = Views.renderViewMenuHtml({
     views: Views.BUILTIN_VIEWS.map((v) => ({ ...v, builtin: true })),
     currentId: 'general',
@@ -164,7 +164,8 @@ test('WB-07/WB-08 内置视图：共 5 项（综合信息/赛季得分/得分稳
       html.includes('得分趋势') &&
       html.includes('默认')
   );
-  for (const later of ['得分构成', '构成', '价值', '健康', '赛程', '预测']) {
+  assert.ok(html.includes('得分构成') && html.includes('位置专项'));
+  for (const later of ['价值', '健康', '赛程', '预测']) {
     assert.ok(!html.includes(later), `菜单不应出现未授权空菜单：${later}`);
   }
 });
@@ -1310,4 +1311,77 @@ test('R2 | 率条与历史差值保留真实零值和缺失状态', () => {
   assert.equal(Views.computeField('draftDelta', p, {}).text, '—');
   assert.equal(Views.computeField('draftDelta', { boardK: 1 }, { boardAllowed: true }).text, '—');
   assert.equal(Views.computeField('draftDelta', p, { boardAllowed: true }).text, '≈ -0.66');
+});
+
+test('WB09 共享周分、单位置折叠、位置专项与排序', async () => {
+  const doc = wb08Doc();
+  const env = wb08EnvWithLoader(async () => ({ doc, key: 'test09' }));
+  updateEnv(env, { rulesVersion: 'v1|测试规则来源|bye' });
+  const action = (a, v = {}) => env.clickAction({ 'data-center-action': a, ...v });
+  const html = (id) => env.doc.getElementById('center-' + id).innerHTML;
+  action('view-select', { 'data-view-id': 'breakdown' });
+  await WB08_TICK();
+  assert.match(html('body'), /parts-bar/);
+  assert.match(html('head-row'), /c-field-kick/);
+  action('pos', { 'data-center-pos': 'RB' });
+  assert.match(html('head-row'), /c-field-rush/);
+  assert.doesNotMatch(html('head-row'), /c-field-kick|c-field-pass/);
+  action('parts-fold');
+  assert.match(html('head-row'), /c-field-pass/);
+  action('view-select', { 'data-view-id': 'specialist' });
+  assert.match(html('head-row'), /c-field-carries/);
+  action('sort', { 'data-center-sort-btn': 'analysis_carries' });
+  assert.equal(env.ctrl.getViewState().sortKey, 'analysis_carries');
+  assert.equal(env.loaderCalls.length, 1);
+});
+test('WB09 分项计分含周奖励、擒抱、擒杀、破传、失误与负分', () => {
+  const scoring = require('../../preview-fusion/atlas/scoring.js');
+  const observed = [];
+  const total = scoring.scorePlayerCounts(
+    {
+      pass_yards: 410,
+      solo_tackles: 3,
+      assisted_tackles: 1,
+      sacks: 1,
+      passes_defended: 2,
+      fumble_lost: 1,
+    },
+    {
+      'Pass 400+ Bonus': 5,
+      'Total Tackles': 0.5,
+      Sacks: 5,
+      'Passes Defended': 3.5,
+      'Fumble Lost': -2,
+    },
+    'LB',
+    (k, v) => observed.push([k, v])
+  );
+  assert.equal(total, 17);
+  assert.equal(
+    observed.reduce((a, p) => a + p[1], 0),
+    total
+  );
+  assert.ok(observed.some(([k]) => k === 'total_tackles'));
+  assert.ok(observed.some(([k]) => k === 'pass_400_bonus'));
+  assert.deepEqual(Views.analysisLayout('breakdown', 'LB', false).cols, [
+    'net',
+    'stack',
+    'tackle',
+    'sack',
+    'pd',
+    'event',
+    'loss',
+  ]);
+  assert.deepEqual(Views.analysisLayout('breakdown', 'DST', true).cols, [
+    'net',
+    'stack',
+    'sack',
+    'pd',
+    'event',
+    'ret',
+    'tier',
+    'td',
+    'loss',
+  ]);
+  assert.equal(Views.computeField('net', {}, {}).text, '—');
 });

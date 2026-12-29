@@ -440,6 +440,234 @@
       years: [SEASON],
     },
   ];
+
+  const sources = {
+    pass: ['传球分', '#88afff'],
+    rush: ['冲球分', '#77d7ba'],
+    catch: ['接球分', '#ffd180'],
+    td: ['达阵分', '#da9bef'],
+    tackle: ['擒抱分', '#72cbe5'],
+    sack: ['擒杀分', '#ff9b58'],
+    pd: ['破坏传球分', '#aaa2ff'],
+    event: ['特殊事件分', '#f27c9b'],
+    ret: ['回攻码数分', '#add773'],
+    tier: ['防守档位分', '#c6d5e5'],
+    kick: ['踢球分', '#f1e98c'],
+  };
+  const metrics = {
+    krYds: '开球回攻码',
+    prYds: '弃踢回攻码',
+    attempts: '传球次数',
+    pass_yards: '传球码数',
+    pass_td: '传球达阵',
+    pass_int: '被抄截',
+    sacked: '被擒杀',
+    carries: '冲球次数',
+    rush_yards: '冲球码数',
+    rush_td: '冲球达阵',
+    targets: '目标次数',
+    receptions: '接球次数',
+    rec_yards: '接球码数',
+    rec_td: '接球达阵',
+    solo_tackles: '单人擒抱',
+    assisted_tackles: '协助擒抱',
+    tfl: '损失码擒抱',
+    sacks: '擒杀',
+    qb_hits: '撞击四分卫',
+    passes_defended: '破坏传球',
+    def_int: '抄截',
+    forced_fumble: '制造掉球',
+    fumble_rec: '掉球回收',
+    fg_made: '射门命中',
+    fg_att: '射门尝试',
+    pat_made: '附加分命中',
+    pat_att: '附加分尝试',
+  };
+  const defense = [
+    'solo_tackles',
+    'assisted_tackles',
+    'tfl',
+    'sacks',
+    'qb_hits',
+    'passes_defended',
+    'def_int',
+    'forced_fumble',
+    'fumble_rec',
+  ];
+  const receiver = [
+    'targets',
+    'receptions',
+    'rec_yards',
+    'rec_td',
+    'carries',
+    'rush_yards',
+    'rush_td',
+  ];
+  const specialist = {
+    QB: ['attempts', 'pass_yards', 'pass_td', 'pass_int', 'sacked', 'rush_yards', 'rush_td'],
+    RB: ['carries', 'rush_yards', 'rush_td', 'targets', 'receptions', 'rec_yards', 'rec_td'],
+    WR: receiver,
+    TE: receiver,
+    LB: defense,
+    DL: defense,
+    DB: defense,
+    DST: ['sacks', 'def_int', 'forced_fumble', 'fumble_rec', 'krYds', 'prYds'],
+    K: ['fg_att', 'fg_made', 'pat_att', 'pat_made'],
+  };
+  const breakdown = ['net', 'stack', 'pass', 'rush', 'catch', 'td', 'defense', 'kick', 'loss'];
+  const mixed = ['wGames', 'net', 'highlights'];
+  function analysisLayout(id, pos, expanded) {
+    if (id === 'specialist')
+      return { cols: specialist[pos] ? ['wGames', ...specialist[pos]] : mixed };
+    const extra =
+      pos === 'QB'
+        ? ['catch', 'defense']
+        : ['RB', 'WR', 'TE'].includes(pos)
+          ? ['pass', 'defense']
+          : ['DL', 'LB', 'DB', 'DST'].includes(pos)
+            ? ['td']
+            : [];
+    const main =
+      pos === 'QB'
+        ? ['pass', 'rush', 'td']
+        : ['RB', 'WR', 'TE'].includes(pos)
+          ? ['rush', 'catch', 'td']
+          : pos === 'DST'
+            ? ['sack', 'pd', 'event', 'ret', 'tier']
+            : ['tackle', 'sack', 'pd', 'event'];
+    return {
+      cols: extra.length
+        ? ['net', 'stack', ...main, ...(expanded ? extra : []), 'loss']
+        : breakdown,
+      extra,
+    };
+  }
+  const labels = {
+    net: '赛季总分',
+    stack: '正分构成',
+    defense: '防守小计',
+    loss: '扣分',
+    tier: '防守档位分',
+    highlights: '位置专项 · 赛季累计',
+    ...metrics,
+  };
+  for (const [key, item] of Object.entries(sources)) labels[key] = item[0];
+  for (const [id, label] of Object.entries(labels)) {
+    const graphic = ['stack', 'highlights'].includes(id);
+    FIELDS.push({
+      id,
+      label,
+      short: label,
+      type: graphic ? 'spark' : metrics[id] ? 'count' : 'score',
+      typeLabel: graphic ? '图形' : metrics[id] ? '专项' : '构成',
+      unit: graphic ? '图' : metrics[id] ? (id.includes('yards') ? '码' : '次') : '分',
+      defaultDir: 'desc',
+      sortKey: 'analysis_' + id,
+      requiresBoard: false,
+      years: [SEASON],
+      weekly: true,
+      analysis: true,
+      spark: graphic,
+      sortable: !graphic,
+    });
+  }
+  function analysisValue(id, record) {
+    const missing = { value: null, text: '—', hint: '没有可用明细', blocked: false };
+    if (!record) return missing;
+    if (id === 'highlights' || metrics[id]) {
+      const keys = specialist[record.pos] || [];
+      const stats = record.special;
+      if (!stats) return missing;
+      if (id === 'highlights') {
+        const items = keys
+          .filter((k) => Number.isFinite(stats[k]))
+          .map((k) => [metrics[k], stats[k]]);
+        if (!items.length) return missing;
+        return {
+          ...missing,
+          hint: '图鉴赛季累计',
+          html:
+            '<span class="special-items">' +
+            items.map(([label, n]) => '<span>' + label + ' <b>' + n + '</b></span>').join('') +
+            '</span>',
+        };
+      }
+      return keys.includes(id) && Number.isFinite(stats[id])
+        ? { text: String(stats[id]), value: stats[id], hint: '图鉴赛季累计', blocked: false }
+        : missing;
+    }
+    const parts = record.parts;
+    if (!parts || (id === 'tier' && record.pos !== 'DST')) return missing;
+    if (id === 'stack') {
+      const keys = Object.keys(sources).filter((k) => parts[k] > 0);
+      const sum = keys.reduce((a, k) => a + parts[k], 0);
+      if (!sum) return { ...missing, hint: '无正分' };
+      const title = keys
+        .map(
+          (k) =>
+            sources[k][0] +
+            ' ' +
+            parts[k].toFixed(2) +
+            ' · ' +
+            ((parts[k] * 100) / sum).toFixed(1) +
+            '%'
+        )
+        .join(' / ');
+      const bar = keys
+        .map(
+          (k) =>
+            '<i style="width:' + (parts[k] * 100) / sum + '%;background:' + sources[k][1] + '"></i>'
+        )
+        .join('');
+      return {
+        ...missing,
+        hint: title,
+        html:
+          '<details class="parts-detail"><summary aria-label="' +
+          title +
+          '"><span class="parts-bar">' +
+          bar +
+          '</span></summary><span>' +
+          title +
+          '</span></details>',
+      };
+    }
+    const value =
+      id === 'net'
+        ? record.validPoints.reduce((a, n) => a + n, 0)
+        : id === 'defense'
+          ? ['tackle', 'sack', 'pd', 'event', 'ret'].reduce((a, k) => a + (parts[k] || 0), 0)
+          : parts[id] || 0;
+    return {
+      value,
+      text: value.toFixed(2),
+      blocked: false,
+      hint: id === 'defense' ? '含擒抱、擒杀、破坏传球、特殊事件和回攻，不含达阵' : '',
+    };
+  }
+  function analysisCaption(id, pos, expanded) {
+    if (id === 'specialist' && pos === 'DST') return '';
+    if (id === 'specialist')
+      return '<div class="analysis-key">图鉴赛季累计 · 选择单一位置可按专项指标排序 · 未提供的统计显示 —</div>';
+    const { extra } = analysisLayout(id, pos, expanded);
+    const toggle = extra.length
+      ? '<button type="button" data-center-action="parts-fold" aria-expanded="' +
+        expanded +
+        '">' +
+        (expanded ? '◀ 收起' : '▶ 展开') +
+        ' ' +
+        extra.map((k) => labels[k]).join('、') +
+        '</button>'
+      : '';
+    return (
+      '<div class="analysis-key">' +
+      toggle +
+      Object.values(sources)
+        .map(([name, color]) => '<span style="color:' + color + '">● ' + name + '</span>')
+        .join('') +
+      '<span>点色条看明细 · 扣分另列</span></div>'
+    );
+  }
   const FIELD_MAP = Object.fromEntries(FIELDS.map((f) => [f.id, f]));
   const FIELD_IDS = FIELDS.map((f) => f.id);
 
@@ -462,6 +690,8 @@
     { id: STABILITY_VIEW_ID, name: '得分稳定性', cols: STABILITY_COLS.slice() },
     { id: BOOM_VIEW_ID, name: '爆发力', cols: BOOM_COLS.slice() },
     { id: TREND_VIEW_ID, name: '得分趋势', cols: TREND_COLS.slice() },
+    { id: 'breakdown', name: '得分构成', cols: breakdown },
+    { id: 'specialist', name: '位置专项', cols: mixed },
   ];
   const BUILTIN_VIEW_IDS = BUILTIN_VIEWS.map((v) => v.id);
 
@@ -734,6 +964,9 @@
     if (!ctx.reason && ctx.doc && ctx.doc.ok === false && ctx.doc.reason) {
       ctx.reason = ctx.doc.reason;
     }
+    if (ctx.record?.pos === 'DST' && field.id === 'wGames')
+      return { text: '13', value: 13, blocked: false, hint: 'W1–W14' };
+    if (field.analysis) return analysisValue(field.id, ctx.doc?.ok === false ? null : ctx.record);
     if (field.spark) {
       let html = '';
       if (ctx.record && ctx.doc && ctx.doc.ok !== false && weeklyMod) {
@@ -1388,6 +1621,8 @@
   }
 
   const api = {
+    analysisLayout,
+    analysisCaption,
     STORAGE_KEY,
     STORAGE_VERSION,
     SEASON,
