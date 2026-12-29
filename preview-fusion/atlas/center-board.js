@@ -71,7 +71,10 @@
     if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return false;
     if (doc.schema !== REFERENCE_SCHEMA && doc.mode !== 'archive_reference') return false;
     if (!Array.isArray(doc.rows)) return false;
-    if (doc.state !== undefined && !['preview', 'ok', 'empty', 'error'].includes(doc.state))
+    if (
+      doc.state !== undefined &&
+      !['preview', 'ok', 'approved', 'empty', 'error'].includes(doc.state)
+    )
       return false;
     return true;
   }
@@ -398,7 +401,7 @@
       '</div>' +
       cmpNotice +
       `<p class="center-base-detail-lists" data-board-compare-state="${compared ? 'in' : 'out'}">${compared ? '已在对比候选中' : '未加入对比'} · 对比候选 ${compareList.length}/4 人</p>` +
-      '<p class="center-source-note">历史参考名次 K 来自 V1.3.2 存档原始展示次序，与赛季得分、ADP 或真实成交顺位无关。</p>' +
+      '<p class="center-source-note">历史参考名次来自 2026 历史存档及补充排名，不代表真实选秀顺位。</p>' +
       '</div></div>'
     );
   }
@@ -420,62 +423,107 @@
     return `<ul class="center-board-gates" data-board-gates="true">${items}</ul>`;
   }
 
+  function renderReferenceDetails(doc) {
+    const d = doc && typeof doc === 'object' ? doc : null;
+    if (!d) {
+      return (
+        '<ul class="center-source-list"><li><b>2026 选秀历史参考榜（archive_reference）</b>' +
+        '<span>数据尚未载入。</span></li></ul>'
+      );
+    }
+    const rows = Array.isArray(d.rows) ? d.rows : [];
+    const showExtensionNote = rows.some((r) => Number(r && r.displayRank) > 400);
+    const approval = d.approval && typeof d.approval === 'object' ? d.approval : null;
+    const parts = [
+      '<ul class="center-source-list"><li><b>2026 选秀历史参考榜（archive_reference）</b>',
+      `<span>来源：${esc(d.source || '—')}</span>`,
+      '<span>定位：历史存档及补充排名，仅供选秀分析参考、选秀功能测试及获准范围内展示；不是 2026-08-25 真实选秀日快照，不代表 ESPN 官方发布的完整 500 人榜。</span>',
+      `<span>冻结日：${esc(d.archiveDate || '—')}（交付包冻结日，非选秀日核验时点）</span>`,
+      `<span>版本与指纹：${esc(d.dataVersion || '—')} · SHA-256 ${esc(String(d.sha256 || '').slice(0, 16))}… · 当前可用 ${esc(String(d.availableCount ?? rows.length))}/${esc(String(d.expectedCount ?? '—'))} 人</span>`,
+      '<span>排名形成方式：前 400 名沿用 V1.3.2 历史存档；401–500 名按 2026-12-27 ESPN STANDARD 排序扩展（如有）；严格按原始 displayRank 展示，不以得分、ADP 或真实成交顺位替代；展示序号不等于原始排名。</span>',
+      '</li></ul>',
+    ];
+    if (showExtensionNote) {
+      parts.push(
+        '<p class="center-source-note" data-extension-note="true">前400名沿用历史存档，401–500名按2026年12月27日 ESPN STANDARD 排序扩展。展示序号不等于原始排名。</p>'
+      );
+    }
+    const notes = [];
+    if (approval) {
+      const approvedFields = Array.isArray(approval.approvedFields) ? approval.approvedFields : [];
+      const derivedFields = Array.isArray(approval.approvedDerivedFields)
+        ? approval.approvedDerivedFields
+        : [];
+      const envs = Array.isArray(approval.allowedEnvironments) ? approval.allowedEnvironments : [];
+      notes.push(
+        '<div class="center-source-note" data-source="approval"><p><b>2026 历史参考榜批次批准记录</b></p><ul>' +
+          `<li data-approval-field="approvalId">批准编号：${esc(approval.approvalId || '—')}（${esc(approval.status || '—')}）</li>` +
+          `<li data-approval-field="approvedUsage">批准用途：${esc(approval.approvedUsage || '—')} · 仅限内部测试与受控验收；非外部公开再发布授权</li>` +
+          `<li data-approval-field="scope">批准范围：season ${esc(String(approval.season ?? '—'))} · ${esc(approval.dataType || 'historical_reference')} · ${esc(approval.dataVersion || '—')} · SHA-256 ${esc(approval.sha256 || '')}</li>` +
+          `<li data-approval-field="allowedFields">允许字段：${esc(approvedFields.join(', ') || '—')}${derivedFields.length ? `；派生展示：${esc(derivedFields.join(', '))}` : ''}</li>` +
+          `<li data-approval-field="validity">适用环境：${esc(envs.join(', ') || '—')} · 批准人：${esc(approval.approvedBy || '—')} · 批准日期：${esc(approval.approvedAt || '—')} · 有效期至：${esc(approval.expiresAt || '—')}</li>` +
+          '<li>原始 ESPN published 标记保持真实值；内部审批不等同于 ESPN 官方发布记录，不改变 draftDayVerified=false。</li>' +
+          '</ul></div>'
+      );
+    }
+    notes.push(
+      '<div class="center-source-note" data-source="gates"><p>原始 G1–G4 发布门禁审核状态（保留）：</p>' +
+        renderGatesBlock(d)
+    );
+    const missing = gatesMissing(d);
+    if (missing.length && !['preview', 'ok', 'approved'].includes(d.state)) {
+      notes.push(
+        `<div class="center-source-note"><p>正式展示仍需补充的最小证据：</p><ul>${missing
+          .map((m) => `<li>${esc(m)}</li>`)
+          .join('')}</ul></div>`
+      );
+    }
+    notes.push('</div>');
+    notes.push(
+      '<p class="center-source-note" data-source="status">区分三种数据口径：archive_reference（2026 历史参考榜）· 2026 实际选秀复盘（recap）· 2027 正式快照（snapshot），三者相互独立；2026 临时批次批准仅适用于本榜单，不适用于 2027 正式快照。</p>'
+    );
+    return parts.join('') + notes.join('');
+  }
+
   function renderBoardPanel(model) {
     const doc = model.doc || {};
-    const rows = Array.isArray(doc.rows) ? doc.rows : [];
-    const stateValid = doc.state === 'preview' || doc.state === 'ok';
-    const hasExtensionRows = rows.some((r) => Number(r && r.displayRank) > 400);
-    const extendedTarget = doc.expectedCount === 500 || hasExtensionRows;
-    // 扩展来源说明只在有效展示状态且确实存在 401–500 行时出现；空榜 / 被阻止 / 错误 / 加载中不展示。
-    const extensionNote =
-      stateValid && hasExtensionRows
-        ? '<p class="center-source-note" data-extension-note="true">前400名沿用历史存档，401–500名按2026年12月27日 ESPN STANDARD 排序扩展。展示序号不等于原始排名。</p>'
-        : '';
+    const stateValid = ['preview', 'ok', 'approved'].includes(doc.state);
     const head =
       '<div class="center-board-head" data-board-mode="archive_reference">' +
-      '<h2>2026 选秀参考排名</h2>' +
-      '<p class="center-board-source" data-board-source-text="true">JFFL V1.3.2 历史存档 · 原榜参考 ESPN Live Draft Trends · 非选秀日核验快照</p>' +
-      '<p class="center-source-note">2026-12-20 为交付包冻结日，非选秀日核验时点。按存档 displayRank 展示，禁止改用得分、ADP 或真实选中顺位；旧队码（存档时点）与现队码（当前）分开列示。</p></div>';
+      '<h2>2026 选秀历史参考榜</h2>' +
+      '<p class="center-board-source" data-board-source-text="true">历史存档及补充排名，仅供选秀分析参考，非选秀日核验快照。</p>' +
+      '</div>';
 
     if (model.status === 'loading' || model.status === 'idle') {
       return (
         head +
-        '<p class="center-recap-empty" data-board-state="loading">正在读取 2026 历史参考排名…</p>'
+        '<p class="center-recap-empty" data-board-state="loading">正在读取 2026 选秀历史参考榜…</p>'
       );
     }
     if (model.status === 'error') {
       return (
         head +
-        `<p class="center-recap-empty" data-board-state="error">历史参考榜读取失败：${esc(model.error && model.error.message ? model.error.message : '未知错误')}</p>` +
+        `<p class="center-recap-empty" data-board-state="error">2026 选秀历史参考榜读取失败：${esc(model.error && model.error.message ? model.error.message : '未知错误')}</p>` +
         '<button type="button" class="button ghost" data-board-action="retry">重试参考榜</button>'
       );
     }
     const isPreview = doc.state === 'preview' && doc.previewOnly === true;
-    if (doc.state !== 'preview' && doc.state !== 'ok') {
+    const isApproved = doc.state === 'approved';
+    if (!stateValid) {
       const reason = doc.reason || 'reference_unavailable';
-      const blockedGates =
-        doc.gates && (doc.gates.G2?.status === 'fail' || doc.gates.G3?.status === 'fail');
-      const reasonText =
+      const visibleText =
         reason === 'reference_publish_blocked'
-          ? blockedGates
-            ? '正式展示暂未开放：该历史存档的 G2（published 发布记录）与 G3（字段级展示授权 / 非 offline_only）门禁未通过。网站未修改任何发布标记，也未绕过发布限制。'
-            : '正式展示暂未开放：该历史存档尚未满足公开展示条件。网站未修改任何发布标记，也未绕过发布限制。'
-          : reason === 'reference_not_provided'
-            ? '运行时目录尚未提供历史参考榜文件（draft-reference-2026.json）。正式空态不跨年回填 2027 快照或 2026 复盘。'
-            : `历史参考榜当前不可用（${reason}）。`;
+          ? '2026 选秀历史参考榜暂未开放展示。'
+          : reason === 'reference_approval_expired'
+            ? '2026 选秀历史参考榜临时批准已到期，等待重新审核。'
+            : reason === 'reference_not_provided'
+              ? '2026 选秀历史参考榜数据暂未提供。'
+              : `2026 选秀历史参考榜当前不可用（${reason}）。`;
       return (
         head +
         `<div class="center-board-empty" data-board-state="empty" data-board-reason="${esc(reason)}">` +
-        `<p><strong>${esc(reasonText)}</strong></p>` +
-        `<p>存档内记录数：${esc(String(doc.archiveTotal ?? '—'))}；本次正式可用量：${esc(String(doc.availableCount ?? 0))} 人。缺失顺位不补齐。</p>` +
-        renderGatesBlock(doc) +
-        ((gatesMissing(doc) || []).length
-          ? `<div class="center-source-note"><p>正式展示仍需补充的最小证据：</p><ul>${gatesMissing(
-              doc
-            )
-              .map((m) => `<li>${esc(m)}</li>`)
-              .join('')}</ul></div>`
-          : '') +
+        `<p><strong>${esc(visibleText)}</strong></p>` +
+        '<p class="center-source-note">数据来源、排名形成方式与审核状态见「数据来源、覆盖时间与资料状态说明」。</p>' +
         '<div class="center-board-empty-actions">' +
         '<button type="button" class="button ghost" data-board-action="goto-scope" data-board-scope="recap">查看 2026 真实选秀复盘</button>' +
         '<button type="button" class="button ghost" data-board-action="goto-scope" data-board-scope="rank">查看 2027 正式快照</button>' +
@@ -644,7 +692,7 @@
 
     const detailBlock = model.detailRow ? renderBoardDetail(model) : '';
     const summary =
-      `参考名次榜共 ${view.rankedTotal} 条（未排名 ${view.unrankedTotal} 条不计入），${esc(view.rangeLabel)}范围内 ${Math.min(view.rangeLimit, view.rankedTotal)} 条` +
+      `2026 选秀历史参考榜共 ${view.rankedTotal} 条（未排名 ${view.unrankedTotal} 条不计入），${esc(view.rangeLabel)}范围内 ${Math.min(view.rangeLimit, view.rankedTotal)} 条` +
       ` · 筛选后命中 ${view.rows.length} 人（当前渲染 ${visible.length} 人）` +
       (view.positions.length ? ` · 位置 ${esc(view.positions.join('/'))}` : '') +
       (view.refRound !== 'ALL'
@@ -652,22 +700,25 @@
         : '') +
       (view.followOnly ? ' · 仅关注' : '');
 
+    const bannerHtml = isApproved
+      ? `<div class="center-board-preview-banner" data-preview-banner="approved" data-approval-only="true"><b>2026 选秀历史参考榜</b> · 项目内部批准版本（仅限内部测试与受控验收）· 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人。${doc.completeNotice ? esc(doc.completeNotice) : ''}</div>`
+      : isPreview
+        ? `<div class="center-board-preview-banner" data-preview-banner="true" data-preview-only="true"><b>本地隔离预览（未正式发布）</b> · 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人历史参考排名。${doc.completeNotice ? esc(doc.completeNotice) : ''}</div>`
+        : `<div class="center-board-preview-banner" data-preview-banner="false"><b>2026 选秀历史参考榜</b> · 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人。</div>`;
+
     return (
       head +
-      extensionNote +
-      (isPreview
-        ? `<div class="center-board-preview-banner" data-preview-banner="true" data-preview-only="true"><b>${doc.state === 'ok' ? '历史参考榜' : '本地隔离预览（未正式发布）'}</b> · 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人历史参考排名（目标 ${extendedTarget ? 500 : 400} 人）。${doc.notice ? esc(doc.notice) : ''}${doc.completeNotice ? esc(doc.completeNotice) : ''}</div>`
-        : `<div class="center-board-preview-banner" data-preview-banner="false"><b>正式参考榜</b> · 已加载 ${esc(String(doc.availableCount ?? view.rankedTotal))} 人。</div>`) +
+      bannerHtml +
       extraBar +
       `<p class="center-board-range-note" data-board-range-note="${esc(view.rangeNotice.kind)}" data-range="${esc(String(view.range))}">${esc(view.rangeNotice.text)}</p>` +
       `<p class="center-recap-time" data-board-summary="true">${summary}</p>` +
       sortNotice +
-      `<div class="center-table-wrap center-board-wrap" data-board-wrap="true" data-total-rows="${view.rows.length}" data-rendered-rows="${visible.length}"><table class="center-table center-board-table" data-board-table="1" data-board-view="${esc(dyn ? dyn.id : 'general')}" aria-label="2026 选秀参考排名">${headHtml}<tbody>${bodyHtml}</tbody></table></div>` +
+      `<div class="center-table-wrap center-board-wrap" data-board-wrap="true" data-total-rows="${view.rows.length}" data-rendered-rows="${visible.length}"><table class="center-table center-board-table" data-board-table="1" data-board-view="${esc(dyn ? dyn.id : 'general')}" aria-label="2026 选秀历史参考榜">${headHtml}<tbody>${bodyHtml}</tbody></table></div>` +
       detailBlock +
       (visible.length < view.rows.length
         ? `<p class="center-recap-search-note" data-progressive-more="true">已渐进渲染前 ${visible.length} / ${view.rows.length} 行；向下滚动自动加载更多，点击签位跳转自动展开至目标位置。</p>`
         : '') +
-      '<p class="center-source-note">存档代表历史展示次序，不代表球员届时一定可选；红虚线 2px #FF6377、标签「我的第 R 轮 · 总第 P 签」。跨赛季不串榜：2026 真实成交见「选秀复盘」，2027 见「2027 正式快照」。</p>'
+      '<p class="center-source-note" data-board-footer-note="true">红色虚线为个人签位（我的第 R 轮 · 总第 P 签）；历史参考排名仅作选秀分析参考，不代表真实选秀顺位。详细来源、排名形成方式及审核状态见「数据来源、覆盖时间与资料状态说明」。</p>'
     );
   }
 
@@ -739,6 +790,8 @@
     enrichRows,
     buildBoardView,
     renderRailAndSettings,
+    renderGatesBlock,
+    renderReferenceDetails,
     renderBoardPanel,
     createBoardStore,
   };

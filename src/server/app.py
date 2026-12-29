@@ -59,6 +59,7 @@ class ServerConfig:
     draft_data_dir: Path | None = None
     core_roster_enabled: bool = False
     reference_preview: bool = False
+    reference_approval: bool = False
 
 
 def _resolve_site_dir(root: Path, site_dir: Path | None) -> Path:
@@ -139,6 +140,15 @@ def resolve_server_config(
     # 历史参考榜预览仅允许「显式识别为 dev」且开关开启；缺失环境的 legacy 默认虽然仍为 dev，
     # 但不算显式 dev，禁止借默认值放行候选行。
     reference_preview = preview_flag and raw_env == "dev"
+    # WB-12.1-F：2026 历史参考榜批次批准路径的独立关闭开关；仅显式 dev 生效，
+    # 与预览开关相互独立，关闭后恢复原有 G1–G4 门禁行为。
+    approval_flag = os.environ.get("JFFL_ARCHIVE_REFERENCE_APPROVAL_2026", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    reference_approval = approval_flag and raw_env == "dev"
     return ServerConfig(
         root=work_root,
         db_path=resolved_db,
@@ -153,6 +163,7 @@ def resolve_server_config(
         draft_data_dir=draft_data_dir,
         core_roster_enabled=core_roster_enabled,
         reference_preview=reference_preview,
+        reference_approval=reference_approval,
     )
 
 
@@ -730,6 +741,7 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
                 env_name=config.env_name,
                 preview_enabled=config.reference_preview,
                 season=season,
+                approval_enabled=config.reference_approval,
             )
         except archive_reference.ReferenceDataError as err:
             return _draft_error(
@@ -739,8 +751,8 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
             return _draft_error(
                 503, "reference_read_failed", schema=archive_reference.REFERENCE_SCHEMA
             )
-        # 预览与所有空态 / 被阻止响应禁止任何缓存（含浏览器与 CDN），且不返回 ETag 触发 304；
-        # 仅已授权正式展示状态保留 no-cache + ETag 条件请求。
+        # 预览、批次批准（state=approved）与所有空态 / 被阻止响应禁止任何缓存（含浏览器与 CDN），
+        # 且不返回 ETag 触发 304；仅已授权正式展示状态（state=ok）保留 no-cache + ETag 条件请求。
         no_store = payload.get("state") != "ok"
         return _draft_json(payload, None if no_store else etag, request, no_store=no_store)
 

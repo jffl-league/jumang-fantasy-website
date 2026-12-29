@@ -5,6 +5,10 @@
 - 正式发布门禁 G1–G4 独立核实：G2/G3 未通过时正式路径仅返回明确空态（200, state=empty），
   不返回任何离线榜单行；仅当管理员在本地非 prod 环境显式开启
   ``JFFL_ARCHIVE_REFERENCE_PREVIEW=1`` 时才返回全部可用行供本地隔离预览。
+- WB-12.1-F：新增独立的 2026 历史参考榜批次批准路径，以项目负责人对指定冻结批次的
+  批次级确认（绑定 season/dataType/文件 SHA-256/批准用途/允许字段/适用环境/有效期）
+  替代逐行 published=true 的内部测试准入口径；该路径只输出 state=approved 的内部
+  测试展示态，不伪装为 ESPN 官方发布或外部公开再发布授权，也不影响 2027 正式快照。
 - 存档可用不足 400 人时如实返回 ``availableCount``，不伪造或补齐缺失顺位。
 """
 
@@ -14,21 +18,35 @@ import hashlib
 import json
 import os
 from collections.abc import Mapping
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 REFERENCE_SCHEMA = "jffl-draft-reference-1"
 REFERENCE_FILE_NAME = "draft-reference-2026.json"
+REFERENCE_APPROVAL_FILE_NAME = "draft-reference-2026.approval.json"
+REFERENCE_APPROVAL_SCHEMA = "jffl-draft-reference-approval-1"
+REFERENCE_APPROVAL_ENV = "JFFL_ARCHIVE_REFERENCE_APPROVAL_2026"
+REFERENCE_APPROVAL_DATA_TYPE = "historical_reference"
+REFERENCE_APPROVAL_USAGE = "internal_test_display"
+REFERENCE_APPROVAL_REQUIRED_DERIVED = (
+    "referenceRound",
+    "pickAssociation",
+    "sourceNote",
+    "versionNote",
+)
+REFERENCE_APPROVAL_EXPIRY_CAP = date(2027, 4, 30)
 REFERENCE_PREVIEW_ENV = "JFFL_ARCHIVE_REFERENCE_PREVIEW"
 REFERENCE_PREVIEW_ENV_NAME = "dev"
 RUNTIME_ENV_MARKERS = ("dev", "prod")
 REFERENCE_SEASON = 2026
 EXPECTED_COUNT = 400
 MAX_FILE_BYTES = 5 * 1024 * 1024
+MAX_APPROVAL_BYTES = 64 * 1024
 MAX_ID_LENGTH = 32
 
-TITLE = "2026 选秀参考排名"
-SOURCE_TEXT = "JFFL V1.3.2 历史存档 · 原榜参考 ESPN Live Draft Trends · 非选秀日核验快照"
+TITLE = "2026 选秀历史参考榜"
+SOURCE_TEXT = "JFFL V1.3.2 历史存档及补充排名 · 原榜参考 ESPN Live Draft Trends · 非选秀日核验快照"
 FREEZE_NOTE = "2026-12-20 为交付包冻结日，非选秀日核验时点；不得当作开选当天 ADP 或工资帽价格。"
 
 _PROJECTED_FIELDS = (
@@ -217,6 +235,8 @@ def _resolve_file(
     draft_data_dir: Path | str | None,
     site_dir: Path | str | None,
     env_name: str,
+    *,
+    file_name: str = REFERENCE_FILE_NAME,
 ) -> Path | None:
     if not draft_data_dir:
         return None
@@ -244,7 +264,7 @@ def _resolve_file(
                 return None
         if _path_has_cross_env(base.parts, str(env_name)):
             return None
-        target = base / REFERENCE_FILE_NAME
+        target = base / file_name
         if _is_link(target) or not target.is_file():
             return None
         resolved = target.resolve()
@@ -253,6 +273,104 @@ def _resolve_file(
         return resolved
     except OSError:
         return None
+
+
+def _parse_approval_date(value: Any) -> date | None:
+    if not isinstance(value, str) or len(value.strip()) != 10:
+        return None
+    try:
+        return date.fromisoformat(value.strip())
+    except ValueError:
+        return None
+
+
+def _evaluate_approval_record(
+    record: Any,
+    *,
+    digest: str,
+    env_name: str,
+    today: date | None = None,
+) -> dict[str, Any]:
+    """校验 2026 历史参考榜批次批准记录（只读；不修改任何原始发布标记）。"""
+    if not isinstance(record, Mapping):
+        raise ReferenceDataError("reference_approval_invalid")
+    if record.get("schema") != REFERENCE_APPROVAL_SCHEMA:
+        raise ReferenceDataError("reference_approval_invalid")
+    season_raw = record.get("season")
+    if isinstance(season_raw, bool) or season_raw != REFERENCE_SEASON:
+        raise ReferenceDataError("reference_approval_scope_invalid")
+    if str(record.get("dataType") or "").strip() != REFERENCE_APPROVAL_DATA_TYPE:
+        raise ReferenceDataError("reference_approval_scope_invalid")
+    if str(record.get("targetFile") or "").strip() != REFERENCE_FILE_NAME:
+        raise ReferenceDataError("reference_approval_scope_invalid")
+    for key in ("approvalId", "dataVersion", "source", "approvedBy", "approvedScope"):
+        if not str(record.get(key) or "").strip():
+            raise ReferenceDataError("reference_approval_invalid")
+    if str(record.get("approvedUsage") or "").strip() != REFERENCE_APPROVAL_USAGE:
+        raise ReferenceDataError("reference_approval_usage_not_allowed")
+    if record.get("publicDisplayAllowed") is not False:
+        raise ReferenceDataError("reference_approval_public_display_forbidden")
+    fields_raw = record.get("approvedFields")
+    if not isinstance(fields_raw, list) or any(not isinstance(x, str) for x in fields_raw):
+        raise ReferenceDataError("reference_approval_invalid")
+    if set(fields_raw) != set(_PROJECTED_FIELDS):
+        raise ReferenceDataError("reference_approval_fields_invalid")
+    derived_raw = record.get("approvedDerivedFields")
+    if not isinstance(derived_raw, list) or any(not isinstance(x, str) for x in derived_raw):
+        raise ReferenceDataError("reference_approval_invalid")
+    if set(derived_raw) != set(REFERENCE_APPROVAL_REQUIRED_DERIVED):
+        raise ReferenceDataError("reference_approval_fields_invalid")
+    envs_raw = record.get("allowedEnvironments")
+    if not isinstance(envs_raw, list) or any(not isinstance(x, str) for x in envs_raw):
+        raise ReferenceDataError("reference_approval_invalid")
+    allowed_envs = [x.strip().lower() for x in envs_raw if x.strip()]
+    current_env = str(env_name).strip().lower()
+    if current_env != REFERENCE_PREVIEW_ENV_NAME or current_env not in allowed_envs:
+        raise ReferenceDataError("reference_approval_env_not_allowed")
+    if "prod" in allowed_envs:
+        raise ReferenceDataError("reference_approval_env_not_allowed")
+    approved_at = _parse_approval_date(record.get("approvedAt"))
+    expires_at = _parse_approval_date(record.get("expiresAt"))
+    if (
+        approved_at is None
+        or expires_at is None
+        or expires_at < approved_at
+        or expires_at > REFERENCE_APPROVAL_EXPIRY_CAP
+    ):
+        raise ReferenceDataError("reference_approval_invalid")
+    recorded_sha = str(record.get("sha256") or "").strip().lower()
+    if len(recorded_sha) != 64 or any(c not in "0123456789abcdef" for c in recorded_sha):
+        raise ReferenceDataError("reference_approval_invalid")
+    if recorded_sha != digest:
+        raise ReferenceDataError("reference_approval_hash_mismatch")
+    today_date = today or datetime.now(UTC).date()
+    status = "expired" if today_date > expires_at else "active"
+    excluded_raw = record.get("excludedFields")
+    excluded = (
+        [str(x) for x in excluded_raw if isinstance(x, str)]
+        if isinstance(excluded_raw, list)
+        else []
+    )
+    return {
+        "schema": REFERENCE_APPROVAL_SCHEMA,
+        "approvalId": str(record["approvalId"]).strip(),
+        "season": REFERENCE_SEASON,
+        "dataType": REFERENCE_APPROVAL_DATA_TYPE,
+        "dataVersion": str(record["dataVersion"]).strip(),
+        "sha256": recorded_sha,
+        "source": str(record["source"]).strip(),
+        "approvedUsage": REFERENCE_APPROVAL_USAGE,
+        "approvedScope": str(record["approvedScope"]).strip(),
+        "approvedFields": [str(x) for x in fields_raw],
+        "approvedDerivedFields": [str(x) for x in derived_raw],
+        "excludedFields": excluded,
+        "allowedEnvironments": allowed_envs,
+        "publicDisplayAllowed": False,
+        "approvedBy": str(record["approvedBy"]).strip(),
+        "approvedAt": approved_at.isoformat(),
+        "expiresAt": expires_at.isoformat(),
+        "status": status,
+    }
 
 
 def _empty_payload(
@@ -281,8 +399,14 @@ def load_reference_payload(
     env_name: str,
     preview_enabled: bool = False,
     season: int | None = None,
+    approval_enabled: bool = False,
+    today: date | None = None,
 ) -> tuple[dict[str, Any], str | None]:
-    """读取历史参考榜。返回 ``(payload, etag)``；正式空态也以 HTTP 200 + state=empty 表达。"""
+    """读取历史参考榜。返回 ``(payload, etag)``；正式空态也以 HTTP 200 + state=empty 表达。
+
+    ``approval_enabled`` 仅用于独立的 2026 历史参考榜批次批准路径（只允许显式 dev）；
+    该路径只输出 ``state=approved`` 的内部测试展示态，绝不覆盖原始 G1–G4 逻辑。
+    """
     target_season = REFERENCE_SEASON if season is None else int(season)
     if target_season != REFERENCE_SEASON:
         return _empty_payload(
@@ -309,6 +433,8 @@ def load_reference_payload(
         "source": str(doc.get("source") or ""),
         "archiveDate": str(doc.get("archiveDate") or "2026-12-20"),
         "draftDayVerified": bool(doc.get("draftDayVerified")),
+        # 保留原始候选标记：候选/扩展数据不得被表述为官方正式发布数据。
+        "candidateOnly": bool(doc.get("candidateOnly")),
         "archiveTotal": len(rows),
         "expectedCount": expected,
         "complete": len(rows) == expected,
@@ -320,6 +446,65 @@ def load_reference_payload(
     if expected == 500:
         meta["sourceText"] = "前400沿用历史存档，401–500按 ESPN STANDARD 排序扩展，非选秀日快照"
         meta["draftDayVerified"] = False
+    complete_notice = (
+        f"历史存档当前可用 {len(rows)}/{expected} 行，按原始 displayRank 返回，"
+        "未伪造或补齐缺失顺位。"
+        if len(rows) < expected
+        else ""
+    )
+
+    # 独立 2026 历史参考榜批次批准路径：开关默认关闭，仅显式 dev 生效；
+    # 批准记录绑定 season/dataType/targetFile/SHA-256/用途/字段/环境/有效期。
+    approval_meta: dict[str, Any] | None = None
+    if approval_enabled and str(env_name).strip() == REFERENCE_PREVIEW_ENV_NAME:
+        approval_path = _resolve_file(
+            root,
+            draft_data_dir,
+            site_dir,
+            env_name,
+            file_name=REFERENCE_APPROVAL_FILE_NAME,
+        )
+        if approval_path is not None:
+            approval_bytes = approval_path.read_bytes()
+            if len(approval_bytes) > MAX_APPROVAL_BYTES:
+                raise ReferenceDataError("reference_approval_invalid")
+            try:
+                approval_doc = json.loads(approval_bytes.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ReferenceDataError("reference_approval_invalid") from exc
+            approval_meta = _evaluate_approval_record(
+                approval_doc,
+                digest=digest,
+                env_name=env_name,
+                today=today,
+            )
+    if approval_meta is not None:
+        if approval_meta["status"] == "expired":
+            return _empty_payload(
+                "reference_approval_expired",
+                {**meta, "publishable": False},
+                {"approval": approval_meta, "approvalOnly": False},
+            ), digest
+        payload = {
+            **_base_meta(),
+            **meta,
+            "state": "approved",
+            "previewOnly": False,
+            "approvalOnly": True,
+            "publishable": False,
+            "reason": "historical_reference_batch_approved",
+            "expectedCount": meta.get("expectedCount", EXPECTED_COUNT),
+            "availableCount": len(rows),
+            "completeNotice": complete_notice,
+            "notice": (
+                "2026 选秀历史参考榜：项目内部历史参考版本（批次批准），仅供选秀分析参考及获准范围内测试验收；"
+                "非选秀日核验快照，不代表 ESPN 官方发布。"
+            ),
+            "approval": approval_meta,
+            "rows": rows,
+        }
+        return payload, digest
+
     allow_local_preview = (
         bool(preview_enabled) and str(env_name).strip() == REFERENCE_PREVIEW_ENV_NAME
     )
@@ -334,12 +519,6 @@ def load_reference_payload(
                 )
             },
         ), digest
-    complete_notice = (
-        f"历史存档当前可用 {len(rows)}/{expected} 行，按原始 displayRank 返回，"
-        "未伪造或补齐缺失顺位。"
-        if len(rows) < expected
-        else ""
-    )
     payload = {
         **_base_meta(),
         **meta,

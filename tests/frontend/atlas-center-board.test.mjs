@@ -413,28 +413,50 @@ test('center-list: board URL 参数解析/回写与既有入口保护', () => {
   assert.equal(Center.parseCenterState('?center=1&centerScope=atlas').scope, 'atlas');
 });
 
-test('board: 标题、来源说明、正式空态 G1–G4 与红虚线 CSS 规范', () => {
-  const empty = Board.renderBoardPanel({
-    status: 'ready',
-    doc: {
-      state: 'empty',
-      reason: 'reference_publish_blocked',
-      archiveTotal: 400,
-      availableCount: 0,
-      gates: {
-        G1: { status: 'pass', reason: 'ok' },
-        G2: { status: 'fail', reason: 'no published' },
-        G3: { status: 'fail', reason: 'offline_only' },
-        G4: { status: 'pass', reason: '2026' },
-        missingEvidence: ['需补 published 发布记录'],
-      },
+test('board: 标题、来源说明、正式空态与折叠详情门禁、红虚线 CSS 规范', () => {
+  const doc = {
+    state: 'empty',
+    reason: 'reference_publish_blocked',
+    archiveTotal: 400,
+    availableCount: 0,
+    source: 'JFFL V1.3.2 历史存档及补充排名 · 原榜参考 ESPN Live Draft Trends · 非选秀日核验快照',
+    gates: {
+      G1: { status: 'pass', reason: 'ok' },
+      G2: { status: 'fail', reason: 'no published' },
+      G3: { status: 'fail', reason: 'offline_only' },
+      G4: { status: 'pass', reason: '2026' },
+      missingEvidence: ['需补 published 发布记录'],
     },
-  });
-  assert.match(empty, /2026 选秀参考排名/);
-  assert.match(empty, /JFFL V1.3\.2 历史存档 · 原榜参考 ESPN Live Draft Trends · 非选秀日核验快照/);
+  };
+  const empty = Board.renderBoardPanel({ status: 'ready', doc });
+  assert.match(empty, /<h2>2026 选秀历史参考榜<\/h2>/);
+  assert.match(
+    empty,
+    /data-board-source-text="true">历史存档及补充排名，仅供选秀分析参考，非选秀日核验快照。<\/p>/
+  );
+  assert.doesNotMatch(empty, /2026 选秀参考排名/);
   assert.match(empty, /data-board-state="empty"/);
-  assert.match(empty, /data-gate="G2" data-gate-status="fail"/);
-  assert.match(empty, /data-gate="G3" data-gate-status="fail"/);
+  assert.match(empty, /2026 选秀历史参考榜暂未开放展示。/);
+  assert.match(empty, /数据来源、排名形成方式与审核状态见「数据来源、覆盖时间与资料状态说明」/);
+  // 正常浏览不显示大段技术性门禁文字。
+  assert.doesNotMatch(empty, /data-gate=/);
+  assert.doesNotMatch(empty, /data-board-gates/);
+  assert.doesNotMatch(empty, /未通过/);
+
+  // 门禁与来源说明移入现有折叠区（数据来源、覆盖时间与资料状态说明）。
+  const details = Board.renderReferenceDetails(doc);
+  assert.match(details, /2026 选秀历史参考榜（archive_reference）/);
+  assert.match(
+    details,
+    /来源：JFFL V1\.3\.2 历史存档及补充排名 · 原榜参考 ESPN Live Draft Trends · 非选秀日核验快照/
+  );
+  assert.match(details, /data-gate="G1" data-gate-status="pass"/);
+  assert.match(details, /data-gate="G2" data-gate-status="fail"/);
+  assert.match(details, /data-gate="G3" data-gate-status="fail"/);
+  assert.match(details, /data-gate="G4" data-gate-status="pass"/);
+  assert.match(details, /需补 published 发布记录/);
+  assert.match(details, /data-source="status"/);
+  assert.match(details, /不适用于 2027 正式快照/);
 
   const css = fs.readFileSync(
     path.resolve(__dirname, '../../preview-fusion/atlas/atlas.css'),
@@ -490,32 +512,43 @@ function previewModel(doc, extra = {}) {
   };
 }
 
-test('WB12.1C 扩展来源说明仅在有效展示且存在 401–500 行时显示', () => {
+test('WB12.1C 扩展来源说明仅在存在 401–500 行时显示于数据来源折叠区', () => {
   const rows500 = archiveFixture(500).rows;
   const rows400 = archiveFixture(400).rows;
-  const shown = Board.renderBoardPanel(previewModel({ rows: rows500, expectedCount: 500 }));
+  const shownDoc = {
+    state: 'preview',
+    previewOnly: true,
+    expectedCount: 500,
+    availableCount: 500,
+    rows: rows500,
+  };
+  const shown = Board.renderReferenceDetails(shownDoc);
   assert.match(shown, /data-extension-note="true"/);
   assert.match(shown, /401–500名按2026年12月27日 ESPN STANDARD 排序扩展/);
+  // 正常浏览面板不显示扩展技术说明。
+  const panel = Board.renderBoardPanel(previewModel({ rows: rows500, expectedCount: 500 }));
+  assert.doesNotMatch(panel, /data-extension-note/);
+  assert.doesNotMatch(panel, /401–500名按2026年12月27日/);
+  assert.match(panel, /data-board-source-text="true"/);
   // expectedCount=500 但实际只有前 400 行时不显示扩展说明
-  const noRows = Board.renderBoardPanel(previewModel({ rows: rows400, expectedCount: 500 }));
+  const noRows = Board.renderReferenceDetails({ ...shownDoc, rows: rows400 });
   assert.doesNotMatch(noRows, /401–500名按2026年12月27日/);
-  assert.doesNotMatch(noRows, /data-board-state="empty"/);
-  // 空榜（被阻止）、加载中、错误三种状态均不显示扩展来源说明
-  const blocked = Board.renderBoardPanel({
-    status: 'ready',
-    doc: {
-      state: 'empty',
-      reason: 'reference_publish_blocked',
-      expectedCount: 500,
-      archiveTotal: 500,
-      availableCount: 0,
-      rows: [],
-      gates: { G1: { status: 'pass', reason: 'ok' } },
-    },
-  });
+  // 空榜（被阻止）、加载中、错误三种状态面板均不显示扩展说明
+  const blockedDoc = {
+    state: 'empty',
+    reason: 'reference_publish_blocked',
+    expectedCount: 500,
+    archiveTotal: 500,
+    availableCount: 0,
+    rows: [],
+    gates: { G1: { status: 'pass', reason: 'ok' } },
+  };
+  const blocked = Board.renderBoardPanel({ status: 'ready', doc: blockedDoc });
   assert.match(blocked, /data-board-state="empty"/);
   assert.doesNotMatch(blocked, /401–500名按2026年12月27日/);
   assert.doesNotMatch(blocked, /data-extension-note/);
+  // 折叠区在空态、加载中、错误态均不显示扩展说明
+  assert.doesNotMatch(Board.renderReferenceDetails(blockedDoc), /data-extension-note/);
   const loading = Board.renderBoardPanel({
     status: 'loading',
     doc: { expectedCount: 500, rows: rows500 },
@@ -532,18 +565,16 @@ test('WB12.1C 扩展来源说明仅在有效展示且存在 401–500 行时显�
 });
 
 test('WB12.1C 缺少门禁证据显示未检查或隐藏，不误报全部失败', () => {
-  const partial = Board.renderBoardPanel({
-    status: 'ready',
-    doc: {
-      state: 'empty',
-      reason: 'reference_publish_blocked',
-      gates: {
-        G1: { status: 'pass', reason: 'ok' },
-        G2: { status: 'fail', reason: '仅 0/500 行具备 published=true' },
-        G4: { reason: '缺少检查记录' },
-      },
+  const partialDoc = {
+    state: 'empty',
+    reason: 'reference_publish_blocked',
+    gates: {
+      G1: { status: 'pass', reason: 'ok' },
+      G2: { status: 'fail', reason: '仅 0/500 行具备 published=true' },
+      G4: { reason: '缺少检查记录' },
     },
-  });
+  };
+  const partial = Board.renderReferenceDetails(partialDoc);
   assert.match(partial, /data-gate="G1" data-gate-status="pass"/);
   assert.match(partial, /data-gate="G2" data-gate-status="fail"/);
   assert.match(partial, /仅 0\/500 行具备 published=true/);
@@ -552,11 +583,191 @@ test('WB12.1C 缺少门禁证据显示未检查或隐藏，不误报全部失败
   assert.match(partial, /data-gate="G4" data-gate-status="unchecked"/);
   assert.match(partial, /缺少检查记录/);
   assert.doesNotMatch(partial, /G3 未通过/);
+  // 正常浏览面板本体不含门禁内容，仅在折叠区呈现。
+  const panel = Board.renderBoardPanel({ status: 'ready', doc: partialDoc });
+  assert.doesNotMatch(panel, /data-board-gates/);
+  assert.doesNotMatch(panel, /data-gate=/);
+  assert.doesNotMatch(panel, /未通过/);
   // 完全没有 gates 证据时隐藏门禁块，不渲染成四项未通过。
-  const hidden = Board.renderBoardPanel({
-    status: 'ready',
-    doc: { state: 'empty', reason: 'reference_publish_blocked', gates: {} },
+  const hidden = Board.renderReferenceDetails({
+    state: 'empty',
+    reason: 'reference_publish_blocked',
+    gates: {},
   });
   assert.doesNotMatch(hidden, /data-board-gates/);
   assert.doesNotMatch(hidden, /未通过/);
+  assert.match(Board.renderReferenceDetails(null), /数据尚未载入/);
+});
+
+function approvalFixture(overrides = {}) {
+  return {
+    schema: 'jffl-draft-reference-approval-1',
+    approvalId: 'WB-12.1-F-2026-HIST-REF-001',
+    season: 2026,
+    dataType: 'historical_reference',
+    dataVersion: 'WB-12.1-B-frozen-500',
+    sha256: '6e2e8882a53d9e8bee90e8be894728c283ec0259fa7759a8e2cb0c6a726455dc',
+    approvedUsage: 'internal_test_display',
+    approvedScope: '明确非官方；仅内部测试与受控验收',
+    approvedFields: [
+      'name',
+      'espnId',
+      'team',
+      'position',
+      'displayRank',
+      'refRound',
+      'pickAssociation',
+      'sourceNote',
+    ],
+    approvedDerivedFields: ['referenceRound', 'pickAssociation', 'sourceNote', 'versionNote'],
+    allowedEnvironments: ['dev'],
+    publicDisplayAllowed: false,
+    approvedBy: '项目负责人（WB-12.1-F 授权）',
+    approvedAt: '2026-12-30',
+    expiresAt: '2027-03-31',
+    status: 'active',
+    ...overrides,
+  };
+}
+
+function approvedDoc(overrides = {}) {
+  const rows = archiveFixture(500).rows;
+  return {
+    state: 'approved',
+    approvalOnly: true,
+    previewOnly: false,
+    publishable: false,
+    archiveTotal: 500,
+    expectedCount: 500,
+    availableCount: 500,
+    archiveDate: '2026-12-20',
+    dataVersion: 'WB-12.1-B-frozen-500',
+    sha256: '6e2e8882a53d9e8bee90e8be894728c283ec0259fa7759a8e2cb0c6a726455dc',
+    source: 'JFFL V1.3.2 历史存档及补充排名 · 原榜参考 ESPN Live Draft Trends · 非选秀日核验快照',
+    draftDayVerified: false,
+    candidateOnly: true,
+    notice: '2026 选秀历史参考榜：项目内部历史参考版本（批次批准）',
+    completeNotice: '',
+    approval: approvalFixture(),
+    gates: {
+      G1: { status: 'pass', reason: 'ok' },
+      G2: { status: 'fail', reason: '仅 0/500 行具备 published=true' },
+      G3: { status: 'fail', reason: 'offline_only' },
+      G4: { status: 'pass', reason: '2026' },
+    },
+    rows,
+    ...overrides,
+  };
+}
+
+test('WB12.1F validateReferenceDoc 接受 approved 状态并拒绝未知状态', () => {
+  assert.equal(
+    Board.validateReferenceDoc({ mode: 'archive_reference', rows: [], state: 'approved' }),
+    true
+  );
+  assert.equal(
+    Board.validateReferenceDoc({ mode: 'archive_reference', rows: [], state: 'expired' }),
+    false
+  );
+  assert.equal(
+    Board.validateReferenceDoc({ mode: 'archive_reference', rows: [], state: 'preview' }),
+    true
+  );
+  assert.equal(
+    Board.validateReferenceDoc({ mode: 'archive_reference', rows: [], state: 'unknown' }),
+    false
+  );
+});
+
+test('WB12.1F 批准版本显示简短标题说明与内部批准横幅，不展示门禁长文', () => {
+  const doc = approvedDoc();
+  const panel = Board.renderBoardPanel(previewModel(doc));
+  assert.match(panel, /<h2>2026 选秀历史参考榜<\/h2>/);
+  assert.match(
+    panel,
+    /data-board-source-text="true">历史存档及补充排名，仅供选秀分析参考，非选秀日核验快照。<\/p>/
+  );
+  assert.match(panel, /data-preview-banner="approved"/);
+  assert.match(panel, /data-approval-only="true"/);
+  assert.match(panel, /项目内部批准版本（仅限内部测试与受控验收）/);
+  assert.match(panel, /已加载 500 人/);
+  assert.match(panel, /aria-label="2026 选秀历史参考榜"/);
+  assert.match(panel, /data-board-footer-note="true"/);
+  assert.doesNotMatch(panel, /data-gate=/);
+  assert.doesNotMatch(panel, /未通过/);
+  assert.doesNotMatch(panel, /data-preview-only/);
+  // 未批准预览横幅保持原语义。
+  const previewPanel = Board.renderBoardPanel(
+    previewModel({ state: 'preview', previewOnly: true, availableCount: 400 })
+  );
+  assert.match(previewPanel, /data-preview-banner="true"/);
+  assert.match(previewPanel, /data-preview-only="true"/);
+  assert.match(previewPanel, /本地隔离预览（未正式发布）/);
+});
+
+test('WB12.1F 数据来源折叠区展示批次批准记录、范围、字段与有效期', () => {
+  const details = Board.renderReferenceDetails(approvedDoc());
+  assert.match(details, /data-source="approval"/);
+  assert.match(details, /2026 历史参考榜批次批准记录/);
+  assert.match(details, /WB-12\.1-F-2026-HIST-REF-001/);
+  assert.match(details, /internal_test_display/);
+  assert.match(details, /仅限内部测试与受控验收；非外部公开再发布授权/);
+  assert.match(details, /season 2026 · historical_reference · WB-12\.1-B-frozen-500/);
+  assert.match(details, /6e2e8882a53d9e8bee90e8be894728c283ec0259fa7759a8e2cb0c6a726455dc/);
+  assert.match(details, /displayRank/);
+  assert.match(details, /pickAssociation/);
+  assert.match(details, /适用环境：dev/);
+  assert.match(details, /批准日期：2026-12-30/);
+  assert.match(details, /有效期至：2027-03-31/);
+  assert.match(details, /原始 ESPN published 标记保持真实值/);
+  assert.match(details, /draftDayVerified=false/);
+  assert.match(details, /data-gate="G2" data-gate-status="fail"/);
+  assert.match(details, /data-gate="G3" data-gate-status="fail"/);
+  assert.match(details, /data-source="status"/);
+  assert.match(details, /不适用于 2027 正式快照/);
+  // 无 approval 字段时不出现审批块。
+  const noApproval = Board.renderReferenceDetails(approvedDoc({ approval: null }));
+  assert.doesNotMatch(noApproval, /data-source="approval"/);
+  assert.match(noApproval, /data-source="gates"/);
+});
+
+test('WB12.1F 批准到期/未提供/未知原因空态与加载错误文案', () => {
+  const expired = Board.renderBoardPanel({
+    status: 'ready',
+    doc: {
+      state: 'empty',
+      reason: 'reference_approval_expired',
+      approval: approvalFixture({ status: 'expired' }),
+    },
+  });
+  assert.match(expired, /data-board-state="empty"/);
+  assert.match(expired, /data-board-reason="reference_approval_expired"/);
+  assert.match(expired, /2026 选秀历史参考榜临时批准已到期，等待重新审核。/);
+  assert.match(expired, /data-board-action="goto-scope" data-board-scope="recap"/);
+  assert.match(expired, /data-board-action="goto-scope" data-board-scope="rank"/);
+  assert.doesNotMatch(expired, /data-gate=/);
+
+  const notProvided = Board.renderBoardPanel({
+    status: 'ready',
+    doc: { state: 'empty', reason: 'reference_not_provided' },
+  });
+  assert.match(notProvided, /2026 选秀历史参考榜数据暂未提供。/);
+
+  const blocked = Board.renderBoardPanel({
+    status: 'ready',
+    doc: { state: 'empty', reason: 'reference_publish_blocked' },
+  });
+  assert.match(blocked, /2026 选秀历史参考榜暂未开放展示。/);
+
+  const unknown = Board.renderBoardPanel({
+    status: 'ready',
+    doc: { state: 'empty', reason: 'whatever_reason' },
+  });
+  assert.match(unknown, /2026 选秀历史参考榜当前不可用（whatever_reason）。/);
+
+  const loading = Board.renderBoardPanel({ status: 'idle' });
+  assert.match(loading, /正在读取 2026 选秀历史参考榜…/);
+  const error = Board.renderBoardPanel({ status: 'error', error: { message: 'net::ERR' } });
+  assert.match(error, /2026 选秀历史参考榜读取失败：net::ERR/);
+  assert.match(error, /data-board-action="retry"/);
 });
