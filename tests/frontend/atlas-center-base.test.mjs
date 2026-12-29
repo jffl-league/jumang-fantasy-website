@@ -475,7 +475,7 @@ test('center modules stay on-demand behind center=1 and never load from the defa
   }
   assert.match(
     appJs,
-    /const centerMode =\s*qParams\.get\('center'\) === '1' \|\| \['season', 'draft'\]\.includes\(qParams\.get\('mode'\)\)/
+    /let centerMode =\s*qParams\.get\('center'\) === '1' \|\| \['season', 'draft'\]\.includes\(qParams\.get\('mode'\)\)/
   );
   assert.match(appJs, /await import\('\.\/center-base\.js'\)/);
   assert.match(appJs, /if \(!centerMode \|\| !state\.index \|\| !baseStore\) return;/);

@@ -609,7 +609,11 @@ test('renderRowMarkup builds safe original-atlas links without trial params', ()
     },
     { league: 'rookie' }
   );
-  assert.match(noImage, /<span class="avatar avatar-empty" aria-hidden="true"><\/span>/);
+  assert.match(
+    noImage,
+    /<a class="avatar center-photo-link avatar-empty" href="\.\/\?league=rookie&amp;player=00-0036442" data-center-action="player" data-center-player-id="00-0036442" aria-label="查看A的球员图鉴"><\/a>/
+  );
+  assert.doesNotMatch(noImage, /center=1|centerPos|pos=/);
   assert.match(noImage, /class="center-row is-unranked"/);
   assert.match(noImage, /<td class="c-bye">—<\/td>/);
 });

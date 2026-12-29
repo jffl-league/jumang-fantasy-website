@@ -1494,3 +1494,16 @@ test('WB11 R2 资料分类共用列表，不重复加入图鉴，切换模式保
   filter('all');
   assert.equal(count(), 5);
 });
+
+test('WB12 头像和名字共用同一个联盟与图鉴入口', () => {
+  const env = wb08EnvWithLoader(async () => ({ doc: wb08Doc(), key: 'profile' }));
+  updateEnv(env);
+  const row = env.doc.getElementById('center-body').innerHTML.split('</tr>')[0];
+  const links = Array.from(
+    row.matchAll(/<a [^>]*href="([^"]+)"[^>]*data-center-action="player"/g),
+    (m) => m[1]
+  );
+  assert.equal(links.length, 2);
+  assert.equal(links[0], links[1]);
+  assert.match(links[0], /league=elite.*player=p1/);
+});

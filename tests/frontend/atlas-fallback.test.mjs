@@ -38,6 +38,23 @@ globalThis.document = {
   addEventListener: () => {},
   querySelector: () => null,
 };
+let nav,
+  updates = 0,
+  restored,
+  pop;
+globalThis.JFFLAtlasCenterList = {
+  createCenterList(options) {
+    nav = options.onPlayerNavigate;
+    return {
+      update() {
+        updates++;
+      },
+      restore(v) {
+        restored = v;
+      },
+    };
+  },
+};
 const AtlasApp = require('../../preview-fusion/atlas/app.js');
 
 class FakeEl {
@@ -71,6 +88,9 @@ class FakeEl {
   dispatch(type, event = {}) {
     for (const fn of this.listeners[type] || []) fn(event);
   }
+  setAttribute(name, value) {
+    this.attrs[name] = String(value);
+  }
   getAttribute(name) {
     return this.attrs[name] ?? null;
   }
@@ -100,6 +120,15 @@ class FakeEl {
 }
 
 const IDS = [
+  '#atlas-center',
+  '#atlas-controls',
+  '#atlas-workspace',
+  '#atlas-list-panel',
+  '#atlas-list-toggle',
+  '#atlas-prev',
+  '#atlas-next',
+  '#atlas-counter',
+  '#atlas-return',
   '#atlas-app',
   '#atlas-league-bar',
   '#atlas-pos-tabs',
@@ -274,6 +303,7 @@ function createHarness({ index = makeIndex(), shards = {}, storeGet, fetchHook }
   const focusHandlers = [];
   globalThis.addEventListener = (type, fn) => {
     if (type === 'focus') focusHandlers.push(fn);
+    if (type === 'popstate') pop = fn;
   };
   globalThis.JFFLScoringStore = {
     get:
@@ -317,6 +347,7 @@ function createHarness({ index = makeIndex(), shards = {}, storeGet, fetchHook }
 test('first open selects default league and renders its own score', async () => {
   const h = createHarness({ shards: { QB: makeShardQb() } });
   await h.flush();
+  h.els['#atlas-list-toggle'].dispatch('click');
   assert.match(
     h.els['#atlas-league-bar'].innerHTML,
     /class="ls-tab active"[^>]*data-atlas-league="elite"/
@@ -340,6 +371,7 @@ test('missing rookie scores never fall back to elite 123.45 and keep roster usab
     }),
   });
   await h.flush();
+  h.els['#atlas-list-toggle'].dispatch('click');
   h.clickLeague('rookie');
   await h.flush();
   assert.doesNotMatch(h.els['#atlas-roster-body'].innerHTML, /123\.45/);
@@ -360,6 +392,7 @@ test('missing rookie summary recovers from trusted rookie rules and weekly stats
   index.roster[0].scoresByLeague = { elite: { total: 123.45, games: 10 } };
   const h = createHarness({ index, shards: { QB: makeShardQb() } });
   await h.flush();
+  h.els['#atlas-list-toggle'].dispatch('click');
   h.clickLeague('rookie');
   await h.flush();
   assert.doesNotMatch(h.els['#atlas-roster-body'].innerHTML, /123\.45/);
@@ -377,6 +410,7 @@ test('salarycap keeps zero and negative scores while missing stays last', async 
   index.roster[2].scoresByLeague = { elite: { total: 80, games: 10 } };
   const h = createHarness({ index, shards: { QB: makeShardQb() } });
   await h.flush();
+  h.els['#atlas-list-toggle'].dispatch('click');
   h.clickLeague('salarycap');
   await h.flush();
   const html = h.els['#atlas-roster-body'].innerHTML;
@@ -422,6 +456,7 @@ test('rule revision hides old summary while recomputing and recovers when shards
     }),
   });
   await h.flush();
+  h.els['#atlas-list-toggle'].dispatch('click');
   assert.match(h.els['#atlas-roster-body'].innerHTML, /123\.45/);
   phase = 1;
   h.triggerFocus();
@@ -464,6 +499,7 @@ test('dynamic recompute failure shows unavailable and keeps switching usable', a
     },
   });
   await h.flush();
+  h.els['#atlas-list-toggle'].dispatch('click');
   h.clickLeague('rookie');
   await h.flush();
   assert.match(h.els['#atlas-spotlight'].innerHTML, /当前联盟得分暂不可用/);
@@ -493,6 +529,7 @@ test('rapid league switching ignores late responses and keeps list/detail consis
     },
   });
   await h.flush();
+  h.els['#atlas-list-toggle'].dispatch('click');
   h.clickLeague('rookie');
   await h.flush();
   h.clickLeague('salarycap');
@@ -527,6 +564,7 @@ test('same-league rule revision does not reuse old position cache', async () => 
     }),
   });
   await h.flush();
+  h.els['#atlas-list-toggle'].dispatch('click');
   assert.match(h.els['#atlas-roster-body'].innerHTML, /123\.45/);
   revision = 2;
   h.triggerFocus();
@@ -535,4 +573,105 @@ test('same-league rule revision does not reuse old position cache', async () => 
   h.selectRow('p1');
   await h.flush();
   assert.match(h.els['#atlas-spotlight'].innerHTML, /90\.00/);
+});
+
+test('WB12 profile starts wide, toggles roster and navigates within the list', async () => {
+  const h = createHarness({ shards: { QB: makeShardQb() } });
+  await h.flush();
+  const el = h.els,
+    button = el['#atlas-list-toggle'];
+  assert.equal(el['#atlas-list-panel'].hidden, true);
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.doesNotMatch(el['#atlas-roster-body'].innerHTML, /Alpha/);
+  button.dispatch('click');
+  assert.match(el['#atlas-roster-body'].innerHTML, /Alpha/);
+  assert.equal(el['#atlas-list-panel'].hidden, false);
+  button.dispatch('click');
+  assert.equal(el['#atlas-list-panel'].hidden, true);
+  assert.equal(el['#atlas-prev'].disabled, true);
+  el['#atlas-next'].dispatch('click');
+  await h.flush();
+  assert.match(el['#atlas-counter'].textContent, /^2 /);
+  el['#atlas-prev'].dispatch('click');
+  await h.flush();
+  assert.match(el['#atlas-spotlight'].innerHTML, /Alpha/);
+});
+
+test('WB12 R1.1 three inline trips reuse one index, shard and center table', async () => {
+  const location = (globalThis.location = new URL('http://localhost/atlas/?center=1&league=elite'));
+  globalThis.scrollTo = () => {};
+  globalThis.scrollY = 680;
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+  let prev;
+  const history = (globalThis.history = {
+    length: 1,
+    replaceState(s, _, u) {
+      this.state = s;
+      location.href = u;
+    },
+    pushState(s, k, u) {
+      prev = [this.state, location.href];
+      this.length++;
+      this.replaceState(s, k, u);
+    },
+    back() {
+      this.replaceState(prev[0], '', prev[1]);
+      pop({ state: this.state });
+    },
+  });
+  const h = createHarness({ shards: { QB: makeShardQb() } });
+  await h.flush();
+  assert.ok(updates > 0);
+  const initial = updates;
+  const link = { href: 'http://localhost/atlas/?league=elite&player=p1' };
+  const context = { candidates: ['p1', 'p2'], offset: 12 };
+  nav(
+    'p1',
+    context,
+    {
+      button: 0,
+      ctrlKey: true,
+      preventDefault() {
+        assert.fail();
+      },
+    },
+    link
+  );
+  assert.equal(location.searchParams.get('center'), '1');
+  for (let i = 0; i < 3; i++) {
+    let intercepted = false;
+    nav(
+      'p1',
+      context,
+      {
+        button: 0,
+        preventDefault() {
+          intercepted = true;
+        },
+      },
+      link
+    );
+    assert.ok(intercepted);
+    await h.flush();
+    assert.equal(h.els['#atlas-center'].hidden, true);
+    assert.match(h.els['#atlas-spotlight'].innerHTML, /Alpha/);
+    assert.equal(h.els['#atlas-roster-body'].innerHTML, '');
+    const forward = [history.state, location.href];
+    history.back();
+    await h.flush();
+    assert.equal(restored.scrollY, 680);
+    assert.equal(restored.offset, 12);
+    assert.equal(h.els['#atlas-center'].hidden, false);
+    assert.equal(updates, initial);
+    if (i === 0) {
+      history.replaceState(forward[0], '', forward[1]);
+      pop({ state: history.state });
+      await h.flush();
+      assert.equal(h.els['#atlas-center'].hidden, true);
+      history.back();
+      await h.flush();
+    }
+  }
+  for (const file of ['atlas-index.json', 'players-qb.json'])
+    assert.equal(h.fetchCalls.filter((x) => x.includes(file)).length, 1);
 });

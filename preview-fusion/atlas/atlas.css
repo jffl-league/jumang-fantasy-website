@@ -4376,3 +4376,31 @@ body.has-center-compare-tray {
 #atlas-center .center-pick-rail-wrap {margin-top:8px;padding:8px 12px}
 #atlas-center .center-board-settings-grid {align-items:end}
 #atlas-center .center-board-field input {box-sizing:border-box;width:100%;padding:7px 10px;background:#202d3c;color:inherit;border:1px solid #354757;border-radius:8px}
+
+/* WB12 · full-width player detail */
+#atlas-workspace.is-wide {grid-template-columns:minmax(0,1fr)}
+#atlas-list-panel[hidden] {display:none}
+#atlas-controls {scroll-margin-top:84px}
+.atlas-profile-nav,.atlas-candidates {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.atlas-profile-nav .atlas-select {cursor:pointer;text-decoration:none}
+#atlas-team-filter,#atlas-list-toggle {color:#f4f7fc;font-size:13px;font-weight:400}
+#atlas-list-toggle::before {content:'▸';display:inline-block;margin-right:9px;color:#97cdee}
+#atlas-list-toggle[aria-expanded="true"]::before {content:'▾'}
+.atlas-profile-nav .atlas-select:hover:not(:disabled),#atlas-list-toggle[aria-expanded="true"] {border-color:#81bee7;background:#1c3347}
+.atlas-profile-nav button:disabled {opacity:.4;cursor:default}
+.atlas-candidates {margin-left:auto}
+#atlas-counter {font-size:13px;font-variant-numeric:tabular-nums;color:#b7c9dd}
+#atlas-return {color:#91d3fb}
+.atlas-overall {font-size:22px;color:#84d8c5;font-variant-numeric:tabular-nums}
+#atlas-spotlight .atlas-avatar-lg,#atlas-spotlight .atlas-avatar-lg img {background:transparent;border:none;border-radius:0;object-fit:contain}
+#atlas-spotlight .atlas-avatar-lg {width:76px;min-width:76px;height:64px}
+#atlas-spotlight .atlas-avatar-lg img {width:100%;height:100%}
+#atlas-center .center-photo-link {cursor:pointer;text-decoration:none}
+#atlas-center .center-photo-link:focus-visible,.atlas-profile-nav .atlas-select:focus-visible {outline:2px solid #98d4ff;outline-offset:2px}
+@media(max-width:720px){
+ .atlas-profile-nav,.atlas-candidates {gap:6px}
+ .atlas-candidates {width:100%;justify-content:space-between}
+ #atlas-spotlight .atlas-profile-id {gap:7px;min-width:0;overflow-wrap:anywhere}
+ #atlas-spotlight .atlas-avatar-lg {width:48px;min-width:48px;height:45px}
+ .atlas-overall {font-size:17px}
+}

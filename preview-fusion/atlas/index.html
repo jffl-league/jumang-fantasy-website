@@ -361,10 +361,19 @@
             <option value="p25">按下限 P25 排序</option>
           </select>
         </div>
+        <div class="atlas-profile-nav">
+          <button type="button" id="atlas-list-toggle" class="atlas-select" aria-controls="atlas-list-panel" aria-expanded="false">球员列表</button>
+          <a class="atlas-select" id="atlas-return" href="./?center=1">返回榜单</a>
+          <div class="atlas-candidates">
+            <button type="button" class="atlas-select" id="atlas-prev" disabled>上一位</button>
+            <span id="atlas-counter" aria-live="polite"></span>
+            <button type="button" class="atlas-select" id="atlas-next" disabled>下一位</button>
+          </div>
+        </div>
       </section>
 
-      <div id="atlas-workspace" class="atlas-workspace">
-        <section class="atlas-list-panel" aria-label="合格球员榜单">
+      <div id="atlas-workspace" class="atlas-workspace is-wide">
+        <section id="atlas-list-panel" hidden class="atlas-list-panel" aria-label="合格球员榜单">
           <div class="atlas-list-meta">
             <span id="atlas-match-count">正在载入名录…</span>
             <span>点击行查看雷达与明细</span>
@@ -392,7 +401,7 @@
         </section>
 
         <section class="atlas-spotlight" id="atlas-spotlight" aria-live="polite">
-          <p class="empty-state">请从左侧列表选择任意球员。</p>
+          <p class="empty-state">请展开球员列表选择球员。</p>
         </section>
       </div>
 

@@ -1036,7 +1036,7 @@
     const fixedPart =
       `<tr class="center-row${highlighted}${unranked}" data-center-row-id="${esc(row.id)}" data-player-role="${esc(row.pos)}">` +
       `<td class="c-rank">${esc(rank)}</td>` +
-      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.id, row.name, row.pos, opts)}<span class="avatar${avatar ? '' : ' avatar-empty'}" aria-hidden="true">${avatar}</span>` +
+      `<td class="c-name"><div class="center-player-cell">${compareCheckboxMarkup(opts.compareKey || row.id, row.name, row.pos, opts)}<a class="avatar center-photo-link${avatar ? '' : ' avatar-empty'}" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.id)}" aria-label="查看${esc(row.name)}的球员图鉴">${avatar}</a>` +
       `<a class="center-player-link" href="${esc(href)}" data-center-action="player" data-center-player-id="${esc(row.id)}"${fullNameTitle}${opts.showTotal && Number.isFinite(row.total) ? ` data-season-total="${esc(fixed(row.total))} 分"` : ''}>${esc(row.name || '（未知球员）')}</a></div></td>` +
       `<td class="c-pos"><span class="atlas-pos-badge">${esc(row.pos || '—')}</span></td>`;
     if (opts.dynamicCellsHtml !== undefined) return fixedPart + opts.dynamicCellsHtml + '</tr>';
@@ -1203,6 +1203,11 @@
         )
       : null;
     if (viewEnabled) {
+      if (initial.resume?.viewId) {
+        viewStore.selectView(initial.resume.viewId);
+        uiState.sortKey = initial.resume.sortKey || uiState.sortKey;
+        uiState.sortDir = initial.resume.sortDir === 'desc' ? 'desc' : 'asc';
+      }
       uiState.viewMenuOpen = false;
       uiState.viewEditor = null;
       uiState.viewEditorError = '';
@@ -4612,7 +4617,23 @@
       }
       if (action === 'player') {
         const id = hit.getAttribute('data-center-player-id') || '';
-        if (typeof options.onPlayerNavigate === 'function') options.onPlayerNavigate(id);
+        if (typeof options.onPlayerNavigate === 'function')
+          options.onPlayerNavigate(
+            id,
+            {
+              viewId: viewStore?.getCurrentId(),
+              sortKey: uiState.sortKey,
+              sortDir: uiState.sortDir,
+              offset: refs.tableWrap?.scrollLeft || 0,
+              material: !!el('center-material')?.open,
+              candidates: Array.from(
+                refs.body?.querySelectorAll?.('a.center-player-link[data-center-player-id]') || [],
+                (a) => a.getAttribute('data-center-player-id')
+              ),
+            },
+            event,
+            hit
+          );
         return;
       }
       const selector = dataSelector(hit);
@@ -5454,6 +5475,9 @@
 
     function restore(view) {
       if (!view || typeof view !== 'object') return;
+      if (refs.tableWrap) refs.tableWrap.scrollLeft = Number(view.offset) || 0;
+      const material = el('center-material');
+      if (material) material.open = !!view.material;
       const y = Number(view.scrollY);
       if (Number.isFinite(y) && y > 0 && typeof root.scrollTo === 'function') root.scrollTo(0, y);
       const focusId = String(view.focusId || '');

@@ -221,7 +221,7 @@
     const initLeague = qParams.get('league');
     const initPos = qParams.get('pos');
     const initPlayer = qParams.get('player');
-    const centerMode =
+    let centerMode =
       qParams.get('center') === '1' || ['season', 'draft'].includes(qParams.get('mode'));
     let pendingCenterRestore =
       centerMode && root.history?.state && typeof root.history.state.jfflCenter === 'object'
@@ -231,6 +231,202 @@
     let centerApi = null;
     let centerParams = {};
     let centerNavState = null;
+    let originList = root.history?.state?.jfflOrigin || null;
+    let localOrder = [];
+    let candidateIndex = -1;
+    let candidateIds = [];
+    if (!centerMode && initPlayer && !originList) {
+      try {
+        const key = 'jffl.atlas.origin';
+        const saved = JSON.parse(root.sessionStorage.getItem(key) || 'null');
+        root.sessionStorage.removeItem(key);
+        if (
+          saved?.id === initPlayer &&
+          saved.url === document.referrer &&
+          Array.isArray(saved.candidates)
+        )
+          originList = saved;
+      } catch {
+        /* 外部直达 */
+      }
+    }
+    function bindProfile() {
+      if (!centerMode && !oldControlsBound) {
+        oldControlsBound = true;
+        setupProfile();
+        const searchEl = $('#atlas-search');
+        if (searchEl) {
+          searchEl.addEventListener(
+            'input',
+            debounce(() => {
+              state.query = searchEl.value || '';
+              state.showAllRows = false;
+              renderTable();
+            }, 120)
+          );
+        }
+        $('#atlas-sort')?.addEventListener('change', (e) => {
+          state.sortBy = e.target.value || 'total';
+          renderTable();
+        });
+        $('#atlas-show-more')?.addEventListener('click', () => {
+          state.showAllRows = true;
+          renderTable();
+        });
+      }
+    }
+    let centerDirty = false,
+      frame = 0,
+      rosterDirty = true;
+    function showScreen(center) {
+      centerMode = center;
+      $('#atlas-app')?.classList?.toggle('is-center-mode', center);
+      $('#atlas-center').hidden = !center;
+      $('#atlas-controls').hidden = center;
+      $('#atlas-workspace').hidden = center;
+    }
+    function enterDetail(id, origin) {
+      originList = origin;
+      showScreen(false);
+      if (!oldControlsBound) {
+        renderPositionTabs();
+        renderSubPosPills();
+        populateTeamFilter();
+        bindProfile();
+      }
+      setRosterOpen(false);
+      void selectPlayer(id);
+      $('#atlas-return')?.focus?.({ preventScroll: true });
+      root.scrollTo(0, 0);
+    }
+    function navigateInline(event, link, candidates) {
+      if (
+        !centerMode ||
+        !event ||
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.altKey ||
+        !link?.href ||
+        link.target ||
+        !root.history?.pushState ||
+        state.rulesState !== 'ready'
+      )
+        return false;
+      const url = new URL(link.href, root.location.href);
+      const id = url.searchParams.get('player');
+      if (
+        url.origin !== root.location.origin ||
+        url.pathname !== root.location.pathname ||
+        !state.index.roster.some((r) => r.id === id)
+      )
+        return false;
+      const origin = { url: root.location.href, id, candidates };
+      try {
+        root.history.pushState({ jfflOrigin: origin }, '', url.href);
+      } catch {
+        return false;
+      }
+      event.preventDefault();
+      enterDetail(id, origin);
+      return true;
+    }
+    function onHistory(e) {
+      const url = new URL(root.location.href);
+      if (url.searchParams.get('league') !== state.activeLeague) {
+        root.location.reload();
+        return;
+      }
+      const id = url.searchParams.get('player');
+      if (e.state?.jfflOrigin && id && !url.searchParams.has('center')) {
+        enterDetail(id, e.state.jfflOrigin);
+      } else if (!centerMode && e.state?.jfflCenter) {
+        state.selectedId = '';
+        originList = null;
+        showScreen(true);
+        centerNavState = e.state.jfflCenter;
+        if (centerDirty) flushCenter();
+        const view = centerNavState;
+        const restore = () => {
+          if (!centerMode || view !== centerNavState) return;
+          centerApi.restore(view);
+          if (!view.scrollY) root.scrollTo(0, 0);
+        };
+        restore();
+        root.requestAnimationFrame(restore);
+      }
+    }
+    function setRosterOpen(open) {
+      const panel = $('#atlas-list-panel');
+      if (!panel) return;
+      panel.hidden = !open;
+      if (open && rosterDirty) renderTable();
+      $('#atlas-list-toggle')?.setAttribute('aria-expanded', String(open));
+      $('#atlas-workspace')?.classList?.toggle('is-wide', !open);
+    }
+    function syncCandidates() {
+      const prev = $('#atlas-prev'),
+        next = $('#atlas-next'),
+        counter = $('#atlas-counter');
+      if (!prev || !next || !counter) return;
+      const ids = originList?.candidates;
+      candidateIds = Array.isArray(ids) && ids.includes(state.selectedId) ? ids : localOrder;
+      candidateIndex = candidateIds.indexOf(state.selectedId);
+      counter.textContent =
+        candidateIndex < 0 ? '—' : candidateIndex + 1 + ' / ' + candidateIds.length;
+      prev.disabled = candidateIndex <= 0;
+      next.disabled = candidateIndex < 0 || candidateIndex === candidateIds.length - 1;
+      const link = $('#atlas-return');
+      if (link) link.href = './?center=1&league=' + encodeURIComponent(state.activeLeague);
+    }
+    function navigateCandidate(step) {
+      const id = candidateIds[candidateIndex + step];
+      if (!id) return;
+      void selectPlayer(id);
+      $('#atlas-controls')?.scrollIntoView?.({ block: 'start' });
+    }
+    function setupProfile() {
+      const toggle = $('#atlas-list-toggle');
+      if (!toggle) return;
+      setRosterOpen(false);
+      toggle.addEventListener('click', () =>
+        setRosterOpen(toggle.getAttribute('aria-expanded') !== 'true')
+      );
+      const back = $('#atlas-return');
+      back?.addEventListener('click', (e) => {
+        if (originList && root.history.length > 1 && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+          e.preventDefault();
+          root.history.back();
+        }
+      });
+      $('#atlas-prev')?.addEventListener('click', () => navigateCandidate(-1));
+      $('#atlas-next')?.addEventListener('click', () => navigateCandidate(1));
+      document.addEventListener('keydown', (e) => {
+        if (
+          centerMode ||
+          e.key !== 'Escape' ||
+          e.defaultPrevented ||
+          document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')
+        )
+          return;
+        if (toggle.getAttribute('aria-expanded') === 'true') {
+          setRosterOpen(false);
+          toggle.focus();
+        } else back?.click();
+      });
+      $('#atlas-controls')?.addEventListener('input', (e) => {
+        if (e.target?.id === 'atlas-search') setRosterOpen(true);
+      });
+      $('#atlas-controls')?.addEventListener('change', (e) => {
+        if (e.target?.tagName === 'SELECT') setRosterOpen(true);
+      });
+      $('#atlas-controls')?.addEventListener('click', (e) => {
+        if (e.target.closest?.('#atlas-pos-tabs,#atlas-subpos-pills')) setRosterOpen(true);
+      });
+    }
+
     let byeWeeksDoc = null;
     let byeWeeksLoaded = false;
     let byeWeeksLoading = false;
@@ -275,7 +471,7 @@
       else url.searchParams.delete('pos');
       if (state.selectedId) url.searchParams.set('player', state.selectedId);
       else url.searchParams.delete('player');
-      root.history.replaceState(null, '', url.toString());
+      root.history.replaceState(originList ? { jfflOrigin: originList } : null, '', url.toString());
     }
 
     function indexInfo() {
@@ -343,6 +539,7 @@
         effective = null;
         tablePool = null;
         state.rulesMode = 'none';
+        if (!centerMode && centerApi) centerDirty = true;
         state.rulesState = 'unavailable';
         state.rulesSource = '';
         state.dynByPosLeague = {};
@@ -355,6 +552,7 @@
         Object.keys(other).length === Object.keys(rules).length &&
         Object.entries(rules).every(([k, v]) => other[k] === v);
       if (effective && same(effective.rules)) return profile;
+      if (!centerMode && centerApi) centerDirty = true;
       const missingSnapshot = state.index.roster.some(
         (r) => !validScore(r.scoresByLeague?.[state.activeLeague])
       );
@@ -829,7 +1027,21 @@
     }
 
     function renderCenter() {
-      if (!centerMode || !centerApi || !state.index) return;
+      if (!centerApi || !state.index) return;
+      centerDirty = true;
+      if (!centerMode || frame) return;
+      if (!root.requestAnimationFrame) {
+        flushCenter();
+        return;
+      }
+      frame = root.requestAnimationFrame(() => {
+        frame = 0;
+        flushCenter();
+      });
+    }
+    function flushCenter() {
+      if (!centerMode || !centerDirty) return;
+      centerDirty = false;
       const info = activeLeagueInfo();
       centerApi.update({
         index: state.index,
@@ -868,7 +1080,7 @@
         })
         .finally(() => {
           byeWeeksLoading = false;
-          renderTable();
+          renderCenter();
         });
     }
 
@@ -922,7 +1134,7 @@
       }
       centerApi = centerListMod.createCenterList({
         root: section,
-        initial: { ...(initialCenterState || {}), highlight },
+        initial: { ...(initialCenterState || {}), highlight, resume: pendingCenterRestore },
         viewModule: root.JFFLAtlasCenterViews || null,
         weeklyLoader: loadCenterWeekly,
         onStateChange: (params) => {
@@ -950,15 +1162,30 @@
         onRetryRecap: () => ensureRecap({ force: true }),
         onRetrySnapshot: () => ensureSnapshot({ force: true }),
         onRetryReference: () => ensureReference({ force: true }),
-        onPlayerNavigate: (id) => {
-          centerNavState = { scrollY: Math.max(0, Number(root.scrollY) || 0), focusId: id || '' };
+        onPlayerNavigate: (id, context = {}, event, link) => {
+          const { candidates, ...resume } = context;
+          centerNavState = {
+            ...resume,
+            scrollY: Math.max(0, Number(root.scrollY) || 0),
+            focusId: id || '',
+          };
           syncUrl();
+          if (navigateInline(event, link, candidates)) return;
+          try {
+            root.sessionStorage.setItem(
+              'jffl.atlas.origin',
+              JSON.stringify({ url: root.location.href, id, candidates })
+            );
+          } catch {
+            /* 原图鉴链接始终可用 */
+          }
         },
       });
       if (!centerPageShowBound) {
         centerPageShowBound = true;
+        root.addEventListener('popstate', onHistory);
         root.addEventListener('pageshow', (event) => {
-          if (!event?.persisted || !centerNavState) return;
+          if (!centerMode || !event?.persisted || !centerNavState) return;
           const view = centerNavState;
           const run = () => centerApi?.restore?.(view);
           if (typeof root.requestAnimationFrame === 'function') root.requestAnimationFrame(run);
@@ -977,12 +1204,18 @@
         renderCenter();
         return;
       }
+      rosterDirty = true;
+      if ($('#atlas-list-panel')?.hidden && originList?.candidates?.includes(state.selectedId)) {
+        syncCandidates();
+        return;
+      }
       const tbody = $('#atlas-roster-body');
       const countEl = $('#atlas-match-count');
       const moreBtn = $('#atlas-show-more');
       if (!tbody || !state.index) return;
 
       if (state.rulesState === 'loading') {
+        if ($('#atlas-list-panel')?.hidden) return;
         tbody.innerHTML = '<tr><td colspan="8">正在读取计分规则…</td></tr>';
         return;
       }
@@ -1002,6 +1235,10 @@
       const sorted = sortRoster(filtered, state.activeLeague, state.sortBy, dynPool, {
         allowSnapshot,
       });
+      localOrder = sorted.map((r) => r.id);
+      syncCandidates();
+      if ($('#atlas-list-panel')?.hidden) return;
+      rosterDirty = false;
       const visible = state.showAllRows ? sorted : sorted.slice(0, PAGE_LIMIT);
 
       if (countEl) countEl.textContent = `匹配 ${sorted.length} 名合格球员`;
@@ -1017,7 +1254,7 @@
               const selected = r.id === state.selectedId;
               const imgHtml = r.headshot
                 ? `<img src="${esc(r.headshot)}" alt="" loading="lazy">`
-                : `<span>${esc(String(r.name || '?').slice(0, 1))}</span>`;
+                : '';
               return (
                 `<tr class="${selected ? 'is-selected' : ''}" data-player-id="${esc(r.id)}" tabindex="0">` +
                 `<td>${i + 1}</td>` +
@@ -1035,7 +1272,10 @@
         : '<tr><td colspan="8" class="empty-state">没有找到符合条件的球员。</td></tr>';
 
       tbody.querySelectorAll('tr[data-player-id]').forEach((tr) => {
-        const pick = () => void selectPlayer(tr.getAttribute('data-player-id'));
+        const pick = () => {
+          void selectPlayer(tr.getAttribute('data-player-id'));
+          if (root.innerWidth <= 1060) setRosterOpen(false);
+        };
         tr.addEventListener('click', pick);
         tr.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -1058,11 +1298,16 @@
       if (!host) return;
       host.innerHTML = '<div class="notice">正在载入球员雷达与分周明细…</div>';
 
-      const token = generation;
+      const epoch = state.dynEpoch;
       const league = state.activeLeague;
       try {
         const shard = await ensureShard(summary.pos);
-        if (token !== generation || league !== state.activeLeague || state.selectedId !== playerId)
+        if (
+          centerMode ||
+          league !== state.activeLeague ||
+          state.selectedId !== playerId ||
+          epoch !== state.dynEpoch
+        )
           return;
         const player = shard.players.find((p) => p.id === playerId);
         if (!player) {
@@ -1092,7 +1337,7 @@
 
         const imgHtml = player.headshot
           ? `<img src="${esc(player.headshot)}" alt="${esc(player.name)}">`
-          : `<span>${esc(String(player.name || '?').slice(0, 1))}</span>`;
+          : '';
         const metaTags = [
           player.team || 'FA',
           `${player.rawPosition || player.position}（${player.position}）`,
@@ -1128,9 +1373,13 @@
                 ? '当前联盟计分规则暂不可用，仅展示球员基本资料。'
                 : '';
 
+        const total = centerScoreFor(summary)?.total;
+        const rank = Number.isFinite(total)
+          ? 1 + state.index.roster.filter((r) => centerScoreFor(r)?.total > total).length
+          : null;
         host.innerHTML =
           `<div class="atlas-profile-head">` +
-          `<div class="atlas-profile-id"><span class="avatar atlas-avatar-lg">${imgHtml}</span>` +
+          `<div class="atlas-profile-id">${rank ? `<strong class="atlas-overall" title="当前联盟赛季得分排名">#${rank}</strong>` : ''}<span class="avatar atlas-avatar-lg">${imgHtml}</span>` +
           `<div><div class="eyebrow">${esc(leagueName)} ${hasRules ? '计分实时计算' : '计分规则暂不可用'}</div>` +
           `<h2>${esc(player.name)}</h2><p>${esc(metaTags)}</p></div></div>` +
           `<div class="atlas-kpi-grid">` +
@@ -1159,7 +1408,12 @@
         }
         images();
       } catch (_err) {
-        if (token !== generation || league !== state.activeLeague || state.selectedId !== playerId)
+        if (
+          centerMode ||
+          league !== state.activeLeague ||
+          state.selectedId !== playerId ||
+          epoch !== state.dynEpoch
+        )
           return;
         host.innerHTML = '<p class="empty-state">加载球员分片失败，请刷新重试。</p>';
       }
@@ -1202,29 +1456,7 @@
         }
         renderTable();
 
-        if (!centerMode && !oldControlsBound) {
-          oldControlsBound = true;
-          const searchEl = $('#atlas-search');
-          if (searchEl) {
-            searchEl.addEventListener(
-              'input',
-              debounce(() => {
-                state.query = searchEl.value || '';
-                state.showAllRows = false;
-                renderTable();
-              }, 120)
-            );
-          }
-          $('#atlas-sort')?.addEventListener('change', (e) => {
-            state.sortBy = e.target.value || 'total';
-            renderTable();
-          });
-          $('#atlas-show-more')?.addEventListener('click', () => {
-            state.showAllRows = true;
-            renderTable();
-          });
-        }
-
+        bindProfile();
         if (centerMode) {
           state.selectedId = '';
         } else {
@@ -1237,6 +1469,7 @@
         if (centerMode && pendingCenterRestore) {
           const view = pendingCenterRestore;
           pendingCenterRestore = null;
+          flushCenter();
           centerApi?.restore?.(view);
         }
       } catch (_err) {
