@@ -36,7 +36,10 @@ from src.server.scheduler import (
     WEEK_OPEN_ET_START_MIN,
     WEEK_ROLLOVER_ET_END_MIN,
     WEEK_ROLLOVER_ET_START_MIN,
+    WEEK_ROLLOVER_MAX_RETRIES,
+    WEEK_ROLLOVER_RETRY_RANGE_SECONDS,
     AutoSyncScheduler,
+    check_rollover_settled,
     compute_daily_pbp_fallback_utc,
     compute_probe_start_utc,
     compute_stat_correction_utc,
@@ -954,11 +957,11 @@ class TestAutoSyncScheduler(unittest.TestCase):
         et_min = r1_et.hour * 60 + r1_et.minute
         self.assertGreaterEqual(et_min, WEEK_ROLLOVER_ET_START_MIN)
         self.assertLessEqual(et_min, WEEK_ROLLOVER_ET_END_MIN)
-        # EST -> 18:25..18:55 BJT
+        # EST -> 16:25..16:50 BJT
         r1_bjt = r1.replace(tzinfo=UTC).astimezone(BJT_TZ)
-        self.assertTrue(18 * 60 + 25 <= r1_bjt.hour * 60 + r1_bjt.minute <= 18 * 60 + 55)
+        self.assertTrue(16 * 60 + 25 <= r1_bjt.hour * 60 + r1_bjt.minute <= 16 * 60 + 50)
 
-        # EDT Tuesday -> 05:25..05:55 EDT = 17:25..17:55 BJT
+        # EDT Tuesday -> 03:25..03:50 EDT = 15:25..15:50 BJT
         tue_edt = date(2026, 10, 13)
         r_edt = compute_week_rollover_utc(tue_edt, season=2026)
         r_edt_et = r_edt.replace(tzinfo=UTC).astimezone(ET_TZ)
@@ -966,7 +969,7 @@ class TestAutoSyncScheduler(unittest.TestCase):
         self.assertGreaterEqual(r_edt_et.hour * 60 + r_edt_et.minute, WEEK_ROLLOVER_ET_START_MIN)
         self.assertLessEqual(r_edt_et.hour * 60 + r_edt_et.minute, WEEK_ROLLOVER_ET_END_MIN)
         r_edt_bjt = r_edt.replace(tzinfo=UTC).astimezone(BJT_TZ)
-        self.assertTrue(17 * 60 + 25 <= r_edt_bjt.hour * 60 + r_edt_bjt.minute <= 17 * 60 + 55)
+        self.assertTrue(15 * 60 + 25 <= r_edt_bjt.hour * 60 + r_edt_bjt.minute <= 15 * 60 + 50)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "jffl"
@@ -1960,6 +1963,217 @@ class TestAutoSyncScheduler(unittest.TestCase):
             fri_utc = compute_offpeak_atlas_utc(date(2027, 5, 14), season=2026)
             self.assertEqual(sched.run_once(now_utc=fri_utc), "idle")
             self.assertEqual(calls, ["atlas"])
+
+    def test_check_rollover_settled_states(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            cfg_dir = root / "config"
+            leagues_dir = cfg_dir / "leagues"
+            leagues_dir.mkdir(parents=True)
+            (cfg_dir / "league.json").write_text(
+                json.dumps({"defaultLeague": "alpha", "leagues": ["alpha", "beta", "gamma"]}),
+                encoding="utf-8",
+            )
+            for slug, enabled in [("alpha", True), ("beta", True), ("gamma", False)]:
+                (leagues_dir / f"{slug}.json").write_text(
+                    json.dumps({"slug": slug, "syncEnabled": enabled}),
+                    encoding="utf-8",
+                )
+
+            # No league.json files yet -> fail-open None
+            settled, _ = check_rollover_settled(root)
+            self.assertIsNone(settled)
+
+            alpha_file = root / "preview-fusion" / "data" / "league.json"
+            beta_file = root / "preview-fusion" / "data" / "beta" / "league.json"
+            gamma_file = root / "preview-fusion" / "data" / "gamma" / "league.json"
+            alpha_file.parent.mkdir(parents=True, exist_ok=True)
+            beta_file.parent.mkdir(parents=True, exist_ok=True)
+            gamma_file.parent.mkdir(parents=True, exist_ok=True)
+
+            alpha_file.write_text(json.dumps({"week": 16, "phase": "closed"}), encoding="utf-8")
+            beta_file.write_text(json.dumps({"week": 16, "phase": "current"}), encoding="utf-8")
+            gamma_file.write_text(json.dumps({"week": 16, "phase": "current"}), encoding="utf-8")
+
+            settled, detail = check_rollover_settled(root)
+            self.assertFalse(settled)
+            self.assertIn("beta:w16/current", detail)
+            self.assertNotIn("gamma", detail)
+
+            beta_file.write_text(json.dumps({"week": 16, "phase": "closed"}), encoding="utf-8")
+            settled, detail = check_rollover_settled(root)
+            self.assertTrue(settled)
+            self.assertIn("2", detail)
+
+    def test_tuesday_rollover_retries_when_unsettled_then_completes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            mon = date(2026, 12, 28)
+            mon_ko = datetime(2026, 12, 29, 1, 15, 0)
+            thu = date(2026, 12, 31)
+            thu_ko = datetime(2027, 1, 1, 1, 15, 0)
+            tue = date(2026, 12, 29)
+            r1 = compute_week_rollover_utc(tue, season=2026)
+
+            sync_calls = 0
+            settled_seq = iter(
+                [
+                    (False, "仍有联盟未结算 (elite:w16/current)"),
+                    (True, "全部 3 盟已结算"),
+                ]
+            )
+
+            def _fake_sync() -> dict[str, Any]:
+                nonlocal sync_calls
+                sync_calls += 1
+                return {"status": "SYNCED", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                rng=random.Random(7),
+                schedule_loader=lambda _p, _s: [(mon, mon_ko), (thu, thu_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"mnf"'},
+                sync_runner=_fake_sync,
+                rollover_settled_checker=lambda _r: next(settled_seq),
+            )
+
+            mnf_start = compute_probe_start_utc(mon, mon_ko, season=2026)
+            self.assertEqual(sched.run_once(now_utc=mnf_start), "synced")
+            self.assertEqual(sync_calls, 1)
+
+            # First rollover attempt -> unsettled -> retry_scheduled
+            self.assertEqual(sched.run_once(now_utc=r1), "retry_scheduled")
+            self.assertEqual(sync_calls, 2)
+            st1 = sched.get_runtime_state()
+            self.assertEqual(st1.phase, "retry_scheduled")
+            self.assertEqual(st1.retry_attempt, 1)
+            self.assertIsNotNone(st1.next_check_at_utc)
+            next_retry = datetime.strptime(st1.next_check_at_utc or "", "%Y-%m-%dT%H:%M:%SZ")
+            wait_sec = (next_retry - r1).total_seconds()
+            lo, hi = WEEK_ROLLOVER_RETRY_RANGE_SECONDS
+            self.assertGreaterEqual(wait_sec, lo - 1)
+            self.assertLessEqual(wait_sec, hi + 1)
+            persisted1 = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertIsNone(persisted1.get("lastWeekRolloverDate"))
+
+            # Intermediate tick preserves retry_scheduled phase and does not re-run sync
+            self.assertEqual(sched.run_once(now_utc=r1 + timedelta(minutes=10)), "waiting_window")
+            st_mid = sched.get_runtime_state()
+            self.assertEqual(st_mid.phase, "retry_scheduled")
+            self.assertEqual(st_mid.retry_attempt, 1)
+            self.assertEqual(st_mid.next_check_at_utc, st1.next_check_at_utc)
+            self.assertEqual(sync_calls, 2)
+
+            # At retry time -> settled -> week_rollover persisted
+            self.assertEqual(sched.run_once(now_utc=next_retry), "week_rollover")
+            self.assertEqual(sync_calls, 3)
+            st_done = sched.get_runtime_state()
+            self.assertEqual(st_done.phase, "week_rollover")
+            self.assertEqual(st_done.retry_attempt, 0)
+            persisted2 = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted2.get("lastWeekRolloverDate"), "2026-12-29")
+
+    def test_tuesday_rollover_retry_exhaustion_and_no_upcoming_gameday(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            mon = date(2026, 12, 28)
+            mon_ko = datetime(2026, 12, 29, 1, 15, 0)
+            tue = date(2026, 12, 29)
+            r1 = compute_week_rollover_utc(tue, season=2026)
+
+            sync_calls = 0
+
+            def _fake_sync() -> dict[str, Any]:
+                nonlocal sync_calls
+                sync_calls += 1
+                return {"status": "SYNCED", "exitCode": 0, "changed": True}
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                rng=random.Random(11),
+                schedule_loader=lambda _p, _s: [(mon, mon_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"mnf"'},
+                sync_runner=_fake_sync,
+                rollover_settled_checker=lambda _r: (False, "仍有联盟未结算 (elite:w16/current)"),
+            )
+
+            mnf_start = compute_probe_start_utc(mon, mon_ko, season=2026)
+            self.assertEqual(sched.run_once(now_utc=mnf_start), "synced")
+            self.assertEqual(sync_calls, 1)
+
+            # Attempt 0 -> retry 1/2
+            self.assertEqual(sched.run_once(now_utc=r1), "retry_scheduled")
+            st1 = sched.get_runtime_state()
+            self.assertEqual(st1.phase, "retry_scheduled")
+            self.assertEqual(st1.retry_attempt, 1)
+
+            # Idle/no-upcoming-gameday waiting branch preserves retry_scheduled
+            self.assertEqual(sched.run_once(now_utc=r1 + timedelta(minutes=5)), "waiting_window")
+            st_mid = sched.get_runtime_state()
+            self.assertEqual(st_mid.phase, "retry_scheduled")
+            self.assertEqual(st_mid.retry_attempt, 1)
+            self.assertEqual(sync_calls, 2)
+
+            # Retry 1 -> retry 2/2
+            t_retry1 = datetime.strptime(st1.next_check_at_utc or "", "%Y-%m-%dT%H:%M:%SZ")
+            self.assertEqual(sched.run_once(now_utc=t_retry1), "retry_scheduled")
+            st2 = sched.get_runtime_state()
+            self.assertEqual(st2.retry_attempt, WEEK_ROLLOVER_MAX_RETRIES)
+
+            # Retry 2 -> exhausted -> marks week_rollover and stops retrying
+            t_retry2 = datetime.strptime(st2.next_check_at_utc or "", "%Y-%m-%dT%H:%M:%SZ")
+            self.assertEqual(sched.run_once(now_utc=t_retry2), "week_rollover")
+            self.assertEqual(sync_calls, 4)  # 1 MNF + 1 initial rollover + 2 retries
+            st_done = sched.get_runtime_state()
+            self.assertEqual(st_done.phase, "week_rollover")
+            self.assertEqual(st_done.retry_attempt, 0)
+            self.assertIn("复查已满", st_done.last_run_detail or "")
+            persisted = json.loads(sched.state_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted.get("lastWeekRolloverDate"), "2026-12-29")
+
+            # Further ticks stay idle
+            self.assertEqual(sched.run_once(now_utc=t_retry2 + timedelta(minutes=30)), "idle")
+            self.assertEqual(sync_calls, 4)
+
+    def test_tuesday_rollover_circuit_trip_does_not_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "jffl"
+            mon = date(2026, 12, 28)
+            mon_ko = datetime(2026, 12, 29, 1, 15, 0)
+            tue = date(2026, 12, 29)
+            r1 = compute_week_rollover_utc(tue, season=2026)
+
+            def _trip_sync() -> dict[str, Any]:
+                return {
+                    "status": "RATE_LIMITED",
+                    "exitCode": 2,
+                    "changed": False,
+                    "circuitTripped": True,
+                    "circuitKind": "rate_limit",
+                }
+
+            sched = AutoSyncScheduler(
+                root=root,
+                db_path=root / "data" / "prod.db",
+                season=2026,
+                enabled=False,
+                schedule_loader=lambda _p, _s: [(mon, mon_ko)],
+                probe_fn=lambda _t, _n, _p: {"status": "changed", "etag": '"mnf"'},
+                sync_runner=_trip_sync,
+                rollover_settled_checker=lambda _r: (False, "仍有联盟未结算"),
+            )
+
+            self.assertEqual(sched.run_once(now_utc=r1), "circuit_tripped")
+            st = sched.get_runtime_state()
+            self.assertEqual(st.cooldown_reason, "rate_limit")
+            self.assertEqual(st.phase, "cooldown_rate_limit")
+            self.assertEqual(st.retry_attempt, 0)
 
 
 if __name__ == "__main__":
