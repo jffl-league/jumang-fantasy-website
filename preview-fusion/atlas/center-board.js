@@ -339,7 +339,6 @@
       `<summary data-board-action="toggle-settings"><span data-settings-summary="true">${esc(summaryText)}</span></summary>` +
       `<div class="center-board-settings-body"><div class="center-board-settings-grid">${teamsInput}${slotInput}${roundsInput}</div>` +
       errorHtml +
-      `<p class="center-source-note" data-board-formula="true">当前 ${s.teams} 队蛇形选秀 ${s.rounds} 轮：第 1 轮第 ${s.slot} 签，第 2 轮第 ${s.teams + 1 - s.slot} 签。奇数轮 P=(r−1)×N+S，偶数轮 P=(r−1)×N+(N+1−S)；参考轮次=ceil(K/N)，超过 ${s.rounds} 轮标「轮外」。K 始终为原始展示名次，不受筛选、搜索、排序或行号影响。</p>` +
       '</div></details>';
 
     const rail = model.rail;
@@ -356,7 +355,6 @@
       '<div class="center-pick-rail-scroll"><button type="button" class="center-rail-nav" data-board-action="rail-prev" aria-label="向左滚动签位条">←</button>' +
       `<div class="center-pick-rail" id="center-pick-rail" role="group" aria-label="个人签位横向列表">${railButtons}</div>` +
       '<button type="button" class="center-rail-nav" data-board-action="rail-next" aria-label="向右滚动签位条">→</button></div>' +
-      `<p class="center-source-note" data-rail-status="true">签位条共 ${rail.buttons.length} 签，当前范围可跳转 ${rail.enabledCount} 签，禁用 ${rail.disabledCount} 签（禁用原因：超出当前前 ${rail.rangeLimit} 展示范围）。红线位于对应原始名次 K 前，仅作参考定位，不代表届时一定可选。</p>` +
       '</div>';
 
     const noticeHtml = model.boardNotice

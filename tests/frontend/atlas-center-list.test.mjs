@@ -1573,6 +1573,24 @@ test('legacy entry without center=1 keeps original atlas behavior and hides the 
 // WB-04A base list scope (center=1 trial)
 // ---------------------------------------------------------------------------
 
+// 统一列表仅在视图模块就绪时启用；这四个用例临时启用真实统一视图，结束后恢复原测试作用域。
+function enableUnifiedView() {
+  const previous = {
+    views: globalThis.JFFLAtlasCenterViews,
+    base: globalThis.JFFLAtlasCenterBase,
+  };
+  globalThis.JFFLAtlasCenterViews =
+    globalThis.JFFLAtlasCenterViews || require('../../preview-fusion/atlas/center-views.js');
+  globalThis.JFFLAtlasCenterBase =
+    globalThis.JFFLAtlasCenterBase || require('../../preview-fusion/atlas/center-base.js');
+  return () => {
+    if (previous.views === undefined) delete globalThis.JFFLAtlasCenterViews;
+    else globalThis.JFFLAtlasCenterViews = previous.views;
+    if (previous.base === undefined) delete globalThis.JFFLAtlasCenterBase;
+    else globalThis.JFFLAtlasCenterBase = previous.base;
+  };
+}
+
 function baseFixtureRows() {
   const row = (extra) => ({
     entityType: 'player',
@@ -1897,7 +1915,8 @@ test('WB-09 D/ST scope regression: atlas accepts D/ST while invalid positions st
   assert.deepEqual(baseFilter.positions, []);
 });
 
-test('app center=1 base scope loads on first switch only and renders read-only rows with sources', async () => {
+test('app center=1 base scope loads once on unified entry and renders read-only rows with sources', async (t) => {
+  t.after(enableUnifiedView());
   const doc = baseListFixture();
   let baseCalls = 0;
   const h = createAppHarness({
@@ -1909,61 +1928,39 @@ test('app center=1 base scope loads on first switch only and renders read-only r
     },
   });
   await h.flush();
-  assert.equal(baseCalls, 0, 'atlas first paint must not request the base list');
-  assert.equal(h.fetchCalls.filter((url) => url.includes('center/base-list.json')).length, 0);
-  assert.match(
-    h.el('center-scope-tabs').innerHTML,
-    /data-center-scope="atlas" aria-pressed="true"/
-  );
-  assert.match(
-    h.el('center-scope-tabs').innerHTML,
-    /data-center-scope="base" aria-pressed="false"/
-  );
-  assert.equal(h.el('center-base-filters').hidden, true);
-
-  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'base' });
-  await h.flush();
   assert.equal(baseCalls, 1);
+  assert.equal(h.fetchCalls.filter((url) => url.includes('center/base-list.json')).length, 1);
+  assert.doesNotMatch(h.el('center-scope-tabs').innerHTML, /data-center-scope="(atlas|base)"/);
   assert.equal(h.el('center-base-filters').hidden, false);
-  assert.match(h.el('center-scope-tabs').innerHTML, /data-center-scope="base" aria-pressed="true"/);
-  assert.match(h.location.search, /centerScope=base/);
-  const head = h.el('center-head-row').innerHTML;
-  assert.match(head, /图鉴排名/);
-  assert.doesNotMatch(head, /图鉴内排名/);
-  assert.match(head, /仅在图鉴内有效/);
-  assert.match(head, /资料状态/);
-  assert.doesNotMatch(head, /赛季总分/);
-  assert.match(h.el('center-status').textContent, /基础名单已加载：11 条/);
-  assert.match(h.el('center-status').textContent, /数据版本 dv-elite-1/);
-  assert.match(
-    h.el('center-summary').textContent,
-    /基础名单 11 条（图鉴 4 · 仅基础资料 6 · D\/ST 1）· 命中 11 条/
-  );
+  assert.match(h.el('center-base-filters').innerHTML, /data-center-base-filter="all"/);
+  assert.match(h.el('center-summary').textContent, /命中 11 人 · 可排名 4 人/);
   const body = h.el('center-body').innerHTML;
-  const burrowRow = rowHtml(body, '00-0036442');
-  assert.match(burrowRow, /<td class="c-rank">4<\/td>/);
-  assert.match(burrowRow, /href="\.\/\?league=elite&amp;player=00-0036442"/);
-  assert.match(burrowRow, /图鉴可用/);
+  assert.equal(new Set(bodyIds(body)).size, 11);
 
+  const burrowRow = rowHtml(body, '00-0036442');
+  assert.match(burrowRow, /<td class="c-rank">2<\/td>/);
+  assert.match(burrowRow, /href="\.\/\?league=elite&amp;player=00-0036442"/);
+  assert.match(burrowRow, /data-center-action="player"/);
+  assert.doesNotMatch(burrowRow, /data-center-action="base-detail"/);
+
+  for (const row of doc.rows.filter((r) => r.status !== 'atlas')) {
+    const html = rowHtml(body, row.playerKey);
+    assert.ok(html);
+    assert.doesNotMatch(html, /data-center-action="player"|href="[^"]*player=/);
+  }
+
+  // non-atlas rows keep rank — and open a read-only base summary instead of an atlas link
   const lamarRow = rowHtml(body, '00-0034796');
   assert.match(lamarRow, /<td class="c-rank">—<\/td>/);
-  assert.match(lamarRow, /仅基础资料/);
-  assert.doesNotMatch(lamarRow, /data-center-action="player"/);
-  assert.doesNotMatch(lamarRow, /<td class="c-total">/);
+  assert.match(lamarRow, /data-center-action="base-detail" data-center-player-id="00-0034796"/);
 
   const dstRow = rowHtml(body, 'DST:SF');
+  assert.match(dstRow, /data-center-row-status="team_entity"/);
   assert.match(dstRow, /data-center-entity="team_entity"/);
   assert.match(dstRow, /<td class="c-rank">—<\/td>/);
   assert.match(dstRow, /49ers D\/ST/);
   assert.match(dstRow, /D\/ST 团队/);
-  assert.match(dstRow, /<td class="c-pos"><span class="atlas-pos-badge">D\/ST<\/span><\/td>/);
-  assert.doesNotMatch(dstRow, /data-center-action="player"/);
-
-  const derwinRow = rowHtml(body, '00-0034790');
-  assert.match(derwinRow, /位置缺失（nflverse 位置：FS）/);
-  const tyreekRow = rowHtml(body, '00-0033040');
-  assert.match(tyreekRow, />FA</);
-  assert.match(tyreekRow, /自由球员；nflverse 历史名录：MIA/);
+  assert.match(dstRow, /<span class="atlas-pos-badge">D\/ST<\/span>/);
 
   // both Byron Young rows remain independent (base_only in fixture); non-atlas rows open a base summary, not an atlas link
   const byronRams = rowHtml(body, '00-0039137');
@@ -1976,6 +1973,21 @@ test('app center=1 base scope loads on first switch only and renders read-only r
     /data-center-action="player"[^>]*00-0039137|00-0039137[^>]*data-center-action="player"/
   );
 
+  // missing-position, free-agent and base-only status notes stay reachable via the read-only base summary
+  h.centerClick({ 'data-center-action': 'base-detail', 'data-center-player-id': '00-0034796' });
+  assert.equal(h.el('center-base-detail').hidden, false);
+  assert.match(h.el('center-base-detail').innerHTML, /<dt>资料状态<\/dt><dd>仅基础资料<\/dd>/);
+  h.centerClick({ 'data-center-action': 'base-detail', 'data-center-player-id': '00-0034790' });
+  assert.match(h.el('center-base-detail').innerHTML, /Derwin James Jr\./);
+  assert.match(h.el('center-base-detail').innerHTML, /位置缺失（nflverse 位置：FS）/);
+  assert.match(h.el('center-base-detail').innerHTML, /data-base-detail="no-atlas"/);
+  h.centerClick({ 'data-center-action': 'base-detail', 'data-center-player-id': '00-0033040' });
+  assert.match(h.el('center-base-detail').innerHTML, /Tyreek Hill/);
+  assert.match(h.el('center-base-detail').innerHTML, /<dt>球队<\/dt><dd>FA<\/dd>/);
+  assert.match(h.el('center-base-detail').innerHTML, /自由球员；nflverse 历史名录：MIA/);
+  h.centerClick({ 'data-center-action': 'close-base-detail' });
+  assert.equal(h.el('center-base-detail').hidden, true);
+
   const sources = h.el('center-sources-body').innerHTML;
   assert.match(sources, /来源类型：图鉴索引/);
   assert.match(sources, /适用联盟：精英盟 \/ 新人盟 \/ 工资帽盟/);
@@ -1983,6 +1995,7 @@ test('app center=1 base scope loads on first switch only and renders read-only r
   assert.match(sources, /2026-12-16 07:30:08 UTC/);
   assert.match(sources, /W13 ESPN 市场归档未纳入/);
   assert.match(sources, /资料状态：图鉴可用 4 · 仅基础资料 6 · D\/ST 团队 1 · 总计 11/);
+  assert.match(sources, /数据版本 dv-elite-1/);
   assert.match(sources, /未并入：12 条历史名录/);
   // privacy guard: fantasy team names and manager names from league.json never enter the base list UI
   const leagueCfg = JSON.parse(
@@ -1997,22 +2010,29 @@ test('app center=1 base scope loads on first switch only and renders read-only r
     assert.equal(body.includes(name), false, `base rows must not leak ${name}`);
   }
 
-  // switching back restores the atlas view and clears base-only URL params
-  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'atlas' });
-  assert.match(h.el('center-body').innerHTML, /Joe Burrow/);
-  assert.match(h.el('center-body').innerHTML, /href="\.\/\?league=elite&amp;player=00-0036442"/);
-  assert.equal(h.el('center-base-filters').hidden, true);
-  assert.match(h.el('center-head-row').innerHTML, /赛季得分排名/);
-  assert.doesNotMatch(h.el('center-head-row').innerHTML, /图鉴排名/);
-  assert.doesNotMatch(h.location.search, /centerScope=base/);
-  assert.doesNotMatch(h.location.search, /centerBase=/);
-  // repeat switch reuses the cached base document
-  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'base' });
-  await h.flush();
+  // material filters reuse the cached base document and never clear legacy scope params into the URL
+  for (const choice of ['atlas', 'base', 'all']) {
+    h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': choice });
+    await h.flush();
+    if (choice === 'atlas') {
+      assert.equal(bodyIds(h.el('center-body').innerHTML).length, 4);
+      assert.match(h.location.search, /centerBase=atlas/);
+      assert.doesNotMatch(h.location.search, /centerScope=base/);
+    }
+    if (choice === 'base') {
+      const baseOnlyIds = bodyIds(h.el('center-body').innerHTML);
+      assert.equal(baseOnlyIds.length, 6);
+      assert.ok(baseOnlyIds.includes('00-0034790'));
+      assert.doesNotMatch(h.el('center-body').innerHTML, /data-center-action="player"/);
+      assert.match(h.location.search, /centerBase=base/);
+    }
+  }
   assert.equal(baseCalls, 1);
+  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), bodyIds(body));
 });
 
-test('app center=1 base scope filters, search, team and D/ST tabs stay deterministic', async () => {
+test('app center=1 base scope filters, search, team and D/ST tabs stay deterministic', async (t) => {
+  t.after(enableUnifiedView());
   let baseCalls = 0;
   const h = createAppHarness({
     search: '?center=1&league=elite&centerScope=base',
@@ -2024,70 +2044,69 @@ test('app center=1 base scope filters, search, team and D/ST tabs stay determini
   });
   await h.flush();
   assert.equal(baseCalls, 1);
-  // default name sort with deterministic id tie-break for the two Byron Young rows
-  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), [
-    'DST:SF',
-    '00-0035676',
-    '00-0038542',
-    '00-0038978',
-    '00-0039137',
-    '00-0034790',
+  // legacy centerScope=base alone opens the unified list ("all"); explicit centerBase=base filters base-only rows
+  const ids = () => bodyIds(h.el('center-body').innerHTML);
+  const filter = (v) =>
+    h.centerClick({
+      'data-center-action': 'base-filter',
+      'data-center-base-filter': v,
+    });
+  const reset = () => h.centerClick({ 'data-center-action': 'clear-all' });
+  const rows = baseListFixture().rows;
+  assert.doesNotMatch(h.location.search, /centerScope=base|centerBase=/);
+  // default unified rank order with deterministic id tie-break for the two Byron Young rows and D/ST
+  assert.deepEqual(ids(), [
     '00-0039139',
     '00-0036442',
-    '00-0034796',
+    '00-0038542',
     '00-0039075',
     '00-0033040',
+    '00-0034790',
+    '00-0034796',
+    '00-0035676',
+    '00-0038978',
+    '00-0039137',
+    'DST:SF',
   ]);
-
-  h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': 'dst' });
-  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), ['DST:SF']);
-  assert.match(h.el('center-summary').textContent, /命中 1 条/);
-  assert.match(h.location.search, /centerBase=dst/);
-  assert.doesNotMatch(h.el('center-body').innerHTML, /data-center-action="player"/);
-
-  h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': 'base' });
-  assert.equal(bodyIds(h.el('center-body').innerHTML).length, 6);
-  assert.doesNotMatch(h.el('center-body').innerHTML, /data-center-action="player"/);
-  assert.match(h.el('center-body').innerHTML, /位置缺失（nflverse 位置：FS）/);
-
-  h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': 'atlas' });
-  assert.equal(bodyIds(h.el('center-body').innerHTML).length, 4);
-  assert.equal(
-    [...h.el('center-body').innerHTML.matchAll(/data-center-action="player"/g)].length,
-    4
-  );
-
-  // search + clear-all reset base filter and query
+  for (const [v, status] of [
+    ['dst', 'team_entity'],
+    ['base', 'base_only'],
+    ['atlas', 'atlas'],
+  ]) {
+    filter(v);
+    assert.deepEqual(
+      ids().sort(),
+      rows
+        .filter((r) => r.status === status)
+        .map((r) => r.playerKey)
+        .sort()
+    );
+    assert.match(h.location.search, new RegExp('centerBase=' + v));
+    if (v !== 'atlas')
+      assert.doesNotMatch(h.el('center-body').innerHTML, /data-center-action="player"/);
+    else
+      for (const id of ids())
+        assert.match(rowHtml(h.el('center-body').innerHTML, id), /data-center-action="player"/);
+  }
+  filter('dst');
+  assert.match(h.el('center-body').innerHTML, /49ers D\/ST/);
+  assert.match(h.el('center-body').innerHTML, /D\/ST 团队/);
+  assert.match(h.el('center-summary').textContent, /D\/ST · 团队独立排名 · 1 支球队/);
   await h.searchCenter('byron');
-  h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': 'base' });
-  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), ['00-0038978', '00-0039137']);
-  h.centerClick({ 'data-center-action': 'base-filter', 'data-center-base-filter': 'atlas' });
-  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), []);
-  assert.match(h.el('center-body').innerHTML, /没有符合条件的基础名单条目/);
-  h.centerClick({ 'data-center-action': 'clear-all' });
-  assert.equal(bodyIds(h.el('center-body').innerHTML).length, 11);
-  assert.doesNotMatch(h.location.search, /centerBase=/);
-  assert.doesNotMatch(h.location.search, /[?&]q=/);
-
-  // team filter in base scope
+  filter('base');
+  assert.deepEqual(ids().sort(), ['00-0038978', '00-0039137']);
+  filter('atlas');
+  assert.deepEqual(ids(), []);
+  reset();
+  assert.equal(ids().length, 11);
+  assert.doesNotMatch(h.location.search, /centerBase=|[?&]q=/);
   const teamSelect = h.el('center-team');
   teamSelect.value = 'PHI';
   h.el('atlas-center').dispatch('change', { target: teamSelect });
-  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), ['00-0038978']);
-  h.centerClick({ 'data-center-action': 'clear-all' });
-
-  // D/ST position tab works in base scope, and switching to atlas clears the invalid position
+  assert.deepEqual(ids(), ['00-0038978']);
+  reset();
   h.centerClick({ 'data-center-action': 'pos', 'data-center-pos': 'D/ST' });
-  assert.deepEqual(bodyIds(h.el('center-body').innerHTML), ['DST:SF']);
-  h.centerClick({ 'data-center-action': 'scope', 'data-center-scope': 'atlas' });
-  await h.flush();
-  assert.deepEqual(bodyIds(h.el('center-body').innerHTML).sort(), [
-    '00-0036442',
-    '00-0038542',
-    '00-0039075',
-    '00-0039139',
-  ]);
-  assert.doesNotMatch(h.el('center-body').innerHTML, /data-center-row-status="team_entity"/);
+  assert.deepEqual(ids(), ['DST:SF']);
   assert.equal(baseCalls, 1);
 });
 
@@ -2154,7 +2173,8 @@ test('app center=1 base failure modes degrade without breaking atlas and retry r
   assert.match(h.el('center-status').textContent, /基础名单已加载：11 条/);
 });
 
-test('app center=1 base scope league switch isolates data and drops stale responses', async () => {
+test('app center=1 base scope league switch isolates data and drops stale responses', async (t) => {
+  t.after(enableUnifiedView());
   const rookieRows = [
     {
       playerKey: '00-0099999',
@@ -2189,14 +2209,16 @@ test('app center=1 base scope league switch isolates data and drops stale respon
   });
   await h.flush();
   assert.equal(baseCalls, 1);
-  assert.match(h.el('center-body').innerHTML, /正在读取基础名单/);
+  assert.match(h.el('center-base-filters').innerHTML, /正在加载资料分类/);
+  assert.doesNotMatch(h.el('center-base-filters').innerHTML, /data-center-base-filter=/);
+  assert.match(h.el('center-body').innerHTML, /Joe Burrow/);
 
   await h.clickLeague('rookie');
   assert.equal(baseCalls, 2);
   assert.match(h.el('center-body').innerHTML, /Rookie Only/);
-  assert.match(h.el('center-status').textContent, /数据版本 dv-rookie-1/);
+  assert.match(h.el('center-sources-body').innerHTML, /数据版本 dv-rookie-1/);
   assert.match(h.location.search, /league=rookie/);
-  assert.match(h.location.search, /centerScope=base/);
+  assert.doesNotMatch(h.location.search, /centerScope=base/);
 
   // late elite response must not overwrite the rookie view
   assert.equal(typeof releaseElite, 'function');
@@ -2205,11 +2227,13 @@ test('app center=1 base scope league switch isolates data and drops stale respon
   await flush(10);
   assert.match(h.el('center-body').innerHTML, /Rookie Only/);
   assert.doesNotMatch(h.el('center-body').innerHTML, /Lamar Jackson/);
-  assert.match(h.el('center-status').textContent, /数据版本 dv-rookie-1/);
+  assert.match(h.el('center-sources-body').innerHTML, /数据版本 dv-rookie-1/);
+  assert.doesNotMatch(h.el('center-sources-body').innerHTML, /dv-elite-1/);
   assert.match(h.location.search, /league=rookie/);
 });
 
-test('app center=1 base scope keeps rules retry separate from base retry', async () => {
+test('app center=1 base scope keeps rules retry separate from base retry', async (t) => {
+  t.after(enableUnifiedView());
   const index = makeAppIndex();
   const doc = baseListFixture();
   let failBase = true;
@@ -2226,14 +2250,22 @@ test('app center=1 base scope keeps rules retry separate from base retry', async
   });
   await h.flush();
   assert.equal(baseCalls, 1);
-  assert.match(h.el('center-error').innerHTML, /基础名单读取失败/);
+  assert.match(h.el('center-base-filters').innerHTML, /基础资料暂不可用.*retry-base/);
+  assert.match(h.el('center-body').innerHTML, /Joe Burrow/);
   assert.doesNotMatch(h.el('center-error').innerHTML, /data-center-action="retry"/);
+  const rulesCallsBefore = h.storeCalls.length;
   failBase = false;
+  h.centerClick({ 'data-center-action': 'retry-base' });
   h.centerClick({ 'data-center-action': 'retry-base' });
   await h.flush();
   assert.equal(baseCalls, 2);
+  assert.equal(h.storeCalls.length, rulesCallsBefore);
+  assert.doesNotMatch(h.el('center-base-filters').innerHTML, /retry-base/);
+  assert.match(h.el('center-base-filters').innerHTML, /data-center-base-filter="all"/);
+  assert.equal(bodyIds(h.el('center-body').innerHTML).length, 11);
   assert.equal(h.el('center-error').hidden, true);
   assert.match(h.el('center-body').innerHTML, /Joe Burrow/);
+  assert.match(h.el('center-body').innerHTML, /Lamar Jackson/);
 });
 
 test('draft mode controller: 两级视图、按需比较勾选、托盘显示姓名位置与渐进渲染', () => {

@@ -473,7 +473,10 @@ test('center modules stay on-demand behind center=1 and never load from the defa
   for (const name of ['center-base.js', 'center-identity.js', 'center-idp.js', 'center-list.js']) {
     assert.doesNotMatch(entryJs, new RegExp(name.replace('.', '\\.')));
   }
-  assert.match(appJs, /const centerMode = qParams\.get\('center'\) === '1'/);
+  assert.match(
+    appJs,
+    /const centerMode =\s*qParams\.get\('center'\) === '1' \|\| \['season', 'draft'\]\.includes\(qParams\.get\('mode'\)\)/
+  );
   assert.match(appJs, /await import\('\.\/center-base\.js'\)/);
   assert.match(appJs, /if \(!centerMode \|\| !state\.index \|\| !baseStore\) return;/);
   assert.match(appJs, /url: centerBaseMod\.BASE_LIST_URL/);

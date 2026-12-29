@@ -221,7 +221,8 @@
     const initLeague = qParams.get('league');
     const initPos = qParams.get('pos');
     const initPlayer = qParams.get('player');
-    const centerMode = qParams.get('center') === '1' || qParams.get('mode') === 'draft';
+    const centerMode =
+      qParams.get('center') === '1' || ['season', 'draft'].includes(qParams.get('mode'));
     let pendingCenterRestore =
       centerMode && root.history?.state && typeof root.history.state.jfflCenter === 'object'
         ? root.history.state.jfflCenter
@@ -656,16 +657,14 @@
     function ensureCenterBaseList({ force = false } = {}) {
       if (!centerMode || !state.index || !baseStore) return;
       const scope = centerParams ? centerParams.centerScope : '';
-      if (scope !== 'base' && scope !== 'board') {
+      if (scope && scope !== 'atlas' && scope !== 'base' && scope !== 'board') {
         baseRequestToken += 1;
         return;
       }
       const key = centerBaseKey();
+      if (baseListState.key === key && baseListState.status === 'loading') return;
       if (!force) {
-        if (
-          baseListState.key === key &&
-          ['ready', 'loading', 'error'].includes(baseListState.status)
-        ) {
+        if (baseListState.key === key && ['ready', 'error'].includes(baseListState.status)) {
           return;
         }
       }
@@ -794,7 +793,7 @@
       if (!centerMode || !centerParams) return;
       const store = ensureBoardStore();
       if (!store) return;
-      if (centerParams.centerScope !== 'board') {
+      if (centerParams.centerScope !== 'board' && centerParams.mode !== 'draft') {
         if (typeof store.cancel === 'function') store.cancel();
         return;
       }
@@ -876,7 +875,24 @@
     async function activateCenterView() {
       await loadCenterModules();
       if (!initialCenterState && centerListMod?.parseCenterState) {
-        initialCenterState = centerListMod.parseCenterState(root.location?.search || '');
+        const entry = new URLSearchParams(root.location?.search || '');
+        if (entry.get('centerScope') === 'base') entry.delete('centerScope');
+        const shared = !entry.get('centerScope') && entry.get('mode') === 'draft';
+        if (shared) entry.set('centerScope', 'atlas');
+        for (const [short, key] of [
+          ['teams', 'centerBoardN'],
+          ['slot', 'centerBoardS'],
+          ['rounds', 'centerBoardRounds'],
+        ]) {
+          if (entry.has(short) && !entry.has(key)) entry.set(key, entry.get(short));
+        }
+        initialCenterState = {
+          ...centerListMod.parseCenterState('?' + entry.toString()),
+          sharedDraft: shared,
+          snakeDraftFromUrl: ['centerBoardN', 'centerBoardS', 'centerBoardRounds'].some((k) =>
+            entry.has(k)
+          ),
+        };
       }
       $('#atlas-app')?.classList?.add('is-center-mode');
       const section = $('#atlas-center');
@@ -889,7 +905,7 @@
       if (!centerListMod || typeof centerListMod.createCenterList !== 'function') {
         section.innerHTML =
           '<h1 id="center-title">球员数据中心 · 基础列表</h1>' +
-          `<p class="empty-state">基础列表组件未能加载。可<a href="./?league=${encodeURIComponent(state.activeLeague || '')}">返回原球员图鉴</a>继续浏览。</p>`;
+          `<p class="empty-state">基础列表组件未能加载。可<a href="./?center=0&league=${encodeURIComponent(state.activeLeague || '')}">返回原球员图鉴</a>继续浏览。</p>`;
         return;
       }
       const highlight = initPlayer

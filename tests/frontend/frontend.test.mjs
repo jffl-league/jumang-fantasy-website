@@ -1607,7 +1607,7 @@ test('shared/utils and shared/site-nav expose reusable helpers for MPA pages', (
   assert.equal(SiteNav.resolveSkin(''), 'glory');
   const items = SiteNav.buildSiteNavItems({ basePath: '../', includeAtlas: true });
   assert.equal(items.length, 5);
-  assert.equal(items[4].href, '../atlas/');
+  assert.equal(items[4].href, '../atlas/?center=1');
 });
 
 test('match-detail slotDuel computes cents-rounded diffs, mixed actual/projected, and slot ordering', () => {

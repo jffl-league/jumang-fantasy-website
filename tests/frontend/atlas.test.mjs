@@ -260,7 +260,7 @@ test('Atlas roster filter, weekly bar strip, and MPA HTML integration are wired 
 
   const mainHtml = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8');
   const atlasHtml = fs.readFileSync(path.join(ATLAS_DIR, 'index.html'), 'utf8');
-  assert.match(mainHtml, /href="atlas\/">球员图鉴<\/a>/);
+  assert.match(mainHtml, /href="atlas\/\?center=1">球员数据中心<\/a>/);
   assert.match(atlasHtml, /src="\.\.\/entries\/atlas\.js"/);
   assert.match(atlasHtml, /CC BY 4\.0/);
   assert.match(atlasHtml, /CC BY-SA 4\.0/);

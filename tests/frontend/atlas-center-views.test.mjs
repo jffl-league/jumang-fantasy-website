@@ -1402,3 +1402,95 @@ test('WB10 同一列表切换三个视图，资料不完整时保留空值', asy
     assert.equal(Views.computeField(col, {}, {}).text, '—');
   }
 });
+
+test('WB11 双模式复用原表，切换恢复排名，签位不污染赛季', () => {
+  const env = wb08EnvWithLoader(async () => ({ doc: wb08Doc(), key: 'w11' }));
+  const action = (mode) =>
+    env.clickAction({ 'data-center-action': 'mode', 'data-center-mode': mode });
+  const html = (id) => env.doc.getElementById('center-' + id).innerHTML;
+  updateEnv(env, {
+    reference: {
+      status: 'ready',
+      doc: {
+        state: 'preview',
+        rows: [
+          { espnId: '4429795', displayRank: 12, name: 'Jahmyr Gibbs', position: 'RB' },
+          { espnId: '4431672', displayRank: 10, name: 'Bijan Robinson', position: 'RB' },
+        ],
+      },
+    },
+  });
+  const season = html('body');
+  action('draft');
+  assert.match(html('head-row'), /选秀排名/);
+  assert.ok(html('body').indexOf('Bijan') < html('body').indexOf('Jahmyr'));
+  assert.ok(html('body').includes('board-pick-1'));
+  assert.match(html('draft-setup'), /收起选秀设置/);
+  env.clickAction({ 'data-board-action': 'toggle-settings' });
+  assert.match(html('draft-setup'), /展开选秀设置/);
+  assert.ok(html('body').includes('board-pick-1'));
+  action('draft');
+  assert.match(html('draft-setup'), /收起选秀设置/);
+  action('season');
+  assert.equal(html('body'), season);
+  assert.equal(html('draft-setup'), '');
+});
+test('WB11 未授权时保留名单及非综合视图，不生成签位线', () => {
+  const env = wb08EnvWithLoader(async () => ({ doc: wb08Doc(), key: 'w11' }));
+  updateEnv(env, { reference: { status: 'ready', doc: { state: 'empty', rows: [] } } });
+  const action = (a, v) => env.clickAction({ 'data-center-action': a, ...v });
+  action('pos', { 'data-center-pos': 'RB' });
+  action('view-select', { 'data-view-id': 'health' });
+  for (const mode of ['draft', 'season']) {
+    action('mode', { 'data-center-mode': mode });
+    const body = env.doc.getElementById('center-body').innerHTML;
+    assert.ok(body.includes('Gibbs') && body.includes('c-field-attend'));
+    assert.ok(!body.includes('board-pick-'));
+    assert.deepEqual(env.ctrl.getViewState().positions, ['RB']);
+  }
+});
+
+test('WB11 R2 资料分类共用列表，不重复加入图鉴，切换模式保留筛选', () => {
+  const env = wb08EnvWithLoader(async () => ({ doc: wb08Doc(), key: 'filters' }));
+  const html = (id) => env.doc.getElementById('center-' + id).innerHTML;
+  updateEnv(env, {
+    baseList: {
+      status: 'ready',
+      doc: {
+        season: 2026,
+        schema: 'wb04a-base-list-1',
+        counts: { all: 5, atlas: 3, baseOnly: 1, dst: 1 },
+        rows: [
+          { playerKey: 'p1', status: 'atlas', name: 'Jahmyr Gibbs' },
+          { playerKey: 'p4', status: 'base_only', name: 'New Player', position: 'RB' },
+          {
+            playerKey: 'p5',
+            status: 'team_entity',
+            entityType: 'team_entity',
+            name: 'Bears D/ST',
+            position: 'D/ST',
+            team: 'CHI',
+          },
+        ],
+      },
+    },
+  });
+  const filter = (v) =>
+    env.clickAction({ 'data-center-action': 'base-filter', 'data-center-base-filter': v });
+  const count = () => (html('body').match(/data-center-row-id=/g) || []).length;
+  assert.equal(count(), 5);
+  assert.doesNotMatch(html('scope-tabs'), /data-center-scope="(atlas|base)"/);
+  filter('atlas');
+  assert.equal(count(), 3);
+  filter('dst');
+  assert.equal(count(), 1);
+  filter('base');
+  assert.equal(count(), 1);
+  assert.match(html('body'), /New Player/);
+  env.clickAction({ 'data-center-action': 'mode', 'data-center-mode': 'draft' });
+  assert.equal(count(), 1);
+  assert.doesNotMatch(html('draft-setup'), /data-board-formula|data-rail-status/);
+  assert.match(html('draft-setup'), /data-board-snake/);
+  filter('all');
+  assert.equal(count(), 5);
+});
