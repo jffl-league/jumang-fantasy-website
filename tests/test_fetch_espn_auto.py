@@ -602,6 +602,155 @@ class TestCompactEspnClientAndSharedPublic(unittest.TestCase):
             self.assertEqual(espn_archive.find_latest_raw(raw_dir, week=14, season=2026), w16)
             self.assertIsNone(espn_archive.find_latest_raw(root / "missing", week=15, season=2026))
 
+    def test_http_get_bytes_streams_progress_and_enforces_total_timeout(self) -> None:
+        from src.espn import client
+
+        class _FakeResp:
+            def __init__(self, chunks: list[bytes], status_code: int = 200) -> None:
+                self._chunks = chunks
+                self.status_code = status_code
+                self.reason = "OK"
+                self.headers: dict[str, str] = {}
+
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *_args) -> None:
+                return None
+
+            def iter_content(self, chunk_size: int = 16384):
+                _ = chunk_size
+                yield from self._chunks
+
+        # 1) Emits [PROGRESS ...] to stderr on slow trickle download
+        clock_ticks = iter([0.0, 6.0, 12.0])
+        err_buf = io.StringIO()
+        fake_requests = mock.Mock()
+        fake_requests.get.return_value = _FakeResp([b"abc", b"def"])
+        with (
+            mock.patch.object(client, "requests", fake_requests),
+            mock.patch.object(client.time, "monotonic", side_effect=lambda: next(clock_ticks)),
+            mock.patch.dict(
+                os.environ,
+                {
+                    "JFFL_STREAM_PROGRESS": "1",
+                    "JFFL_ESPN_PROGRESS_INTERVAL": "5",
+                    "JFFL_ESPN_TOTAL_TIMEOUT": "60",
+                },
+                clear=False,
+            ),
+            mock.patch("sys.stderr", err_buf),
+        ):
+            data = client._http_get_bytes("https://example.com", [], {}, "{S}", "s2")
+        self.assertEqual(data, b"abcdef")
+        self.assertIn("[PROGRESS", err_buf.getvalue())
+        self.assertIn("正在接收数据", err_buf.getvalue())
+
+        # 2) Raises EspnFetchTimeoutError when total elapsed exceeds limit
+        timeout_ticks = iter([0.0, 61.0])
+        fake_requests.get.return_value = _FakeResp([b"x" * 100, b"y" * 100])
+        with (
+            mock.patch.object(client, "requests", fake_requests),
+            mock.patch.object(client.time, "monotonic", side_effect=lambda: next(timeout_ticks)),
+            mock.patch.dict(
+                os.environ,
+                {"JFFL_ESPN_TOTAL_TIMEOUT": "60", "JFFL_JSON_ONLY": "1"},
+                clear=False,
+            ),
+            self.assertRaises(client.EspnFetchTimeoutError),
+        ):
+            client._http_get_bytes("https://example.com", [], {}, "{S}", "s2")
+
+    def test_fetch_cli_retries_timeout_and_503_but_not_429_or_401(self) -> None:
+        import urllib.error
+
+        from src.espn import client
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "preview-fusion" / "data"
+            data_dir.mkdir(parents=True)
+            (data_dir / "league.json").write_text(
+                json.dumps({"season": 2026, "week": 15, "leagueId": 1669256142}),
+                encoding="utf-8",
+            )
+            valid_payload = json.dumps(
+                {
+                    "settings": {
+                        "scoringSettings": {"scoringItems": [{"id": i} for i in range(12)]}
+                    },
+                    "teams": [{"id": i} for i in range(1, 17)],
+                }
+            ).encode("utf-8")
+
+            # Retries EspnFetchTimeoutError + HTTP 503 and succeeds on 3rd attempt
+            attempts = [
+                client.EspnFetchTimeoutError("too slow"),
+                urllib.error.HTTPError("https://x", 503, "Service Unavailable", None, None),  # type: ignore[arg-type]
+                valid_payload,
+            ]
+            sleeps: list[float] = []
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "ESPN_SWID": "{TEST-SWID}",
+                        "ESPN_S2": "test_s2_value_1234567890",
+                        "JFFL_ESPN_MAX_ATTEMPTS": "4",
+                    },
+                    clear=False,
+                ),
+                mock.patch.object(espn_cli, "fetch_scoreboard", return_value=(16, [])),
+                mock.patch.object(espn_cli, "fetch_nfl_injuries", return_value={}),
+                mock.patch.object(
+                    espn_cli, "fetch_league_payload", side_effect=attempts
+                ) as mock_fl,
+                mock.patch.object(espn_cli, "_retry_sleep", side_effect=sleeps.append),
+                mock.patch("sys.stdout", out_buf),
+                mock.patch("sys.stderr", err_buf),
+            ):
+                rc = espn_cli.main(["--root", str(root), "--force"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(mock_fl.call_count, 3)
+            self.assertEqual(sleeps, [2.0, 4.0])
+            self.assertIn("[RETRY]", err_buf.getvalue())
+            self.assertIn('"status": "FETCHED"', out_buf.getvalue())
+
+            # HTTP 429 and 401 must NEVER retry
+            for code, expected_rc, expected_status in (
+                (429, 9, "RATE_LIMITED"),
+                (401, 4, "AUTH_FAILED"),
+            ):
+                out_buf = io.StringIO()
+                sleeps.clear()
+                with (
+                    mock.patch.dict(
+                        os.environ,
+                        {
+                            "ESPN_SWID": "{TEST-SWID}",
+                            "ESPN_S2": "test_s2_value_1234567890",
+                            "JFFL_ESPN_MAX_ATTEMPTS": "4",
+                        },
+                        clear=False,
+                    ),
+                    mock.patch.object(espn_cli, "fetch_scoreboard", return_value=(16, [])),
+                    mock.patch.object(espn_cli, "fetch_nfl_injuries", return_value={}),
+                    mock.patch.object(
+                        espn_cli,
+                        "fetch_league_payload",
+                        side_effect=urllib.error.HTTPError("https://x", code, "err", None, None),  # type: ignore[arg-type]
+                    ) as mock_fl,
+                    mock.patch.object(espn_cli, "_retry_sleep", side_effect=sleeps.append),
+                    mock.patch("sys.stdout", out_buf),
+                ):
+                    rc_err = espn_cli.main(["--root", str(root), "--force", "--json-only"])
+                self.assertEqual(rc_err, expected_rc)
+                self.assertEqual(mock_fl.call_count, 1)
+                self.assertEqual(sleeps, [])
+                self.assertIn(f'"status": "{expected_status}"', out_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

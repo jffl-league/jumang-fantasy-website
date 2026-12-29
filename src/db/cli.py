@@ -25,6 +25,18 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ingest.add_argument(
         "--db", default=None, help="目标 SQLite 文件路径（默认 <root>/data/jffl.db）"
     )
+    p_ingest.add_argument(
+        "--league",
+        action="append",
+        dest="leagues",
+        default=None,
+        help="仅导入指定联盟（可重复传入；默认全部联盟）",
+    )
+    p_ingest.add_argument(
+        "--skip-atlas",
+        action="store_true",
+        help="跳过图鉴数据导入",
+    )
 
     p_status = sub.add_parser("status", help="查看 SQLite 数据库表统计、WAL 状态与联盟版本")
     p_status.add_argument("--root", default=str(REPO_ROOT), help="工作区根目录")
@@ -41,7 +53,12 @@ def main(argv: list[str] | None = None) -> int:
     db_path = Path(args.db).resolve() if args.db else default_db_path(root)
 
     if args.action == "ingest":
-        result = ingest_workspace(root, db_path=db_path)
+        result = ingest_workspace(
+            root,
+            db_path=db_path,
+            leagues=args.leagues,
+            include_atlas=not args.skip_atlas,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 

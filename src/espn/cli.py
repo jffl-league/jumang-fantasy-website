@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
+import time
 import urllib.error
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +38,31 @@ from src.espn.credentials import (
 from src.league.reconcile import assess_matchups, load_byes, release_summary
 
 DEFAULT_LEAGUE_ID = int(load_league_config().get("defaultLeagueId", 1669256142))
+RETRYABLE_HTTP_STATUSES: frozenset[int] = frozenset({500, 502, 503, 504})
+DEFAULT_MAX_ATTEMPTS = 4
+_retry_sleep = time.sleep
+
+
+def _resolve_max_attempts() -> int:
+    raw = os.environ.get("JFFL_ESPN_MAX_ATTEMPTS")
+    if raw is None or not raw.strip():
+        return DEFAULT_MAX_ATTEMPTS
+    try:
+        return max(1, int(raw.strip()))
+    except ValueError:
+        return DEFAULT_MAX_ATTEMPTS
+
+
+def _retry_backoff_sec(attempt_index: int) -> float:
+    """1-based 重试次数退避：第 1 次失败等 2s，第 2 次 4s，第 3 次 6s，上限 8s。"""
+    return min(8.0, 2.0 * (attempt_index + 1))
+
+
+def _emit_fetch_stderr(msg: str, *, json_only: bool) -> None:
+    if not json_only:
+        ts = datetime.now(BJT).strftime("%H:%M:%S")
+        sys.stderr.write(f"[{ts}] {msg}\n")
+        sys.stderr.flush()
 
 
 def _load_shared_public(path: Path | None) -> dict[str, Any]:
@@ -338,8 +366,16 @@ def main(argv=None) -> int:
         say("[SYNC] 正在请求 ESPN 联赛数据...")
     week_param = None if auto_week else week
     raw = b""
+    max_attempts = _resolve_max_attempts()
+    prev_json_only_env = os.environ.get("JFFL_JSON_ONLY")
+    if args.json_only:
+        os.environ["JFFL_JSON_ONLY"] = "1"
     try:
-        for attempt in range(3):
+        for attempt in range(max_attempts):
+            _emit_fetch_stderr(
+                f"[PROGRESS] [{ctx.slug}] 正在请求 ESPN 联赛数据（第 {attempt + 1}/{max_attempts} 次尝试）...",
+                json_only=args.json_only,
+            )
             try:
                 raw = fetch_league_payload(
                     season,
@@ -350,14 +386,36 @@ def main(argv=None) -> int:
                     shared_injuries=shared_injuries,
                 )
                 break
-            except urllib.error.HTTPError:
+            except urllib.error.HTTPError as e:
+                if e.code in RETRYABLE_HTTP_STATUSES and attempt + 1 < max_attempts:
+                    wait = _retry_backoff_sec(attempt)
+                    _emit_fetch_stderr(
+                        f"[RETRY] [{ctx.slug}] ESPN 临时错误（HTTP {e.code}），"
+                        f"{wait:.0f}s 后第 {attempt + 2}/{max_attempts} 次重试（建立新连接）...",
+                        json_only=args.json_only,
+                    )
+                    if not args.json_only:
+                        say(
+                            "[SYNC] 联赛数据请求返回 HTTP %d，%.0fs 后第 %d/%d 次重试..."
+                            % (e.code, wait, attempt + 2, max_attempts)
+                        )
+                    _retry_sleep(wait)
+                    continue
                 raise
             except Exception as e:
-                if attempt < 2:
-                    say(
-                        "[SYNC] 联赛数据请求中断（%s），第 %d/3 次重试..."
-                        % (type(e).__name__, attempt + 2)
+                if attempt + 1 < max_attempts:
+                    wait = _retry_backoff_sec(attempt)
+                    _emit_fetch_stderr(
+                        f"[RETRY] [{ctx.slug}] ESPN 请求超时/中断（{type(e).__name__}: {e}），"
+                        f"{wait:.0f}s 后第 {attempt + 2}/{max_attempts} 次重试（建立新连接）...",
+                        json_only=args.json_only,
                     )
+                    if not args.json_only:
+                        say(
+                            "[SYNC] 联赛数据请求中断（%s），%.0fs 后第 %d/%d 次重试..."
+                            % (type(e).__name__, wait, attempt + 2, max_attempts)
+                        )
+                    _retry_sleep(wait)
                     continue
                 raise
     except urllib.error.HTTPError as e:
@@ -410,6 +468,12 @@ def main(argv=None) -> int:
             season=season,
             week=week,
         )
+    finally:
+        if args.json_only:
+            if prev_json_only_env is None:
+                os.environ.pop("JFFL_JSON_ONLY", None)
+            else:
+                os.environ["JFFL_JSON_ONLY"] = prev_json_only_env
 
     try:
         data = json.loads(raw.decode("utf-8"))
