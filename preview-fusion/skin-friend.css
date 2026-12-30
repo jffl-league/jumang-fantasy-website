@@ -4,6 +4,9 @@ body.skin-friend .friend-only[hidden],body.skin-friend .friend-only[display="non
 body.skin-friend .hero,body.skin-friend .has-advancement>.baseline-seat{display:none}
 body.skin-friend header{background:#080d18f5;border-color:#263146}
 body.skin-friend nav a.active,body.skin-friend nav a:hover,body.skin-friend .eyebrow,body.skin-friend .header-book{color:#fbbf24;border-color:#f59e0b}
+body.skin-friend .nav-menu{background:#0f172a;border-color:#2a364a;box-shadow:0 16px 36px rgba(2,6,23,.55)}
+body.skin-friend nav .nav-menu a{color:#cbd5e1;border-bottom:0}
+body.skin-friend nav .nav-menu a:hover,body.skin-friend nav .nav-menu a.active{background:#162036;color:#fbbf24;border-bottom:0}
 body.skin-friend h2,body.skin-friend .league-grid h2{color:#f1f5f9}
 body.skin-friend .fusion-version{display:flex!important;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;border-bottom:1px solid #263146;color:#94a3b8;font-size:12px;padding:10px 0}
 body.skin-friend .fusion-version .skin-toggle{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 12px;border:1px solid #f59e0b;border-radius:999px;background:#f59e0b14;color:#fbbf24;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
