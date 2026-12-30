@@ -464,6 +464,19 @@ class PublishOnlyTriggerIsolationTests(unittest.TestCase):
         self.assertIn("path.join(BASE_LIST_ROOT, 'prod')", ecosystem)
         self.assertIn("path.join(BASE_LIST_ROOT, 'dev')", ecosystem)
 
+    def test_sync_now_defines_single_heartbeat_helper(self) -> None:
+        script_path = REPO_ROOT / "scripts" / "ops" / "sync-now.sh"
+        script = script_path.read_text(encoding="utf-8")
+        self.assertEqual(script.count("run_with_heartbeat() {"), 1)
+        syntax = subprocess.run(
+            ["bash", "-n", str(script_path)],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

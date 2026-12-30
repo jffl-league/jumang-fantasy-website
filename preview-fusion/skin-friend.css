@@ -310,7 +310,8 @@ body.skin-friend .sync-note{display:none!important}
 body.skin-friend #dual-sync{display:none!important}
 body.skin-friend .report-source{display:none!important}
 body.skin-friend .report-body{grid-template-columns:1fr}
-body.skin-friend .week-bar{grid-template-columns:180px 220px}
+/* 桌面端保持两列；仅宽于 1000px 生效，避免覆盖 1000px/700px 响应式规则。 */
+@media(min-width:1001px){body.skin-friend .week-bar{grid-template-columns:180px 220px}}
 
 /* 红黑榜区块 + 下载长图按钮 + 隐藏长图捕获容器 */
 body.skin-friend .red-black-section{margin:24px 0;padding:20px;background:#0f172a;border:1px solid #263146;border-radius:12px}

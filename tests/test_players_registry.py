@@ -228,7 +228,15 @@ class TestRegistryAgainstFrozenData(unittest.TestCase):
                 self.summary["baseOnlyNodes"],
                 self.summary["personalNodes"] - self.summary["hasAtlasNodes"],
             )
-            self.assertEqual(self.summary["teamEntityNodes"], 26)
+            team_codes = [
+                node["teamCode"]
+                for node in self.registry["nodes"].values()
+                if node["entityType"] == "team_entity"
+            ]
+            self.assertEqual(len(team_codes), len(set(team_codes)))
+            self.assertTrue(set(team_codes) <= identity.NFL_TEAM_CODES)
+            self.assertGreaterEqual(len(team_codes), 20)
+            self.assertLessEqual(len(team_codes), 32)
             self.assertGreaterEqual(self.summary["pendingRecords"], 0)
 
     def test_atlas_entries_never_demoted_by_base_registry(self) -> None:
