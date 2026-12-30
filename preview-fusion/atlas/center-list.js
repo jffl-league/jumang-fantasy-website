@@ -260,6 +260,86 @@
     return normalizeText(value).replace(/ /g, '');
   }
 
+  // V1.3.2 aliases and nicknames, extended for the current roster. Search only.
+  const searchNames = new Map(
+    [
+      ['Jahmyr Gibbs', '吉布斯'],
+      ['Bijan Robinson', '比詹 罗宾逊'],
+      ['Jaxon Smith-Njigba', 'JSN 恩吉巴 恩吉格巴 史密斯恩吉巴'],
+      ['Christian McCaffrey', 'CMC 麦卡弗里 麦卡弗雷'],
+      ['Jonathan Taylor', '泰勒 JT'],
+      ['Trey McBride', '麦克布莱德'],
+      ['Jake Ferguson', '弗格森'],
+      ['Puka Nacua', '普卡 纳库阿'],
+      ["Ja'Marr Chase", '蔡斯'],
+      ['Josh Allen', '艾伦'],
+      ['Brock Purdy', '普尔迪'],
+      ['Amon-Ra St. Brown', '圣布朗 太阳神 ARSB'],
+      ['George Pickens', '皮肯斯'],
+      ['CeeDee Lamb', '兰姆'],
+      ['Colston Loveland', '洛夫兰'],
+      ['AJ Barner', '巴纳'],
+      ['Myles Garrett', '加勒特 盖瑞特 加雷特'],
+      ['Maxx Crosby', '克罗斯比'],
+      ['T.J. Watt', '瓦特 TJ Watt'],
+      ['Jordyn Brooks', '布鲁克斯'],
+      ['Blake Cashman', '卡什曼'],
+      ['Jack Campbell', '坎贝尔'],
+      ['Nate Landman', '兰德曼'],
+      ['Travis Hunter', '亨特'],
+      ['Kyle Hamilton', '汉密尔顿'],
+      ['Tykee Smith', '史密斯'],
+      ['Cooper DeJean', '德让'],
+      ['Roquan Smith', '罗奎恩 史密斯'],
+      ['Devin Lloyd', '劳埃德'],
+      ['Barrett Carter', '卡特'],
+      ['Foyesade Oluokun', '奥卢奥昆'],
+      ['Joe Burrow', '伯罗 布罗 伯洛'],
+      ['C.J. Stroud', '斯特劳德'],
+      ['Patrick Mahomes', '马霍姆斯 马猴'],
+      ['Lamar Jackson', '拉马尔 杰克逊'],
+      ['Jared Goff', '高夫 戈夫'],
+      ['Dak Prescott', '普雷斯科特'],
+      ['Jalen Hurts', '赫茨'],
+      ['Justin Jefferson', '杰弗森 JJettas'],
+      ['Travis Kelce', '凯尔西'],
+      ['Saquon Barkley', '巴克利'],
+      ['Derrick Henry', '亨利'],
+      ['A.J. Brown', '布朗 AJB'],
+      ['Breece Hall', '霍尔'],
+      ['Jordan Love', '勒夫'],
+      ['Micah Parsons', '帕森斯'],
+      ['Nick Bosa', '博萨'],
+      ['Brock Bowers', '鲍尔斯'],
+    ].map(([name, aliases]) => [compactText(name), normalizeText(aliases)])
+  );
+  const teamCodes = new Map();
+  for (const [code, variants] of Object.entries(TEAM_ALIASES)) {
+    const group = [code, ...variants];
+    for (const key of group) teamCodes.set(key, group.join(' ').toLowerCase());
+  }
+
+  const aliasCache = new Map();
+  function searchExtras(name, ...teams) {
+    const cacheKey = JSON.stringify([name, ...teams]);
+    if (aliasCache.has(cacheKey)) return aliasCache.get(cacheKey);
+    const text = normalizeText(name).replace(/ (jr|sr|ii|iii|iv|v)$/, '');
+    const parts = text.split(' ').filter(Boolean);
+    const key = parts.join('');
+    const initials = parts.length >= 3 ? parts.map((word) => word[0]).join('') : '';
+    const short = parts.length > 1 ? parts[0][0] + parts.slice(1).join('') : '';
+    const codes = teams.map((t) => teamCodes.get(String(t || '').toUpperCase()) || '');
+    const aliases = searchNames.get(key) || '';
+    const fragments = aliases.split(' ').flatMap((word) => {
+      if (!/^\p{Script=Han}{3,}$/u.test(word)) return [];
+      return Array.from({ length: word.length - 1 }, (_, i) => word.slice(i, i + 2));
+    });
+    const extra = [key, short, initials, aliases, ...fragments, ...codes].join(' ').trim();
+    if (aliasCache.size >= 4096) aliasCache.clear();
+    aliasCache.set(cacheKey, extra);
+    return extra;
+  }
+
   function computeHaystackWords(row) {
     const words = [];
     for (const field of [row?.name, row?.team, row?.pos, row?.rawPos]) {
@@ -538,7 +618,10 @@
       if (useSubPos && !matchesSubPos(row, subPos)) return false;
       if (tokens.length) {
         const words = Array.isArray(row.searchWords) ? row.searchWords : computeHaystackWords(row);
-        if (!matchesTokens(words, tokens)) return false;
+        if (!matchesTokens(words, tokens)) {
+          const extra = searchExtras(row.name, row.team);
+          if (!extra || !matchesTokens(words.concat(extra.split(' ')), tokens)) return false;
+        }
       }
       return true;
     });
@@ -5561,6 +5644,7 @@
   }
 
   const api = {
+    searchExtras,
     POS_ORDER,
     SUBPOS_ORDER,
     COLUMNS,

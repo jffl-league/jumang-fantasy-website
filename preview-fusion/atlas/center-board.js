@@ -179,6 +179,7 @@
     return normText(
       [
         row.name,
+        root.JFFLAtlasCenterList?.searchExtras?.(row.name, row.archiveTeam, row.currentTeam),
         row.archiveKey,
         row.position,
         row.positionLabel,

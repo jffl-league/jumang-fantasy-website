@@ -100,7 +100,16 @@
         missingReason: raw.missingReason ?? null,
         marketMissingReason: raw.marketMissingReason ?? null,
         searchText: normalizeText(
-          [name, position, team, id, raw.sourcePlayerId].concat(eligible).join(' ')
+          [
+            name,
+            position,
+            team,
+            id,
+            raw.sourcePlayerId,
+            root.JFFLAtlasCenterList?.searchExtras?.(name, team),
+          ]
+            .concat(eligible)
+            .join(' ')
         ),
       });
     }

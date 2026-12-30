@@ -129,6 +129,7 @@
       [
         event.playerName,
         event.position,
+        root.JFFLAtlasCenterList?.searchExtras?.(event.playerName, event.teamAbbrev),
         event.teamName,
         event.teamAbbrev,
         event.eligiblePositions ? event.eligiblePositions.join(' ') : '',
@@ -141,6 +142,7 @@
       [
         item.name,
         item.position,
+        root.JFFLAtlasCenterList?.searchExtras?.(item.name, item.teamAtRead),
         item.teamAtRead,
         item.eligiblePositions ? item.eligiblePositions.join(' ') : '',
       ].join(' ')

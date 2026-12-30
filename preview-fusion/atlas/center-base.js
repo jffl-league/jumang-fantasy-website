@@ -327,7 +327,10 @@
       if (team !== 'ALL' && row.team !== team) return false;
       if (tokens.length) {
         const words = Array.isArray(row.searchWords) ? row.searchWords : computeHaystackWords(row);
-        if (!matchesTokens(words, tokens)) return false;
+        if (!matchesTokens(words, tokens)) {
+          const extra = root.JFFLAtlasCenterList?.searchExtras?.(row.name, row.team) || '';
+          if (!extra || !matchesTokens(words.concat(extra.split(' ')), tokens)) return false;
+        }
       }
       return true;
     });
