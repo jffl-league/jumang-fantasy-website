@@ -140,8 +140,10 @@ def resolve_server_config(
     # 历史参考榜预览仅允许「显式识别为 dev」且开关开启；缺失环境的 legacy 默认虽然仍为 dev，
     # 但不算显式 dev，禁止借默认值放行候选行。
     reference_preview = preview_flag and raw_env == "dev"
-    # WB-12.1-F：2026 历史参考榜批次批准路径的独立关闭开关；仅显式 dev 生效，
-    # 与预览开关相互独立，关闭后恢复原有 G1–G4 门禁行为。
+    # WB-12.1-F：内部测试批准（internal_test_display）的独立开关；仅显式 dev 生效，
+    # 与预览开关相互独立，关闭后该内部路径恢复原有 G1–G4 门禁行为。
+    # WB-12.1-G：正式公开展示批准（public_historical_reference）为纯批准文件驱动，
+    # 不依赖本开关、不新增环境变量，Dev/Prod 共用同一套批准记录校验逻辑。
     approval_flag = os.environ.get("JFFL_ARCHIVE_REFERENCE_APPROVAL_2026", "").strip().lower() in (
         "1",
         "true",
@@ -751,8 +753,9 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
             return _draft_error(
                 503, "reference_read_failed", schema=archive_reference.REFERENCE_SCHEMA
             )
-        # 预览、批次批准（state=approved）与所有空态 / 被阻止响应禁止任何缓存（含浏览器与 CDN），
-        # 且不返回 ETag 触发 304；仅已授权正式展示状态（state=ok）保留 no-cache + ETag 条件请求。
+        # 预览、内部测试批准（state=approved）与所有空态 / 被阻止响应禁止任何缓存（含浏览器与 CDN），
+        # 且不返回 ETag 触发 304；仅正式展示状态（state=ok，含正式公开展示批准路径）保留
+        # no-cache + ETag 条件请求。撤销批准文件后回到 no-store 空态，旧 If-None-Match 不会命中 304。
         no_store = payload.get("state") != "ok"
         return _draft_json(payload, None if no_store else etag, request, no_store=no_store)
 

@@ -432,7 +432,7 @@ test('board: 标题、来源说明、正式空态与折叠详情门禁、红虚�
   assert.match(empty, /<h2>2026 选秀历史参考榜<\/h2>/);
   assert.match(
     empty,
-    /data-board-source-text="true">历史存档及补充排名，仅供选秀分析参考，非选秀日核验快照。<\/p>/
+    /data-board-source-text="true">历史存档及补充排名，非选秀日核验快照，非ADP。<\/p>/
   );
   assert.doesNotMatch(empty, /2026 选秀参考排名/);
   assert.match(empty, /data-board-state="empty"/);
@@ -685,7 +685,7 @@ test('WB12.1F 批准版本显示简短标题说明与内部批准横幅，不展
   assert.match(panel, /<h2>2026 选秀历史参考榜<\/h2>/);
   assert.match(
     panel,
-    /data-board-source-text="true">历史存档及补充排名，仅供选秀分析参考，非选秀日核验快照。<\/p>/
+    /data-board-source-text="true">历史存档及补充排名，非选秀日核验快照，非ADP。<\/p>/
   );
   assert.match(panel, /data-preview-banner="approved"/);
   assert.match(panel, /data-approval-only="true"/);
@@ -770,4 +770,56 @@ test('WB12.1F 批准到期/未提供/未知原因空态与加载错误文案', (
   const error = Board.renderBoardPanel({ status: 'error', error: { message: 'net::ERR' } });
   assert.match(error, /2026 选秀历史参考榜读取失败：net::ERR/);
   assert.match(error, /data-board-action="retry"/);
+});
+
+test('WB12.1G 正式公开展示批准 state=ok 复用正常榜单并展示公开展示批准记录', () => {
+  const publicApproval = approvalFixture({
+    approvalId: 'TEST-PUBLIC-FIXTURE-DO-NOT-DEPLOY',
+    approvedUsage: 'public_historical_reference',
+    publicDisplayAllowed: true,
+    allowedEnvironments: ['dev'],
+    approvalBasis: '负责人确认的正式公开展示批准（测试夹具）',
+  });
+  const doc = approvedDoc({
+    state: 'ok',
+    approvalOnly: true,
+    approval: publicApproval,
+    notice:
+      '2026 选秀历史参考榜：历史存档及补充排名，非选秀日核验快照，非ADP；已通过项目正式公开展示批准，不代表 ESPN 官方发布。',
+  });
+  const panel = Board.renderBoardPanel(previewModel(doc));
+  assert.match(panel, /<h2>2026 选秀历史参考榜<\/h2>/);
+  assert.match(
+    panel,
+    /data-board-source-text="true">历史存档及补充排名，非选秀日核验快照，非ADP。<\/p>/
+  );
+  assert.match(panel, /data-preview-banner="false"/);
+  assert.doesNotMatch(panel, /data-preview-banner="approved"/);
+  assert.doesNotMatch(panel, /项目内部批准版本/);
+  assert.doesNotMatch(panel, /data-gate=/);
+  const details = Board.renderReferenceDetails(doc);
+  assert.match(details, /data-approval-public="true"/);
+  assert.match(details, /2026 历史参考榜正式公开展示批准记录/);
+  assert.match(details, /public_historical_reference/);
+  assert.match(details, /已获准公开展示；不代表 ESPN 官方发布/);
+  assert.match(details, /批准依据：负责人确认的正式公开展示批准（测试夹具）/);
+  assert.doesNotMatch(details, /仅限内部测试与受控验收/);
+  assert.match(details, /data-gate="G2" data-gate-status="fail"/);
+  assert.match(details, /data-gate="G3" data-gate-status="fail"/);
+  assert.match(details, /data-source="status"/);
+  assert.match(details, /不适用于 2027 正式快照/);
+  // 400/500 切换继续复用既有榜单渲染能力
+  assert.match(
+    Board.renderBoardPanel(previewModel({ ...doc, availableCount: 400 })),
+    /已加载 400 人/
+  );
+  assert.match(
+    Board.renderBoardPanel(previewModel({ ...doc, availableCount: 500 })),
+    /已加载 500 人/
+  );
+  // 内部测试批准仍走内部文案与内部横幅
+  const internalDetails = Board.renderReferenceDetails(approvedDoc());
+  assert.match(internalDetails, /2026 历史参考榜批次批准记录/);
+  assert.match(internalDetails, /仅限内部测试与受控验收；非外部公开再发布授权/);
+  assert.doesNotMatch(internalDetails, /data-approval-public="true"/);
 });

@@ -455,14 +455,24 @@
         ? approval.approvedDerivedFields
         : [];
       const envs = Array.isArray(approval.allowedEnvironments) ? approval.allowedEnvironments : [];
+      const isPublicApproval =
+        approval.approvedUsage === 'public_historical_reference' &&
+        approval.publicDisplayAllowed === true;
+      const usageLine = isPublicApproval
+        ? `<li data-approval-field="approvedUsage">批准用途：${esc(approval.approvedUsage || '—')} · 已获准公开展示；不代表 ESPN 官方发布</li>`
+        : `<li data-approval-field="approvedUsage">批准用途：${esc(approval.approvedUsage || '—')} · 仅限内部测试与受控验收；非外部公开再发布授权</li>`;
+      const basisLine = isPublicApproval
+        ? `<li data-approval-field="approvalBasis">批准依据：${esc(approval.approvalBasis || '—')}</li>`
+        : '';
       notes.push(
-        '<div class="center-source-note" data-source="approval"><p><b>2026 历史参考榜批次批准记录</b></p><ul>' +
+        `<div class="center-source-note" data-source="approval"${isPublicApproval ? ' data-approval-public="true"' : ''}><p><b>${isPublicApproval ? '2026 历史参考榜正式公开展示批准记录' : '2026 历史参考榜批次批准记录'}</b></p><ul>` +
           `<li data-approval-field="approvalId">批准编号：${esc(approval.approvalId || '—')}（${esc(approval.status || '—')}）</li>` +
-          `<li data-approval-field="approvedUsage">批准用途：${esc(approval.approvedUsage || '—')} · 仅限内部测试与受控验收；非外部公开再发布授权</li>` +
+          usageLine +
+          basisLine +
           `<li data-approval-field="scope">批准范围：season ${esc(String(approval.season ?? '—'))} · ${esc(approval.dataType || 'historical_reference')} · ${esc(approval.dataVersion || '—')} · SHA-256 ${esc(approval.sha256 || '')}</li>` +
           `<li data-approval-field="allowedFields">允许字段：${esc(approvedFields.join(', ') || '—')}${derivedFields.length ? `；派生展示：${esc(derivedFields.join(', '))}` : ''}</li>` +
           `<li data-approval-field="validity">适用环境：${esc(envs.join(', ') || '—')} · 批准人：${esc(approval.approvedBy || '—')} · 批准日期：${esc(approval.approvedAt || '—')} · 有效期至：${esc(approval.expiresAt || '—')}</li>` +
-          '<li>原始 ESPN published 标记保持真实值；内部审批不等同于 ESPN 官方发布记录，不改变 draftDayVerified=false。</li>' +
+          `<li>原始 ESPN published 标记保持真实值；${isPublicApproval ? '项目正式公开展示批准不等同于 ESPN 官方发布记录' : '内部审批不等同于 ESPN 官方发布记录'}，不改变 draftDayVerified=false。</li>` +
           '</ul></div>'
       );
     }
@@ -480,7 +490,7 @@
     }
     notes.push('</div>');
     notes.push(
-      '<p class="center-source-note" data-source="status">区分三种数据口径：archive_reference（2026 历史参考榜）· 2026 实际选秀复盘（recap）· 2027 正式快照（snapshot），三者相互独立；2026 临时批次批准仅适用于本榜单，不适用于 2027 正式快照。</p>'
+      '<p class="center-source-note" data-source="status">区分三种数据口径：archive_reference（2026 历史参考榜）· 2026 实际选秀复盘（recap）· 2027 正式快照（snapshot），三者相互独立；2026 历史参考榜批准仅适用于本榜单，不适用于 2027 正式快照。</p>'
     );
     return parts.join('') + notes.join('');
   }
@@ -491,7 +501,7 @@
     const head =
       '<div class="center-board-head" data-board-mode="archive_reference">' +
       '<h2>2026 选秀历史参考榜</h2>' +
-      '<p class="center-board-source" data-board-source-text="true">历史存档及补充排名，仅供选秀分析参考，非选秀日核验快照。</p>' +
+      '<p class="center-board-source" data-board-source-text="true">历史存档及补充排名，非选秀日核验快照，非ADP。</p>' +
       '</div>';
 
     if (model.status === 'loading' || model.status === 'idle') {
