@@ -4404,3 +4404,10 @@ body.has-center-compare-tray {
  #atlas-spotlight .atlas-avatar-lg {width:48px;min-width:48px;height:45px}
  .atlas-overall {font-size:17px}
 }
+
+/* Only the player detail reached from a center result uses the compact header. */
+#atlas-app.from-center-detail:not(.is-center-mode) > .atlas-hero,
+#atlas-app.from-center-detail:not(.is-center-mode) > #atlas-status-banner,
+#atlas-app.from-center-detail:not(.is-center-mode) #atlas-controls > :not(.atlas-profile-nav) {
+  display: none;
+}

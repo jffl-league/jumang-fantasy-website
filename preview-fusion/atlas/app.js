@@ -298,6 +298,7 @@
 
     function showScreen(center) {
       centerMode = center;
+      if (center) $('#atlas-app')?.classList?.remove('from-center-detail');
       $('#atlas-app')?.classList?.toggle('is-center-mode', center);
       positionCenterHeading(center);
       $('#atlas-center').hidden = !center;
@@ -380,6 +381,7 @@
     function setRosterOpen(open) {
       const panel = $('#atlas-list-panel');
       if (!panel) return;
+      $('#atlas-app')?.classList?.toggle('from-center-detail', !centerMode && Boolean(originList));
       panel.hidden = !open;
       if (open && rosterDirty) renderTable();
       $('#atlas-list-toggle')?.setAttribute('aria-expanded', String(open));
@@ -409,7 +411,7 @@
     function setupProfile() {
       const toggle = $('#atlas-list-toggle');
       if (!toggle) return;
-      setRosterOpen(false);
+      setRosterOpen(!originList && qParams.get('roster') === '1');
       toggle.addEventListener('click', () =>
         setRosterOpen(toggle.getAttribute('aria-expanded') !== 'true')
       );

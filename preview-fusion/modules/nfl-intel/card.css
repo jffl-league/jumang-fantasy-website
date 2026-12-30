@@ -9,3 +9,11 @@ a+a{background:transparent;color:#acdbff;border-color:#506c87}
 a:hover{text-decoration:underline}
 a:focus-visible{outline:3px solid white;outline-offset:3px}
 @container (max-width:420px){section{padding:16px}div{display:grid;grid-template-columns:minmax(0,1fr)}}
+
+:host{width:100%;margin-block:18px}
+@container (min-width:900px){
+  section{display:grid;grid-template-columns:minmax(0,1fr) minmax(370px,36%);column-gap:28px}
+  small,h3,p{grid-column:1}
+  p{margin:0;line-height:1.7}
+  div{grid-column:2;grid-row:1/4;align-self:center}
+}

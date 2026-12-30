@@ -11,7 +11,7 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 const SITE_DIR = path.join(REPO_ROOT, 'preview-fusion');
 const SiteNav = require('../../preview-fusion/shared/site-nav.js');
 
-test('PR-0: 三个页面同时保留周报下拉、AI 情报包和 center=1 球员数据中心入口', () => {
+test('PR-0: 三个页面同时保留周报下拉、AI 情报站和球员数据中心双入口', () => {
   const cases = [
     ['index.html', 'atlas/?center=1', 'intel/'],
     ['atlas/index.html', './?center=1', '../intel/'],
@@ -45,7 +45,7 @@ test('PR-0: SiteNav combines dropdown helpers, intel entry and center=1 atlas en
     label: '球员数据中心',
     href: '../atlas/?center=1',
   });
-  assert.deepEqual(items[5], { id: 'intel', label: 'AI 情报包', href: '../intel/' });
+  assert.deepEqual(items[5], { id: 'intel', label: 'AI 情报站', href: '../intel/' });
 });
 
 test('PR-0: Vite keeps intel and atlas entries after merge', () => {
