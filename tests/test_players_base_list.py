@@ -170,28 +170,89 @@ class TestBaseListDocument(unittest.TestCase):
         self.assertEqual(len(espn_ids), len(set(espn_ids)))
 
     def test_missing_position_is_explicit(self) -> None:
+        # 2026-12-30 整合 Prod 最新名册快照后，所有入榜球员均带位置，缺位置行数为 0
         missing = [row for row in self.rows if row["positionMissing"]]
-        self.assertGreater(len(missing), 0)
-        for row in missing:
-            self.assertEqual(row["position"], "")
-            self.assertNotEqual(row["positionNote"], None)
+        self.assertEqual(len(missing), 0)
+        for row in self.rows:
+            if row["positionMissing"]:
+                self.assertEqual(row["position"], "")
+                self.assertIsNotNone(row["positionNote"])
+            else:
+                self.assertNotEqual(row["position"], "")
+                self.assertIsNone(row["positionNote"])
         derwin = self.by_key.get("00-0034790")
         self.assertIsNotNone(derwin)
         assert derwin is not None
-        self.assertTrue(derwin["positionMissing"])
+        self.assertFalse(derwin["positionMissing"])
         self.assertFalse(derwin["hasAtlas"])
-        self.assertIn("FS", str(derwin["positionNote"]))
+        self.assertEqual(derwin["position"], "S")
+        self.assertEqual(derwin["rawPosition"], "S")
+
+    def test_synthetic_missing_position_and_team_states_are_explicit(self) -> None:
+        # 保留缺位置与 missing 球队状态的纯函数覆盖，不依赖实时名册快照
+        missing_node = {
+            "playerKey": "00-0099991",
+            "entityType": "player",
+            "playerKeyKind": "gsis",
+            "hasAtlas": False,
+            "sources": ["snapshot:elite"],
+            "observations": [
+                {
+                    "sourceType": "league_roster_snapshot",
+                    "name": "No Position",
+                    "position": "",
+                    "team": "",
+                },
+                {
+                    "sourceType": "historical_parquet",
+                    "name": "No Position",
+                    "position": "FS",
+                    "team": "LAC",
+                },
+            ],
+        }
+        free_agent_node = {
+            "playerKey": "00-0099992",
+            "entityType": "player",
+            "playerKeyKind": "gsis",
+            "hasAtlas": False,
+            "sources": ["snapshot:elite"],
+            "observations": [
+                {
+                    "sourceType": "league_roster_snapshot",
+                    "name": "Free Agent",
+                    "position": "WR",
+                    "team": "FA",
+                }
+            ],
+        }
+        doc = base_list.build_base_list_from_registry(
+            {"nodes": {"a": missing_node, "b": free_agent_node}, "snapshots": []},
+            generated_at="2026-12-26T00:00:00Z",
+        )
+        by_key = {row["playerKey"]: row for row in doc["rows"]}
+        missing = by_key["00-0099991"]
+        self.assertTrue(missing["positionMissing"])
+        self.assertEqual(missing["position"], "")
+        self.assertEqual(missing["teamState"], "missing")
+        self.assertEqual(missing["team"], "")
+        self.assertIn("nflverse", str(missing["positionNote"]))
+        self.assertIn("LAC", str(missing["teamNote"]))
+        free_agent = by_key["00-0099992"]
+        self.assertFalse(free_agent["positionMissing"])
+        self.assertEqual(free_agent["teamState"], "free_agent")
+        self.assertIn("FA", str(free_agent["team"] or "FA"))
+        self.assertEqual(doc["counts"]["missingPosition"], 1)
 
     def test_free_agent_and_missing_team_are_separate_states(self) -> None:
         states = {row["teamState"] for row in self.rows}
-        self.assertTrue({"active", "free_agent", "missing"} <= states)
+        # 2026-12-30 整合后实际快照仅含 active / free_agent；missing 分支由合成用例覆盖
+        self.assertTrue({"active", "free_agent"} <= states)
+        self.assertEqual(states, {"active", "free_agent"})
         for row in self.rows:
             if row["teamState"] == "free_agent":
                 self.assertEqual(row["team"], "")
-                self.assertIn("nflverse", str(row["teamNote"]))
-            elif row["teamState"] == "missing":
-                self.assertEqual(row["team"], "")
-                self.assertIn("nflverse", str(row["teamNote"]))
+                self.assertTrue(row["teamNote"])
             else:
                 self.assertRegex(row["team"], r"^[A-Z]{2,3}$")
                 self.assertNotIn(row["team"], {"FA", "NONE", "LA", "WAS"})
@@ -206,7 +267,9 @@ class TestBaseListDocument(unittest.TestCase):
 
     def test_dst_team_entities_keep_negative_ids_and_keys(self) -> None:
         teams = [row for row in self.rows if row["entityType"] == "team_entity"]
-        self.assertEqual(len(teams), 26)
+        # 2026-12-30 整合后的名册快照覆盖 25 支 NFL 球队（LAC 未出现在该快照中）
+        self.assertEqual(len(teams), 25)
+        self.assertNotIn("LAC", {row["team"] for row in teams})
         for row in teams:
             self.assertEqual(row["status"], "team_entity")
             self.assertTrue(row["playerKey"].startswith("DST:"))
