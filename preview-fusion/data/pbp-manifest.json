@@ -1,18 +1,17 @@
 {
   "schemaVersion": 1,
   "season": 2026,
-  "week": 14,
+  "week": 15,
   "snapshotFile": "pbp-snapshot.json",
-  "snapshotSha256": "9125b5c1a3bf54b7ccd3273b8ba61484380c97feef3ec3b30428742062e4dc57",
+  "snapshotSha256": "6f68bee379f84a57c6623758bfc17398f6b5293345dbf753a64bfd905ff6c006",
   "allowedIds": [
-    105,
-    106,
-    107,
-    108,
-    109,
-    110,
-    111,
-    112
+    114,
+    115,
+    116,
+    117,
+    118,
+    119,
+    120
   ],
   "eventLabel": "AUTO"
 }

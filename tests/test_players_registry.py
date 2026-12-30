@@ -192,13 +192,14 @@ class TestRegistryAgainstFrozenData(unittest.TestCase):
 
     def test_legacy_wb02_alignment_recomputed_identically(self) -> None:
         alignment = self.audit["legacyAlignment"]
-        self.assertEqual(alignment["rowCount"], 1071)
+        # 2026-12-30 整合 Prod 最新快照（week 15 名册更新）后的对齐结果
+        self.assertEqual(alignment["rowCount"], 1009)
         self.assertEqual(
             alignment["statusCounts"],
-            {"team_entity": 58, "invalid_id": 0, "conflict": 0, "unmatched": 30, "linked": 983},
+            {"team_entity": 56, "invalid_id": 0, "conflict": 0, "unmatched": 30, "linked": 923},
         )
-        self.assertEqual(alignment["uniqueValidEspnIdCount"], 445)
-        self.assertEqual(alignment["uniqueLinkedAtlasIdCount"], 425)
+        self.assertEqual(alignment["uniqueValidEspnIdCount"], 413)
+        self.assertEqual(alignment["uniqueLinkedAtlasIdCount"], 395)
 
     def test_atlas_890_retained_and_base_list_conditions_separated(self) -> None:
         self.assertEqual(self.summary["atlasRowCount"], 890)
@@ -254,15 +255,20 @@ class TestRegistryAgainstFrozenData(unittest.TestCase):
 
     def test_unmatched_20_players_have_base_identity_but_no_atlas_reason_claims(self) -> None:
         audit = self.audit
-        self.assertEqual(audit["uniqueUnmatchedPlayerCount"], 20)
-        self.assertEqual(len(audit["records"]), 20)
+        # 2026-12-30 整合 Prod 最新快照后未匹配球员由 20 人变为 18 人（2 人进入名册）
+        self.assertEqual(audit["uniqueUnmatchedPlayerCount"], 18)
+        self.assertEqual(len(audit["records"]), 18)
         for record in audit["records"]:
             with self.subTest(espnId=record["espnId"]):
                 self.assertFalse(record["atlasHas"])
                 self.assertIsNone(record["atlasRank"])
                 self.assertIsNone(record["atlasTotal"])
                 self.assertEqual(record["associationStatus"], "base_identity_only")
-                self.assertTrue(identity.is_gsis_id(record["playerKey"]))
+                # 无 gsis 的未匹配球员以 espn:<id> 作为基础身份键，其余必须为 gsis
+                self.assertTrue(
+                    identity.is_gsis_id(record["playerKey"])
+                    or record["playerKey"] == f"espn:{record['espnId']}"
+                )
                 self.assertEqual(record["thresholdStatus"], THRESHOLD_TEXT)
                 self.assertEqual(record["evidenceLevel"], "metadata_only_threshold_unverified")
                 self.assertIn("stats_player_week_2026.parquet", record["thresholdMissingData"])
@@ -272,21 +278,23 @@ class TestRegistryAgainstFrozenData(unittest.TestCase):
 
     def test_specific_unmatched_players_keep_source_differences(self) -> None:
         records = self.records_by_id
-        mixon = records["3116385"]
-        self.assertEqual(mixon["name"], "Joe Mixon")
-        self.assertEqual(mixon["sourceTeamValues"], [None])
-        self.assertEqual(mixon["nflverseLatestTeam"], "SEA")
-        self.assertEqual(mixon["teamComparison"], "source_missing")
+        # Joe Mixon 已进入 2026-12-30 整合后的名册快照：保留基础身份但无图鉴
+        mixon = self.registry["nodes"]["00-0033897"]
+        self.assertEqual(mixon["espnId"], "3116385")
+        self.assertFalse(mixon["hasAtlas"])
+        self.assertIn("espn:3116385", mixon["aliases"])
+        self.assertNotIn("3116385", records)
 
-        hill = records["3116406"]
-        self.assertEqual(hill["name"], "Tyreek Hill")
-        self.assertEqual(hill["teamComparison"], "free_agent")
-        self.assertEqual(hill["nflverseLatestTeam"], "MIA")
-        self.assertEqual(hill["playerKey"], "00-0033040")
+        jennings = records["3886598"]
+        self.assertEqual(jennings["name"], "Jauan Jennings")
+        self.assertEqual(jennings["teamComparison"], "free_agent")
+        self.assertEqual(jennings["sourceTeamValues"], ["FA"])
+        self.assertEqual(jennings["nflverseLatestTeam"], "MIN")
 
         aiyuk = records["4360438"]
-        self.assertEqual(aiyuk["teamComparison"], "free_agent_and_source_missing")
-        self.assertEqual(aiyuk["sourceTeamValues"], ["FA", None])
+        self.assertEqual(aiyuk["teamComparison"], "free_agent")
+        self.assertEqual(aiyuk["sourceTeamValues"], ["FA"])
+        self.assertEqual(aiyuk["nflverseLatestTeam"], "WAS")
 
         ferguson = records["4570037"]
         self.assertEqual(ferguson["teamComparison"], "alias")
@@ -295,10 +303,11 @@ class TestRegistryAgainstFrozenData(unittest.TestCase):
 
         derwin = records["3691739"]
         self.assertEqual(derwin["name"], "Derwin James Jr.")
-        self.assertTrue(derwin["missingPosition"])
-        self.assertEqual(derwin["missingPositionRowCount"], 1)
+        self.assertFalse(derwin["missingPosition"])
+        self.assertEqual(derwin["missingPositionRowCount"], 0)
         self.assertEqual(derwin["nflversePosition"], "FS")
         self.assertEqual(derwin["missingReasonEvidence"], "ir_or_injury_reserve_metadata")
+        self.assertEqual(derwin["slots"], ["IR"])
 
         parsons = records["4361423"]
         self.assertEqual(parsons["nflversePosition"], "LB")
@@ -318,7 +327,7 @@ class TestRegistryAgainstFrozenData(unittest.TestCase):
         text = registry.format_unmatched_csv(self.audit["records"])
         self.assertTrue(text.endswith("\r\n"))
         rows = list(csv.reader(io.StringIO(text)))
-        self.assertEqual(len(rows), 21)
+        self.assertEqual(len(rows), 19)
         header = rows[0]
         self.assertEqual(len(header), 23)
         self.assertNotIn("team_name", header)

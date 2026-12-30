@@ -278,9 +278,28 @@
     let centerDirty = false,
       frame = 0,
       rosterDirty = true;
+    // WB-13: keep mode controls inside the delegated center event boundary.
+    function positionCenterHeading(center) {
+      const section = $('#atlas-center');
+      const heading = section?.querySelector?.('.center-head');
+      const hero = $('#atlas-app .atlas-hero');
+      const status = $('#atlas-status-banner');
+      if (!heading || !hero || !status || !heading.after || !section.before) return;
+      if (
+        center &&
+        hero.parentNode === section.parentNode &&
+        status.parentNode === hero.parentNode
+      ) {
+        heading.after(hero, status);
+      } else if (!center && hero.parentNode === section && status.parentNode === section) {
+        section.before(hero, status);
+      }
+    }
+
     function showScreen(center) {
       centerMode = center;
       $('#atlas-app')?.classList?.toggle('is-center-mode', center);
+      positionCenterHeading(center);
       $('#atlas-center').hidden = !center;
       $('#atlas-controls').hidden = center;
       $('#atlas-workspace').hidden = center;
@@ -1120,6 +1139,7 @@
           `<p class="empty-state">基础列表组件未能加载。可<a href="./?center=0&league=${encodeURIComponent(state.activeLeague || '')}">返回原球员图鉴</a>继续浏览。</p>`;
         return;
       }
+      positionCenterHeading(true);
       const highlight = initPlayer
         ? state.index.roster.some((r) => r.id === initPlayer)
           ? { id: initPlayer }

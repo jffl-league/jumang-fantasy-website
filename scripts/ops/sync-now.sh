@@ -35,6 +35,32 @@ run_with_heartbeat() {
   return "$rc"
 }
 
+run_with_heartbeat() {
+  local label="$1"
+  shift
+  local interval="${JFFL_HEARTBEAT_SEC:-15}"
+  local start_ts
+  start_ts="$(date +%s)"
+  local hb_pid=""
+
+  (
+    while true; do
+      sleep "$interval"
+      local now_ts
+      now_ts="$(date +%s)"
+      echo "[ALIVE $(date +%H:%M:%S)] ${label} 仍在运行中...（已耗时 $((now_ts - start_ts))s）" >&2
+    done
+  ) 9>&- &
+  hb_pid=$!
+
+  local rc=0
+  "$@" || rc=$?
+
+  kill "$hb_pid" 2>/dev/null || true
+  wait "$hb_pid" 2>/dev/null || true
+  return "$rc"
+}
+
 run_inner() {
   local root="$1"
   local py="$2"

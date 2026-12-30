@@ -1,49 +1,423 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-16T15:30:10+08:00",
-  "lastSuccessAt": "2026-12-16T15:30:10+08:00",
+  "updatedAt": "2026-12-21T14:28:33+08:00",
+  "lastSuccessAt": "2026-12-21T14:28:33+08:00",
   "latest": {
-    "runId": "49744169856",
-    "trigger": "workflow_dispatch",
-    "startedAt": "2026-12-16T15:30:06+08:00",
-    "finishedAt": "2026-12-16T15:30:10+08:00",
-    "durationSec": 3.98,
+    "runId": "50743007653",
+    "trigger": "schedule",
+    "startedAt": "2026-12-21T14:27:56+08:00",
+    "finishedAt": "2026-12-21T14:28:33+08:00",
+    "durationSec": 37.45,
     "status": "SYNCED",
     "exitCode": 0,
     "changed": true,
     "deployed": false,
-    "checkpoint": "F",
-    "targetAt": "2026-12-15T20:00+08:00",
-    "scheduleDriftMin": 1170.1,
-    "inWindow": false,
+    "checkpoint": "D",
+    "targetAt": "2026-12-21T13:30+08:00",
+    "scheduleDriftMin": 57.9,
+    "inWindow": true,
     "failedStage": null,
     "deployUrl": null,
     "steps": {
       "fetch": {
         "status": "FETCHED",
         "exitCode": 0,
-        "durationSec": 1.19,
+        "durationSec": 0.94,
         "week": 15
       },
       "build": {
         "status": "BUILT",
         "exitCode": 0,
-        "durationSec": 0.33,
+        "durationSec": 0.43,
         "week": 15
       },
       "pbp": {
-        "status": "SKIP_NO_GAMES",
+        "status": "BUILT",
         "exitCode": 0,
-        "durationSec": 2.44,
+        "durationSec": 4.38,
         "week": 15
       },
       "long": {
-        "status": "SKIPPED_STALE_PBP",
-        "exitCode": 0
+        "status": "OK",
+        "exitCode": 0,
+        "durationSec": 31.7
       }
     }
   },
   "history": [
+    {
+      "runId": "50743007653",
+      "trigger": "schedule",
+      "startedAt": "2026-12-21T14:27:56+08:00",
+      "finishedAt": "2026-12-21T14:28:33+08:00",
+      "durationSec": 37.45,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "D",
+      "targetAt": "2026-12-21T13:30+08:00",
+      "scheduleDriftMin": 57.9,
+      "inWindow": true,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 0.94,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.43,
+          "week": 15
+        },
+        "pbp": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 4.38,
+          "week": 15
+        },
+        "long": {
+          "status": "OK",
+          "exitCode": 0,
+          "durationSec": 31.7
+        }
+      }
+    },
+    {
+      "runId": "50432438652",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-19T10:35:26+08:00",
+      "finishedAt": "2026-12-19T10:35:52+08:00",
+      "durationSec": 26.19,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "B",
+      "targetAt": "2026-12-18T12:55+08:00",
+      "scheduleDriftMin": 1300.4,
+      "inWindow": false,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 1.07,
+          "week": 15
+        },
+        "build": {
+          "status": "NO_CHANGE",
+          "exitCode": 0,
+          "durationSec": 0.37,
+          "week": 15
+        },
+        "pbp": {
+          "status": "NO_CHANGE",
+          "exitCode": 0,
+          "durationSec": 2.63,
+          "week": 15
+        },
+        "long": {
+          "status": "OK",
+          "exitCode": 0,
+          "durationSec": 22.12
+        }
+      }
+    },
+    {
+      "runId": "50427053038",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-19T09:44:05+08:00",
+      "finishedAt": "2026-12-19T09:44:31+08:00",
+      "durationSec": 26.3,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "B",
+      "targetAt": "2026-12-18T12:55+08:00",
+      "scheduleDriftMin": 1249.1,
+      "inWindow": false,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 1.03,
+          "week": 15
+        },
+        "build": {
+          "status": "NO_CHANGE",
+          "exitCode": 0,
+          "durationSec": 0.36,
+          "week": 15
+        },
+        "pbp": {
+          "status": "NO_CHANGE",
+          "exitCode": 0,
+          "durationSec": 2.73,
+          "week": 15
+        },
+        "long": {
+          "status": "OK",
+          "exitCode": 0,
+          "durationSec": 22.17
+        }
+      }
+    },
+    {
+      "runId": "50422411413",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-19T09:03:21+08:00",
+      "finishedAt": "2026-12-19T09:03:47+08:00",
+      "durationSec": 26.58,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "B",
+      "targetAt": "2026-12-18T12:55+08:00",
+      "scheduleDriftMin": 1208.4,
+      "inWindow": false,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 0.9,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.41,
+          "week": 15
+        },
+        "pbp": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 3.03,
+          "week": 15
+        },
+        "long": {
+          "status": "OK",
+          "exitCode": 0,
+          "durationSec": 22.24
+        }
+      }
+    },
+    {
+      "runId": "50228209622",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-18T12:55:34+08:00",
+      "finishedAt": "2026-12-18T12:55:37+08:00",
+      "durationSec": 2.98,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "B",
+      "targetAt": "2026-12-18T12:55+08:00",
+      "scheduleDriftMin": 0.6,
+      "inWindow": true,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 0.79,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.28,
+          "week": 15
+        },
+        "pbp": {
+          "status": "SKIP_NO_GAMES",
+          "exitCode": 0,
+          "durationSec": 1.9,
+          "week": 15
+        },
+        "long": {
+          "status": "SKIPPED_STALE_PBP",
+          "exitCode": 0
+        }
+      }
+    },
+    {
+      "runId": "50220720690",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-18T11:55:44+08:00",
+      "finishedAt": "2026-12-18T11:55:48+08:00",
+      "durationSec": 3.31,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "B",
+      "targetAt": "2026-12-18T11:55+08:00",
+      "scheduleDriftMin": 0.7,
+      "inWindow": true,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 1.01,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.33,
+          "week": 15
+        },
+        "pbp": {
+          "status": "SKIP_NO_GAMES",
+          "exitCode": 0,
+          "durationSec": 1.96,
+          "week": 15
+        },
+        "long": {
+          "status": "SKIPPED_STALE_PBP",
+          "exitCode": 0
+        }
+      }
+    },
+    {
+      "runId": "50100850638",
+      "trigger": "schedule",
+      "startedAt": "2026-12-18T00:27:09+08:00",
+      "finishedAt": "2026-12-18T00:27:13+08:00",
+      "durationSec": 3.61,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "A",
+      "targetAt": "2026-12-17T18:00+08:00",
+      "scheduleDriftMin": 387.2,
+      "inWindow": false,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 0.95,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.35,
+          "week": 15
+        },
+        "pbp": {
+          "status": "SKIP_NO_GAMES",
+          "exitCode": 0,
+          "durationSec": 2.29,
+          "week": 15
+        },
+        "long": {
+          "status": "SKIPPED_STALE_PBP",
+          "exitCode": 0
+        }
+      }
+    },
+    {
+      "runId": "50026477497",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-17T18:00:40+08:00",
+      "finishedAt": "2026-12-17T18:00:44+08:00",
+      "durationSec": 3.51,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "A",
+      "targetAt": "2026-12-17T18:00+08:00",
+      "scheduleDriftMin": 0.7,
+      "inWindow": true,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 0.94,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.3,
+          "week": 15
+        },
+        "pbp": {
+          "status": "SKIP_NO_GAMES",
+          "exitCode": 0,
+          "durationSec": 2.24,
+          "week": 15
+        },
+        "long": {
+          "status": "SKIPPED_STALE_PBP",
+          "exitCode": 0
+        }
+      }
+    },
+    {
+      "runId": "49962621890",
+      "trigger": "workflow_dispatch",
+      "startedAt": "2026-12-17T10:51:09+08:00",
+      "finishedAt": "2026-12-17T10:51:13+08:00",
+      "durationSec": 4.04,
+      "status": "SYNCED",
+      "exitCode": 0,
+      "changed": true,
+      "deployed": false,
+      "checkpoint": "F",
+      "targetAt": "2026-12-15T20:00+08:00",
+      "scheduleDriftMin": 2331.2,
+      "inWindow": false,
+      "failedStage": null,
+      "deployUrl": null,
+      "steps": {
+        "fetch": {
+          "status": "FETCHED",
+          "exitCode": 0,
+          "durationSec": 0.84,
+          "week": 15
+        },
+        "build": {
+          "status": "BUILT",
+          "exitCode": 0,
+          "durationSec": 0.37,
+          "week": 15
+        },
+        "pbp": {
+          "status": "SKIP_NO_GAMES",
+          "exitCode": 0,
+          "durationSec": 2.81,
+          "week": 15
+        },
+        "long": {
+          "status": "SKIPPED_STALE_PBP",
+          "exitCode": 0
+        }
+      }
+    },
     {
       "runId": "49744169856",
       "trigger": "workflow_dispatch",

@@ -73,11 +73,23 @@
         >
       </a>
       <nav aria-label="主要导航">
-        <a href="../index.html#overview">赛周总览</a>
-        <a href="../index.html#matchups">本周对阵</a>
-        <a href="../index.html#standings">球队排名</a>
-        <a href="../index.html#league">关于联盟</a>
+        <div class="nav-dropdown">
+          <a
+            href="../index.html#overview"
+            class="nav-trigger"
+            aria-haspopup="true"
+            aria-expanded="false"
+            >周报首页 <span class="nav-caret" aria-hidden="true">▾</span></a
+          >
+          <div class="nav-menu" role="menu" aria-label="周报首页导航">
+            <a href="../index.html#overview" role="menuitem">赛周总览</a>
+            <a href="../index.html#matchups" role="menuitem">本周对阵</a>
+            <a href="../index.html#standings" role="menuitem">球队排名</a>
+            <a href="../index.html#league" role="menuitem">关于联盟</a>
+          </div>
+        </div>
         <a href="./?center=1" class="active">球员数据中心</a>
+        <a href="../intel/">AI 情报包</a>
       </nav>
       <a class="header-book" href="../index.html#handbook">联盟手册 <span>↗</span></a>
     </header>
