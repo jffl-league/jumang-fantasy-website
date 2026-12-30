@@ -443,3 +443,10 @@ test('board: 标题、来源说明、正式空态 G1–G4 与红虚线 CSS 规�
   assert.match(css, /border-top:\s*2px dashed #ff6377/i);
   assert.match(css, /color:\s*#ff909e/i);
 });
+
+test('Release 3 accepts the legacy sample but not the expanded reference pool', () => {
+  const doc = { ...archiveFixture(), mode: 'archive_reference', state: 'ok' };
+  assert.equal(Board.validateReferenceDoc(doc), true);
+  assert.equal(Board.validateReferenceDoc({ ...doc, ...archiveFixture(500) }), false);
+  assert.equal(Board.validateReferenceDoc({ ...doc, rows: [{ displayRank: 401 }] }), false);
+});

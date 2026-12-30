@@ -82,12 +82,12 @@ function setupDom() {
     nodes.set(selector, element());
   }
   dialog.querySelector = (selector) => nodes.get(selector) ?? element();
-  const open = element();
+  let openNode = element();
   globalThis.document = {
     baseURI: 'http://localhost/',
     body: { insertAdjacentHTML() {}, append() {}, appendChild() {} },
     querySelector(selector) {
-      return selector === '#sr-view' ? dialog : selector === '#sr-open' ? open : null;
+      return selector === '#sr-view' ? dialog : selector === '#sr-open' ? openNode : null;
     },
     createElement() {
       return element();
@@ -102,7 +102,14 @@ function setupDom() {
       json: async () => (name === 'seed-dictionary.json' ? dictionary : map),
     };
   };
-  return { dialog, open, nodes };
+  return {
+    dialog,
+    open: openNode,
+    nodes,
+    setOpen(node) {
+      openNode = node;
+    },
+  };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -202,6 +209,47 @@ test('seed guide links hosted userscript for home and atlas bases and ships V0.6
   assert.match(userJs, /\/\/ @name\s+JFFL · ESPN 计分种子与批量编辑/);
   assert.match(userJs, /\/\/ @version\s+0\.6\.5\b/);
   assert.match(userJs, /\/\/ @grant\s+GM_registerMenuCommand/);
+
+  delete globalThis.document;
+  delete globalThis.location;
+  delete globalThis.fetch;
+  delete globalThis.addEventListener;
+});
+
+test('remount after league switch rebinds the recreated disabled #sr-open button', async () => {
+  const { dialog, nodes, setOpen } = setupDom();
+  const loaded = [];
+  const load = async (info, season) => {
+    loaded.push(info.slug);
+    return {
+      ...fixture,
+      slug: info.slug,
+      leagueSlug: info.slug,
+      season,
+      leagueId: info.leagueId,
+      source: '已核验',
+    };
+  };
+  const elite = { slug: 'elite', name: '精英盟', leagueId: 1669256142, season: 2026 };
+  const rookie = { slug: 'rookie', name: '新人盟', leagueId: 474092901, season: 2026 };
+  const viewer = globalThis.JFFLRuleViewer;
+  viewer.mount(() => elite, 2026, './', load);
+
+  // 首页 renderLeagueSwitch 切换联盟时重建 #league-switch，生成新的禁用按钮。
+  const fresh = element();
+  fresh.disabled = true;
+  setOpen(fresh);
+  viewer.mount(() => rookie, 2026, './', load);
+  assert.equal(dialog.dataset.mounted, 'true');
+  assert.equal(fresh.disabled, false);
+  assert.equal(typeof fresh.onclick, 'function');
+
+  fresh.onclick();
+  await tick();
+  await tick();
+  assert.equal(dialog.open, true);
+  assert.deepEqual(loaded, ['rookie']);
+  assert.match(nodes.get('#sr-title').textContent, /新人盟/);
 
   delete globalThis.document;
   delete globalThis.location;

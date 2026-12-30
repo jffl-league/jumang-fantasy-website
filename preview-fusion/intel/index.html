@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       name="description"
-      content="JFFL 巨蟒橄榄球范特西联盟 AI 个人情报包生成器：纯前端零 Cookie，导出高压缩去幻觉 Markdown。"
+      content="JFFL 巨蟒橄榄球范特西联盟 AI 情报站：纯前端零 Cookie，导出高压缩去幻觉 Markdown。"
     />
     <meta name="theme-color" content="#080d18" />
-    <title>AI 情报包生成器 · JFFL 巨蟒橄榄球范特西联盟</title>
+    <title>AI 情报站 · JFFL 巨蟒橄榄球范特西联盟</title>
     <link rel="manifest" href="../manifest.json" />
     <link rel="icon" href="../favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="../assets/icons/favicon-32x32.png" />
@@ -87,15 +87,21 @@
             <a href="../index.html#league" role="menuitem">关于联盟</a>
           </div>
         </div>
-        <a href="../atlas/?center=1">球员数据中心</a>
-        <a href="./" class="active">AI 情报包</a>
+        <div class="nav-dropdown">
+          <a href="../atlas/?center=1" class="nav-trigger" aria-haspopup="true" aria-expanded="false">球员数据中心 <span class="nav-caret" aria-hidden="true">▾</span></a>
+          <div class="nav-menu" role="menu" aria-label="球员数据中心导航">
+            <a href="../atlas/?center=1" role="menuitem">球员搜索引擎</a>
+            <a href="../atlas/?roster=1" role="menuitem">球员图鉴</a>
+          </div>
+        </div>
+        <a href="./" class="active">AI 情报站</a>
       </nav>
       <a class="header-book" href="../index.html#handbook">联盟手册 <span>↗</span></a>
     </header>
 
     <main id="intel-app" class="intel-main">
       <div hidden class="friend-only fusion-version">
-        <span>巨蟒橄榄球范特西 · AI 个人情报包生成器（纯前端零 Cookie）</span>
+        <span>巨蟒橄榄球范特西 · AI 情报站（纯前端零 Cookie）</span>
         <div class="fusion-version-actions">
           <button type="button" id="skin-toggle" class="skin-toggle" aria-label="切换皮肤">
             <span class="skin-swatch" aria-hidden="true"></span>
@@ -107,7 +113,7 @@
 
       <section class="intel-hero">
         <div class="eyebrow">JFFL · AI ANTI-HALLUCINATION FACT PACK</div>
-        <h1>AI 个人情报包生成器</h1>
+        <h1>AI 情报站</h1>
         <p>
           选定联盟与球队，一键导出纯客观、零提示词冗余的高密度 Markdown（含 Glossary
           词典、赛制、全量 69 项计分与球员 P25–P90 上下限），上传后即可向任意 AI 自由提问。
@@ -285,8 +291,10 @@
         <pre id="intel-preview-code"></pre>
       </details>
 
+      <jffl-nfl-intel></jffl-nfl-intel>
+
       <footer>
-        <div><b>JFFL</b><span>巨蟒橄榄球范特西联盟 · AI 情报包生成器</span></div>
+        <div><b>JFFL</b><span>巨蟒橄榄球范特西联盟 · AI 情报站</span></div>
         <span>2026 赛季 · 复用联盟快照、计分规则与球员图鉴。</span>
         <a href="../atlas/?center=1">前往球员数据中心</a>
         <details class="legal-note">
@@ -308,5 +316,6 @@
     </main>
 
     <script type="module" src="../entries/intel.js"></script>
+    <script>(function(){var s=document.createElement("script");s.type="module";s.src="../modules/nfl-intel/card.js";document.body.appendChild(s);})();</script>
   </body>
 </html>

@@ -156,7 +156,7 @@
       items.push({ id: 'atlas', label: '球员数据中心', href: `${base}atlas/?center=1` });
     }
     if (includeIntel) {
-      items.push({ id: 'intel', label: 'AI 情报包', href: `${base}intel/` });
+      items.push({ id: 'intel', label: 'AI 情报站', href: `${base}intel/` });
     }
     return items;
   }

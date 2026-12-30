@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'jffl-pwa-';
-const CACHE_NAME = 'jffl-pwa-v3';
+const CACHE_NAME = 'jffl-pwa-v4';
 const CORE_SHELL = [
   './',
   './index.html',
@@ -28,6 +28,11 @@ function isImmutableBundle(url) {
 function isAtlasStaticData(url) {
   const pathname = decodePathname(url);
   return pathname.includes('/atlas/data/') && pathname.endsWith('.json');
+}
+
+// 历史参考榜随预览开关与正式授权状态变化，禁止 Service Worker 缓存或离线回退旧候选行。
+function isArchiveReferenceData(url) {
+  return decodePathname(url).endsWith('/data/center/draft-reference-2026.json');
 }
 
 function isNavigationOrDynamicData(request, url) {
@@ -129,6 +134,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.pathname.toLowerCase().endsWith('.pdf')) return;
+
+  // 参考榜始终直连网络（浏览器按响应 Cache-Control: no-store 处理），不读缓存也不写缓存。
+  if (isArchiveReferenceData(url)) return;
 
   if (isImmutableBundle(url)) {
     event.respondWith(cacheFirst(request));

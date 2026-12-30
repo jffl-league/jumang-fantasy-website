@@ -1636,7 +1636,11 @@ test('index.html and atlas/index.html collapse homepage anchors into hover dropd
         `${name} .nav-menu should contain ${prefix}${anchor}`
       );
     }
-    assert.match(html, /球员数据中心/, `${name} should keep 球员数据中心 beside dropdown`);
+    assert.match(html, /球员数据中心/, `${name} should label the atlas entry 球员数据中心`);
+    const atlasHref = name === 'index.html' ? 'atlas/?center=1' : './?center=1';
+    const intelHref = name === 'index.html' ? 'intel/' : '../intel/';
+    assert.ok(html.includes(`href="${atlasHref}"`), `${name} atlas entry should use ${atlasHref}`);
+    assert.ok(html.includes(`href="${intelHref}"`), `${name} should keep AI 情报站 link`);
   }
 });
 
@@ -2012,4 +2016,18 @@ test('standings oddsLabel shows 100%/0% when locked and preserves >99%/<1% other
   );
   assert.match(elimRow, />0%<\/strong>/);
   assert.match(elimRow, /分区冠 0%/);
+});
+
+test('integrated navigation separates search, roster and local intel downloads', () => {
+  for (const prefix of ['', 'atlas/', 'intel/']) {
+    const html = fs.readFileSync(path.join(SITE_DIR, prefix, 'index.html'), 'utf8');
+    assert.match(html, /AI 情报站/);
+    assert.match(html, /\?center=1" role="menuitem">球员搜索引擎/);
+    assert.match(html, /\?roster=1" role="menuitem">球员图鉴/);
+    assert.equal(html.includes('<jffl-nfl-intel>'), prefix === 'intel/');
+    if (prefix === 'intel/') {
+      assert.ok(html.indexOf('intel-preview-code') < html.indexOf('<jffl-nfl-intel>'));
+      assert.ok(html.indexOf('<jffl-nfl-intel>') < html.indexOf('<footer>'));
+    }
+  }
 });
