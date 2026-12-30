@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,6 +55,11 @@ class ServerConfig:
     mirror_db_path: Path | None = None
     pause_file: Path | None = None
     ops_token: str | None = None
+    base_list_dir: Path | None = None
+    draft_data_dir: Path | None = None
+    core_roster_enabled: bool = False
+    reference_preview: bool = False
+    reference_approval: bool = False
 
 
 def _resolve_site_dir(root: Path, site_dir: Path | None) -> Path:
@@ -87,9 +92,10 @@ def resolve_server_config(
     )
     resolved_db = db_path.resolve() if db_path is not None else default_db_path(work_root).resolve()
     resolved_site = _resolve_site_dir(work_root, site_dir)
-    resolved_env = (
-        env_name.strip() if env_name is not None else os.environ.get("JFFL_APP_ENV", "dev").strip()
-    ) or "dev"
+    raw_env = (
+        env_name.strip() if env_name is not None else os.environ.get("JFFL_APP_ENV", "").strip()
+    )
+    resolved_env = raw_env or "dev"
     default_league = get_default_league_slug(work_root)
     if auto_sync is not None:
         resolved_auto_sync = auto_sync
@@ -113,6 +119,38 @@ def resolve_server_config(
         if ops_token is not None
         else (os.environ.get("JFFL_OPS_TOKEN", "").strip() or None)
     )
+    raw_base_list_dir = os.environ.get("JFFL_BASE_LIST_DIR", "").strip()
+    base_list_dir = Path(raw_base_list_dir).expanduser() if raw_base_list_dir else None
+    raw_draft_dir = os.environ.get("JFFL_DRAFT_DATA_DIR", "").strip()
+    draft_data_dir = (
+        Path(raw_draft_dir).expanduser()
+        if raw_draft_dir
+        else (work_root / "data" / "draft-center" / resolved_env)
+    )
+    # 核心名单模式必须显式启用（Dev 验证通过后启用、Prod 暂不启用）；
+    # 仅配置 base_list_dir 不等于启用，避免隐式改变既有 B.4 行为。
+    core_enabled_raw = os.environ.get("JFFL_CORE_ROSTER_ENABLED", "").strip().lower()
+    core_roster_enabled = core_enabled_raw in ("1", "true", "yes", "on")
+    preview_flag = os.environ.get("JFFL_ARCHIVE_REFERENCE_PREVIEW", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    # 历史参考榜预览仅允许「显式识别为 dev」且开关开启；缺失环境的 legacy 默认虽然仍为 dev，
+    # 但不算显式 dev，禁止借默认值放行候选行。
+    reference_preview = preview_flag and raw_env == "dev"
+    # WB-12.1-F：内部测试批准（internal_test_display）的独立开关；仅显式 dev 生效，
+    # 与预览开关相互独立，关闭后该内部路径恢复原有 G1–G4 门禁行为。
+    # WB-12.1-G：正式公开展示批准（public_historical_reference）为纯批准文件驱动，
+    # 不依赖本开关、不新增环境变量，Dev/Prod 共用同一套批准记录校验逻辑。
+    approval_flag = os.environ.get("JFFL_ARCHIVE_REFERENCE_APPROVAL_2026", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    reference_approval = approval_flag and raw_env == "dev"
     return ServerConfig(
         root=work_root,
         db_path=resolved_db,
@@ -123,6 +161,11 @@ def resolve_server_config(
         mirror_db_path=mirror_db,
         pause_file=pause_file,
         ops_token=resolved_ops_token,
+        base_list_dir=base_list_dir,
+        draft_data_dir=draft_data_dir,
+        core_roster_enabled=core_roster_enabled,
+        reference_preview=reference_preview,
+        reference_approval=reference_approval,
     )
 
 
@@ -501,6 +544,275 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
             return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
         raise HTTPException(status_code=404, detail="Not found")
 
+    @app.get("/data/center/base-list.json")
+    def center_base_list_compat(request: Request) -> Response:
+        target = _resolve_base_list_file(config)
+        if target is None:
+            raise HTTPException(status_code=404, detail="Not found")
+        from src.players import publish, registry
+
+        target_season = registry.resolve_target_season(config.root)
+        if target_season is None:
+            raise HTTPException(status_code=404, detail="Not found")
+        raw_text, doc, errors = publish.load_valid_published(
+            target, root=config.root, target_season=target_season
+        )
+        if raw_text is None or doc is None or errors:
+            raise HTTPException(status_code=404, detail="Not found")
+        core_paths = _resolve_core_paths(config)
+        if core_paths["core"] is not None and not _is_core_filtered_base_list(doc):
+            # 核心模式已启用但活动名单不是经核心过滤的精简版本：不得以全量名单兜底公开
+            from src.players import base_list, core_roster, draft_supply
+
+            membership = draft_supply.resolve_core_membership(
+                core_paths["core"],
+                previous_core_path=core_paths["previous"],
+                base_list_path=core_paths["base_list"],
+            )
+            if membership.ids is None:
+                return JSONResponse(
+                    {
+                        "schema": "wb04b31-core-unavailable",
+                        "state": "degraded",
+                        "reason": "core_roster_unavailable",
+                        "detail": "核心名单暂不可用，且当前基础名单不是已验证的精简版本；不提供全量名单。",
+                    },
+                    status_code=503,
+                    headers={
+                        "Cache-Control": "no-store",
+                        "X-JFFL-Core-Status": "unavailable",
+                        "X-JFFL-Env": config.env_name,
+                    },
+                )
+            allowed_ids = set(membership.ids)
+            rows = [
+                row
+                for row in doc.get("rows") or []
+                if isinstance(row, Mapping)
+                and (
+                    str(row.get("espnId") or "").strip() in allowed_ids
+                    or str(row.get("playerKey") or "").startswith("espn:")
+                    and str(row.get("playerKey"))[5:] in allowed_ids
+                )
+            ]
+            filtered_doc: dict[str, Any] = {
+                **doc,
+                "rows": rows,
+                "counts": base_list._recount_rows(rows),
+            }
+            sources = [
+                s
+                for s in (doc.get("sources") or [])
+                if isinstance(s, Mapping) and s.get("type") != "core_roster"
+            ]
+            sources.append(
+                {
+                    "id": "core_roster",
+                    "type": "core_roster",
+                    "label": "当季核心球员名单（降级回退过滤视图）",
+                    "appliesTo": [],
+                    "appliesToLabel": "全部已配置联盟",
+                    "season": membership.season,
+                    "weeks": [],
+                    "week": None,
+                    "coverage": f"核心名单 {len(rows)} 人（降级回退：{membership.source}）",
+                    "observedAt": None,
+                    "timeNote": None,
+                    "note": "活动基础名单未含核心元数据；按回退核心成员即时过滤，不公开全量池",
+                }
+            )
+            filtered_doc["sources"] = sources
+            exclusions = dict(doc.get("exclusions") or {})
+            exclusions["coreRoster"] = {
+                "schema": core_roster.CORE_SCHEMA,
+                "plan": membership.plan,
+                "source": membership.source,
+                "degraded": True,
+                "sourceRows": len(doc.get("rows") or []),
+                "publishedRows": len(rows),
+                "excludedRows": len(doc.get("rows") or []) - len(rows),
+                "policy": {
+                    "plan": membership.plan,
+                    "topRankedLimit": membership.top_limit,
+                },
+            }
+            filtered_doc["exclusions"] = exclusions
+            filtered_doc["dataVersion"] = base_list.compute_data_version(filtered_doc)
+            raw_text = base_list.serialize_base_list(filtered_doc)
+        digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+        return _raw_json_response(raw_text, digest, request)
+
+    def _draft_error(
+        status_code: int,
+        reason: str,
+        *,
+        schema: str,
+        league: Any = None,
+    ) -> JSONResponse:
+        payload: dict[str, Any] = {"schema": schema, "state": "error", "reason": reason}
+        if league is not None:
+            payload["league"] = league
+        return JSONResponse(
+            payload,
+            status_code=status_code,
+            headers={"Cache-Control": "no-store", "X-JFFL-Env": config.env_name},
+        )
+
+    def _draft_json(
+        raw_payload: dict[str, Any],
+        etag: str | None,
+        request: Request,
+        *,
+        no_store: bool = False,
+    ) -> Response:
+        if no_store:
+            raw = json.dumps(raw_payload, ensure_ascii=False, separators=(",", ":"))
+            return Response(
+                content=raw,
+                media_type="application/json; charset=utf-8",
+                headers={
+                    "Cache-Control": "no-store",
+                    "Pragma": "no-cache",
+                    "X-JFFL-Env": config.env_name,
+                },
+            )
+        headers = {"Cache-Control": "no-cache", "X-JFFL-Env": config.env_name}
+        if etag:
+            headers["ETag"] = etag
+            # 条件请求命中同一版本时返回 304，避免重复传输整份复盘 / 快照正文
+            if _etag_matches(request.headers.get("if-none-match"), etag):
+                return Response(status_code=304, headers=headers)
+        raw = json.dumps(raw_payload, ensure_ascii=False, separators=(",", ":"))
+        return Response(content=raw, media_type="application/json; charset=utf-8", headers=headers)
+
+    @app.get("/data/center/draft-recap-2026.json")
+    def draft_recap_2026(
+        request: Request,
+        league: str | None = Query(default=None),
+        q: str | None = Query(default=None),
+    ) -> Response:
+        from src.players import draft_supply
+
+        if league is None or not str(league).strip():
+            return _draft_error(400, "missing_league", schema=draft_supply.RECAP_SCHEMA)
+        if q is not None and len(q) > draft_supply.MAX_QUERY_LENGTH:
+            return _draft_error(
+                400, "query_too_long", schema=draft_supply.RECAP_SCHEMA, league=league
+            )
+        core_paths = _resolve_core_paths(config)
+        try:
+            payload, etag = draft_supply.load_recap_payload(
+                config.root,
+                draft_data_dir=config.draft_data_dir,
+                env_name=config.env_name,
+                league=league,
+                query=q,
+                core_roster_path=core_paths["core"],
+                previous_core_path=core_paths["previous"],
+                base_list_path=core_paths["base_list"],
+            )
+        except draft_supply.UnknownLeague:
+            return _draft_error(
+                404, "unknown_league", schema=draft_supply.RECAP_SCHEMA, league=league
+            )
+        except draft_supply.DraftDataError as err:
+            return _draft_error(
+                503,
+                str(err) or "recap_unavailable",
+                schema=draft_supply.RECAP_SCHEMA,
+                league=league,
+            )
+        except Exception:  # noqa: BLE001 - 数据供给失败不回退其他联盟或 200 伪造空态
+            return _draft_error(
+                503, "recap_read_failed", schema=draft_supply.RECAP_SCHEMA, league=league
+            )
+        return _draft_json(payload, etag, request)
+
+    @app.get("/data/center/draft-reference-2026.json")
+    def draft_reference_2026(
+        request: Request,
+        season: int | None = Query(default=None),
+    ) -> Response:
+        from src.players import archive_reference
+
+        try:
+            payload, etag = archive_reference.load_reference_payload(
+                config.root,
+                draft_data_dir=config.draft_data_dir,
+                site_dir=config.site_dir,
+                env_name=config.env_name,
+                preview_enabled=config.reference_preview,
+                season=season,
+                approval_enabled=config.reference_approval,
+            )
+        except archive_reference.ReferenceDataError as err:
+            return _draft_error(
+                503, str(err) or "reference_invalid", schema=archive_reference.REFERENCE_SCHEMA
+            )
+        except Exception:  # noqa: BLE001 - 读取异常不返回任何离线行
+            return _draft_error(
+                503, "reference_read_failed", schema=archive_reference.REFERENCE_SCHEMA
+            )
+        # 预览、内部测试批准（state=approved）与所有空态 / 被阻止响应禁止任何缓存（含浏览器与 CDN），
+        # 且不返回 ETag 触发 304；仅正式展示状态（state=ok，含正式公开展示批准路径）保留
+        # no-cache + ETag 条件请求。撤销批准文件后回到 no-store 空态，旧 If-None-Match 不会命中 304。
+        no_store = payload.get("state") != "ok"
+        return _draft_json(payload, None if no_store else etag, request, no_store=no_store)
+
+    @app.get("/data/center/draft-snapshot-2027.json")
+    def draft_snapshot_2027(
+        request: Request,
+        league: str | None = Query(default=None),
+        source: str | None = Query(default=None),
+        scoring: str | None = Query(default=None),
+    ) -> Response:
+        from src.players import draft_supply
+
+        if league is None or not str(league).strip():
+            return _draft_error(400, "missing_league", schema=draft_supply.SNAPSHOT_QUERY_SCHEMA)
+        core_paths = _resolve_core_paths(config)
+        try:
+            payload, etag, status_code = draft_supply.load_snapshot_payload(
+                root=config.root,
+                db_path=config.db_path,
+                env_name=config.env_name,
+                league=league,
+                source=source,
+                scoring=scoring,
+                core_roster_path=core_paths["core"],
+                previous_core_path=core_paths["previous"],
+                base_list_path=core_paths["base_list"],
+            )
+        except draft_supply.UnknownLeague:
+            return _draft_error(
+                404,
+                "unknown_league",
+                schema=draft_supply.SNAPSHOT_QUERY_SCHEMA,
+                league=league,
+            )
+        except draft_supply.DraftDataError as err:
+            return _draft_error(
+                503,
+                str(err) or "snapshot_unavailable",
+                schema=draft_supply.SNAPSHOT_QUERY_SCHEMA,
+                league=league,
+            )
+        except Exception:  # noqa: BLE001
+            return _draft_error(
+                503,
+                "snapshot_read_failed",
+                schema=draft_supply.SNAPSHOT_QUERY_SCHEMA,
+                league=league,
+            )
+        if status_code != 200:
+            return _draft_error(
+                status_code,
+                str(payload.get("reason") or "snapshot_unavailable"),
+                schema=draft_supply.SNAPSHOT_QUERY_SCHEMA,
+                league=league,
+            )
+        return _draft_json(payload, etag, request)
+
     @app.get("/data/{slug}/{filename}")
     def data_league_compat(slug: str, filename: str, request: Request) -> Response:
         if not _is_safe_segment(slug) or not _is_safe_segment(filename):
@@ -554,6 +866,88 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
         if fallback is not None:
             return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
         raise HTTPException(status_code=404, detail="Not found")
+
+
+def _resolve_base_list_file(config: ServerConfig) -> Path | None:
+    """解析独立运行目录中的基础名单文件；未配置、越界、软链接或缺失时返回 None。"""
+    if config.base_list_dir is None:
+        return None
+    from src.players import publish
+
+    try:
+        runtime_dir = publish.resolve_runtime_dir(
+            config.root, runtime_dir=config.base_list_dir, site_dir=config.site_dir
+        )
+        target = publish.active_file_path(runtime_dir)
+        if target.is_symlink() or not target.is_file():
+            return None
+        resolved_target = target.resolve()
+        if not resolved_target.is_relative_to(runtime_dir):
+            return None
+        return resolved_target
+    except (OSError, ValueError):
+        return None
+
+
+def _is_core_filtered_base_list(doc: Mapping[str, Any]) -> bool:
+    """判断活动基础名单是否为经核心名单过滤的**已验证且可发布**精简版本。"""
+    if not isinstance(doc, Mapping):
+        return False
+    rows = doc.get("rows")
+    sources = doc.get("sources")
+    exclusions = doc.get("exclusions")
+    if not isinstance(rows, list) or not rows or not isinstance(exclusions, Mapping):
+        return False
+    meta = exclusions.get("coreRoster")
+    if not isinstance(meta, Mapping):
+        return False
+    if meta.get("publishedRows") != len(rows):
+        return False
+    if meta.get("publishable") is not True:
+        return False
+    return isinstance(sources, list) and any(
+        isinstance(item, Mapping) and item.get("type") == "core_roster" for item in sources
+    )
+
+
+def _resolve_core_paths(config: ServerConfig) -> dict[str, Path | None]:
+    """解析核心名单相关路径：主文件、上一有效副本、已验证精简基础名单。
+
+    仅在 ``config.core_roster_enabled`` 显式启用（或显式给出 ``JFFL_CORE_ROSTER_FILE``）
+    时进入核心模式；未启用时全部返回 None，供给层保持 B.4 legacy 行为。
+    启用后即使主文件缺失也返回路径，由供给层按回退链处理，**绝不**退回全量池。
+    """
+    from src.players import core_roster, publish
+
+    env_raw = os.environ.get("JFFL_CORE_ROSTER_FILE", "").strip()
+    if not config.core_roster_enabled and not env_raw:
+        return {"core": None, "previous": None, "base_list": None}
+    base_path = _resolve_base_list_file(config)
+    if env_raw:
+        candidate = Path(env_raw).expanduser()
+        previous = candidate.with_name(f"{candidate.stem}.prev{candidate.suffix or '.json'}")
+        return {"core": candidate, "previous": previous, "base_list": base_path}
+    if config.base_list_dir is not None:
+        try:
+            runtime_dir = publish.resolve_runtime_dir(
+                config.root, runtime_dir=config.base_list_dir, site_dir=config.site_dir
+            )
+            core_path = runtime_dir / core_roster.CORE_FILENAME
+            previous_path = runtime_dir / core_roster.CORE_PREV_FILENAME
+            fallback_base = (
+                base_path if base_path is not None else runtime_dir / publish.BASE_LIST_FILENAME
+            )
+            return {"core": core_path, "previous": previous_path, "base_list": fallback_base}
+        except (OSError, ValueError):
+            pass
+    # 已显式启用但无法定位运行目录：仍按核心模式处理（路径必然缺失），
+    # 由供给层走回退链直至 unavailable，绝不回落到 10,960 全量公开名单。
+    expected = config.root / "data" / "center" / config.env_name
+    return {
+        "core": expected / core_roster.CORE_FILENAME,
+        "previous": expected / core_roster.CORE_PREV_FILENAME,
+        "base_list": base_path if base_path is not None else expected / publish.BASE_LIST_FILENAME,
+    }
 
 
 def create_app(config: ServerConfig) -> FastAPI:

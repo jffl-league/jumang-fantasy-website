@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -12,6 +13,7 @@ from typing import Any
 
 from src.cli import main as cli_main
 from src.db import SCHEMA_VERSION, SHARED_LEAGUE_SLUG, JfflStore, ingest_workspace
+from src.db.schema import SCHEMA_SQL
 
 
 def _write_json(path: Path, data: Any) -> None:
@@ -160,6 +162,56 @@ def _build_synthetic_workspace(root: Path) -> None:
 
 
 class TestJfflDb(unittest.TestCase):
+    def test_legacy_db_without_draft_tables_upgrades_in_place(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "legacy.db"
+            legacy_sql = SCHEMA_SQL.split("-- WB-04B.3")[0]
+            conn = sqlite3.connect(db_path)
+            conn.executescript(legacy_sql)
+            conn.execute(
+                "INSERT INTO meta (key, value, updated_at) VALUES (?, ?, ?)",
+                ("schema_version", "1", "2026-12-01T00:00:00+00:00"),
+            )
+            conn.execute(
+                """
+                INSERT INTO league_documents
+                    (league_slug, kind, season, week, sha256, payload_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "elite",
+                    "league",
+                    2026,
+                    15,
+                    "legacy-hash",
+                    '{"season":2026,"week":15,"marker":"legacy"}',
+                    "2026-12-01T00:00:00+00:00",
+                ),
+            )
+            conn.commit()
+            conn.close()
+
+            with JfflStore(db_path) as store:
+                summary = store.status_summary()
+                self.assertEqual(summary["schemaVersion"], SCHEMA_VERSION)
+                doc = store.get_document("elite", "league")
+                self.assertIsNotNone(doc)
+                assert doc is not None
+                self.assertEqual(doc.parsed()["marker"], "legacy")
+
+            conn = sqlite3.connect(db_path)
+            try:
+                tables = {
+                    r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                }
+                version = conn.execute(
+                    "SELECT value FROM meta WHERE key='schema_version'"
+                ).fetchone()
+            finally:
+                conn.close()
+            self.assertTrue({"draft_snapshots", "draft_snapshot_conflicts"} <= tables)
+            self.assertEqual(version[0], "1")
+
     def test_wal_mode_and_document_snapshots(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "nested" / "test.db"
