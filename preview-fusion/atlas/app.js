@@ -26,6 +26,25 @@
   const defenseKMod =
     root.JFFLAtlasDefenseKPanels ||
     (typeof require === 'function' ? require('./panels-defense-k.js') : null);
+  let centerListMod = root.JFFLAtlasCenterList || null;
+
+  async function loadCenterModules() {
+    if (centerListMod && typeof centerListMod.createCenterList === 'function') return centerListMod;
+    await import('./center-base.js');
+    await import('./center-identity.js');
+    await import('./center-idp.js');
+    await import('./center-range.js');
+    await import('./center-follow.js');
+    await import('./center-recap.js');
+    await import('./center-compare.js');
+    await import('./center-snake.js');
+    await import('./center-board.js');
+    await import('./center-weekly.js');
+    await import('./center-views.js');
+    await import('./center-list.js');
+    centerListMod = root.JFFLAtlasCenterList || centerListMod;
+    return centerListMod;
+  }
 
   const $ = (s) => (typeof document !== 'undefined' ? document.querySelector(s) : null);
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
@@ -182,11 +201,13 @@
     const state = {
       index: null,
       shards: {},
+      shardPending: {},
       dynByPosLeague: {},
       dynEpoch: 0,
       activeLeague: 'elite',
       rulesState: 'loading',
       rulesMode: 'none',
+      rulesSource: '',
       posFilter: 'ALL',
       subPosFilter: 'ALL',
       teamFilter: 'ALL',
@@ -200,11 +221,55 @@
     const initLeague = qParams.get('league');
     const initPos = qParams.get('pos');
     const initPlayer = qParams.get('player');
+    const centerMode = qParams.get('center') === '1' || qParams.get('mode') === 'draft';
+    let pendingCenterRestore =
+      centerMode && root.history?.state && typeof root.history.state.jfflCenter === 'object'
+        ? root.history.state.jfflCenter
+        : null;
+    let initialCenterState = null;
+    let centerApi = null;
+    let centerParams = {};
+    let centerNavState = null;
+    let byeWeeksDoc = null;
+    let byeWeeksLoaded = false;
+    let byeWeeksLoading = false;
+    let baseStore = null;
+    let baseListState = { status: 'idle', doc: null, error: null, key: '' };
+    let recapStore = null;
+    let recapState = { status: 'idle', doc: null, error: null, key: '' };
+    let recapToken = 0;
+    let snapshotState = { status: 'idle', doc: null, error: null, key: '' };
+    let snapshotToken = 0;
+    let boardStore = null;
+    let referenceState = { status: 'idle', doc: null, error: null, key: '' };
+    let referenceToken = 0;
+    let baseRequestToken = 0;
+    const weeklyDocCache = new Map();
+    let bootListenersBound = false;
+    let oldControlsBound = false;
+    let centerPageShowBound = false;
 
     function syncUrl() {
       if (!root.history?.replaceState) return;
       const url = new URL(root.location.href);
       url.searchParams.set('league', state.activeLeague);
+      if (centerMode) {
+        if (centerParams && centerParams.centerScope !== 'board') {
+          url.searchParams.delete('mode');
+        }
+        for (const [key, value] of Object.entries(centerParams || {})) {
+          if (value === null || value === undefined || value === '') url.searchParams.delete(key);
+          else url.searchParams.set(key, String(value));
+        }
+        const prevState =
+          root.history.state && typeof root.history.state === 'object' ? root.history.state : {};
+        root.history.replaceState(
+          centerNavState ? { ...prevState, jfflCenter: centerNavState } : prevState,
+          '',
+          url.toString()
+        );
+        return;
+      }
       if (state.posFilter !== 'ALL') url.searchParams.set('pos', state.posFilter);
       else url.searchParams.delete('pos');
       if (state.selectedId) url.searchParams.set('player', state.selectedId);
@@ -272,11 +337,13 @@
     async function applyRules(id, info, profile) {
       if (id !== generation) return null;
       const rules = profile?.rules || {};
+      state.rulesSource = String(profile?.source || '');
       if (!Object.keys(rules).length) {
         effective = null;
         tablePool = null;
         state.rulesMode = 'none';
         state.rulesState = 'unavailable';
+        state.rulesSource = '';
         state.dynByPosLeague = {};
         setSpotlight('当前联盟计分规则暂不可用');
         renderTable();
@@ -310,6 +377,7 @@
       state.dynByPosLeague = {};
       state.rulesMode = 'none';
       state.rulesState = 'computing';
+      state.rulesSource = '';
       setSpotlight('计算中：正在按当前联盟规则重算得分…');
       renderTable();
       try {
@@ -319,6 +387,7 @@
         state.dynByPosLeague = {};
         state.rulesMode = 'dynamic';
         state.rulesState = 'ready';
+        state.rulesSource = String(profile?.source || '');
         const pool = Object.assign(
           {},
           ...Object.keys(state.shards).map((pos) => ensureDynamicForShard(pos))
@@ -334,21 +403,33 @@
         state.dynByPosLeague = {};
         state.rulesMode = 'none';
         state.rulesState = 'error';
+        state.rulesSource = '';
         setSpotlight('当前联盟得分暂不可用');
         renderTable();
       }
       return profile;
     }
-    async function ensureShard(pos) {
+    function ensureShard(pos) {
       const key = String(pos || '').toUpperCase();
-      if (!POS_ORDER.includes(key)) return null;
-      if (state.shards[key]) return state.shards[key];
+      if (!POS_ORDER.includes(key)) return Promise.resolve(null);
+      if (state.shards[key]) return Promise.resolve(state.shards[key]);
+      // 同一位置分片共享在途请求：并发触发（如切换联盟/规则版本变化）不重复下载
+      if (state.shardPending[key]) return state.shardPending[key];
       const shardFile = state.index?.positions?.[key]?.shard || `players-${key.toLowerCase()}.json`;
-      const resp = await fetch(`./data/${shardFile}`, { cache: 'no-cache' });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
-      state.shards[key] = data;
-      return data;
+      const pending = fetch(`./data/${shardFile}`, { cache: 'no-cache' })
+        .then((resp) => {
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return resp.json();
+        })
+        .then((data) => {
+          state.shards[key] = data;
+          return data;
+        })
+        .finally(() => {
+          delete state.shardPending[key];
+        });
+      state.shardPending[key] = pending;
+      return pending;
     }
 
     function ensureDynamicForShard(pos) {
@@ -387,6 +468,12 @@
             state.rulesState = 'loading';
             setSpotlight('正在更新联盟计分…');
             renderLeagueBar();
+            if (centerMode) {
+              ensureCenterBaseList();
+              ensureRecap();
+              ensureSnapshot();
+              ensureReference();
+            }
             renderTable();
             void loadRules();
             syncUrl();
@@ -456,7 +543,424 @@
       });
     }
 
+    function centerScoreFor(item) {
+      if (state.rulesState !== 'ready') return null;
+      const dynamic = state.rulesMode === 'dynamic';
+      const dynScore = dynamic ? tablePool?.[item.id]?.score : null;
+      const allowSnapshot = state.rulesMode === 'snapshot';
+      const sc = scoreForLeague(item, state.activeLeague, dynScore, allowSnapshot);
+      return validScore(sc) ? sc : null;
+    }
+
+    function weeklyRulesHash(rules) {
+      return Object.keys(rules || {})
+        .sort()
+        .map((k) => `${k}=${rules[k]}`)
+        .join('|');
+    }
+
+    function centerRulesVersion() {
+      const byeStamp = byeWeeksDoc ? 'bye' : byeWeeksLoaded ? 'nobye' : 'bye-pending';
+      return `${weeklyRulesHash(currentRules())}|${state.rulesSource || ''}|${byeStamp}`;
+    }
+
+    /**
+     * WB-08 按需周分：仅当列表进入周视图/含周字段自定义视图时由 center-list 调用。
+     * 缓存键包含联盟/赛季/规则指纹/数据版本/轮空表状态；切盟后的旧响应由 center-list token 丢弃。
+     */
+    let decisionPromise;
+    async function attachDecision(doc, season) {
+      if (season !== 2026) return;
+      decisionPromise ||= fetch('./data/decision-2026.json', { cache: 'no-cache' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+      const d = await decisionPromise;
+      if (d?.season === season) doc.decision = d;
+    }
+    async function loadCenterWeekly(ctx = {}) {
+      const index = state.index;
+      const weeklyMod = root.JFFLAtlasCenterWeekly || null;
+      if (!index || !weeklyMod) return { doc: null, key: '', error: '周分模块未加载' };
+      const league = state.activeLeague;
+      if (ctx && ctx.league && ctx.league !== league) {
+        return { doc: null, key: '', error: '联盟已切换（丢弃旧响应）' };
+      }
+      if (state.rulesState !== 'ready' || !effective) {
+        return { doc: null, key: '', error: '当前联盟计分规则尚未就绪，未计算周分' };
+      }
+      const rules = currentRules();
+      if (!Object.keys(rules).length) {
+        return { doc: null, key: '', error: '无可靠计分规则：未计算周分（不套用默认规则）' };
+      }
+      const season = Number(index.season) || 2026;
+      const hash = weeklyRulesHash(rules);
+      const dataVersion = String(index.inputsSha256 || '');
+      const byeStamp = byeWeeksDoc ? 'bye' : byeWeeksLoaded ? 'nobye' : 'bye-pending';
+      const key = `${league}|${season}|${hash}|${dataVersion}|${byeStamp}|${ctx.dst ? 'dst14' : 'personal'}`;
+      const cached = weeklyDocCache.get(key);
+      if (cached && cached.doc && cached.doc.ok !== false) return { doc: cached.doc, key };
+      if (ctx.dst) {
+        if (season !== 2026) return { doc: null, key, error: '本赛季暂无 D/ST 数据' };
+        const res = await fetch('./data/dst-w14.json', { cache: 'no-cache' });
+        const dst = res.ok ? weeklyMod.dstRecords(await res.json(), rules) : null;
+        if (!dst) return { doc: null, key, error: 'D/ST 数据或计分规则不完整' };
+        const records = Object.values(dst);
+        const doc = {
+          ok: true,
+          league,
+          season,
+          dst,
+          byKey: Object.fromEntries(records.map((r) => [r.key, r])),
+          aliases: {},
+          settledWeeks: Array.from({ length: 14 }, (_, i) => i + 1),
+          maxSettledWeek: 14,
+          totals: { records: records.length },
+          sourceLabel: 'ESPN D/ST W1–W14',
+          rulesSource: state.rulesSource || '',
+        };
+        await attachDecision(doc, season);
+        weeklyDocCache.set(key, { doc, key });
+        return { doc, key };
+      }
+      const positions = Object.keys(index.positions || {});
+      const shardPositions = positions.length ? positions : POS_ORDER;
+      const shards = await Promise.all(shardPositions.map((pos) => ensureShard(pos)));
+      const players = [];
+      for (const shard of shards) {
+        if (shard && Array.isArray(shard.players)) {
+          for (const p of shard.players) players.push(p);
+        }
+      }
+      const info = index.scoringByLeague?.[league] || {};
+      const doc = weeklyMod.buildWeeklyDoc({
+        players,
+        rules,
+        league,
+        leagueName: info.shortName || info.name || league,
+        season,
+        dataVersion,
+        rulesSource: state.rulesSource || '',
+        sourceLabel: 'Atlas 逐周分片（players-*.json）× 当前联盟计分规则',
+        weeksReg: Array.isArray(index.weeksReg) ? index.weeksReg : [],
+        byeWeeks: byeWeeksDoc,
+      });
+      await attachDecision(doc, season);
+      weeklyDocCache.set(key, { doc, key });
+      return { doc, key };
+    }
+
+    function centerBaseKey() {
+      return `base|${state.activeLeague}|${state.index?.season ?? ''}`;
+    }
+
+    function ensureCenterBaseList({ force = false } = {}) {
+      if (!centerMode || !state.index || !baseStore) return;
+      const scope = centerParams ? centerParams.centerScope : '';
+      if (scope !== 'base' && scope !== 'board') {
+        baseRequestToken += 1;
+        return;
+      }
+      const key = centerBaseKey();
+      if (!force) {
+        if (
+          baseListState.key === key &&
+          ['ready', 'loading', 'error'].includes(baseListState.status)
+        ) {
+          return;
+        }
+      }
+      const token = ++baseRequestToken;
+      const keepDoc =
+        baseListState.key === key && baseListState.status === 'ready' ? baseListState.doc : null;
+      baseListState = { status: 'loading', doc: keepDoc, error: null, key };
+      renderCenter();
+      baseStore
+        .load({ league: state.activeLeague, season: state.index.season, force })
+        .then((doc) => {
+          if (token !== baseRequestToken || key !== centerBaseKey()) return;
+          baseListState = { status: 'ready', doc, error: null, key };
+          renderCenter();
+        })
+        .catch((err) => {
+          if (token !== baseRequestToken || key !== centerBaseKey()) return;
+          baseListState = { status: 'error', doc: null, error: err || null, key };
+          renderCenter();
+        });
+    }
+
+    function ensureDraftStore() {
+      if (recapStore) return recapStore;
+      const mod = root.JFFLAtlasCenterRecap || null;
+      if (!mod || typeof mod.createDraftStore !== 'function') return null;
+      recapStore = mod.createDraftStore({
+        fetchImpl: (url, opts) => fetch(url, opts),
+      });
+      return recapStore;
+    }
+
+    function ensureRecap({ force = false } = {}) {
+      if (!centerMode || !centerParams) return;
+      const store = ensureDraftStore();
+      if (!store) return;
+      if (centerParams.centerScope !== 'recap') {
+        if (typeof store.cancel === 'function') store.cancel('recap');
+        return;
+      }
+      const league = centerParams.centerLeague || 'elite';
+      const query = String(centerParams.q || '').trim();
+      const key = `${league}|${query}`;
+      if (
+        !force &&
+        recapState.key === key &&
+        ['loading', 'ready', 'error'].includes(recapState.status)
+      ) {
+        return;
+      }
+      const token = ++recapToken;
+      recapState = {
+        status: 'loading',
+        doc: recapState.key === key ? recapState.doc || null : null,
+        error: null,
+        key,
+      };
+      renderCenter();
+      store.loadRecap({ league, query }).then(
+        (doc) => {
+          if (token !== recapToken) return;
+          recapState = { status: 'ready', doc, error: null, key };
+          renderCenter();
+        },
+        (err) => {
+          if (token !== recapToken) return;
+          if (err && err.code === 'aborted') return;
+          recapState = { status: 'error', doc: null, error: err || null, key };
+          renderCenter();
+        }
+      );
+    }
+
+    function ensureSnapshot({ force = false } = {}) {
+      if (!centerMode || !centerParams) return;
+      const store = ensureDraftStore();
+      if (!store) return;
+      if (centerParams.centerScope !== 'rank') {
+        if (typeof store.cancel === 'function') store.cancel('snapshot');
+        return;
+      }
+      const league = centerParams.centerLeague || state.activeLeague || 'elite';
+      const key = league;
+      if (
+        !force &&
+        snapshotState.key === key &&
+        ['loading', 'ready', 'error'].includes(snapshotState.status)
+      ) {
+        return;
+      }
+      const token = ++snapshotToken;
+      snapshotState = {
+        status: 'loading',
+        doc: snapshotState.key === key ? snapshotState.doc || null : null,
+        error: null,
+        key,
+      };
+      renderCenter();
+      store.loadSnapshot({ league }).then(
+        (doc) => {
+          if (token !== snapshotToken) return;
+          snapshotState = { status: 'ready', doc, error: null, key };
+          renderCenter();
+        },
+        (err) => {
+          if (token !== snapshotToken) return;
+          if (err && err.code === 'aborted') return;
+          snapshotState = { status: 'error', doc: null, error: err || null, key };
+          renderCenter();
+        }
+      );
+    }
+
+    function ensureBoardStore() {
+      if (boardStore) return boardStore;
+      const mod = root.JFFLAtlasCenterBoard || null;
+      if (!mod || typeof mod.createBoardStore !== 'function') return null;
+      boardStore = mod.createBoardStore({
+        url: mod.REFERENCE_URL,
+        fetchImpl: (url, opts) => fetch(url, opts),
+      });
+      return boardStore;
+    }
+
+    function ensureReference({ force = false } = {}) {
+      if (!centerMode || !centerParams) return;
+      const store = ensureBoardStore();
+      if (!store) return;
+      if (centerParams.centerScope !== 'board') {
+        if (typeof store.cancel === 'function') store.cancel();
+        return;
+      }
+      const key = `reference-2026|${state.activeLeague || ''}`;
+      if (
+        !force &&
+        referenceState.key === key &&
+        ['loading', 'ready', 'error'].includes(referenceState.status)
+      ) {
+        return;
+      }
+      const token = ++referenceToken;
+      referenceState = {
+        status: 'loading',
+        doc: referenceState.key === key ? referenceState.doc || null : null,
+        error: null,
+        key,
+      };
+      renderCenter();
+      store.load({ season: 2026 }).then(
+        (doc) => {
+          if (token !== referenceToken) return;
+          referenceState = { status: 'ready', doc, error: null, key };
+          renderCenter();
+        },
+        (err) => {
+          if (token !== referenceToken) return;
+          if (err && (err.code === 'aborted' || err.name === 'AbortError')) return;
+          referenceState = { status: 'error', doc: null, error: err || null, key };
+          renderCenter();
+        }
+      );
+    }
+
+    function renderCenter() {
+      if (!centerMode || !centerApi || !state.index) return;
+      const info = activeLeagueInfo();
+      centerApi.update({
+        index: state.index,
+        league: state.activeLeague,
+        leagueName: info?.shortName || info?.name || state.activeLeague,
+        rulesState: state.rulesState,
+        rulesMode: state.rulesMode,
+        rulesVersion: centerRulesVersion(),
+        rulesSource: state.rulesSource || '',
+        byeWeeks: byeWeeksDoc,
+        getScore: centerScoreFor,
+        season: state.index.season,
+        baseList: baseListState,
+        recap: recapState,
+        snapshot: snapshotState,
+        reference: referenceState,
+      });
+    }
+
+    function loadCenterByeWeeks(force = false) {
+      if (!centerMode || (!force && (byeWeeksLoaded || byeWeeksLoading)) || !state.index) return;
+      byeWeeksLoading = true;
+      const season = Number(state.index.season);
+      fetch('../data/bye-weeks.json', { cache: 'no-cache' })
+        .then((resp) => {
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return resp.json();
+        })
+        .then((doc) => {
+          byeWeeksLoaded = true;
+          byeWeeksDoc = doc && Number(doc.season) === season ? doc : null;
+        })
+        .catch(() => {
+          byeWeeksLoaded = true;
+          byeWeeksDoc = null;
+        })
+        .finally(() => {
+          byeWeeksLoading = false;
+          renderTable();
+        });
+    }
+
+    async function activateCenterView() {
+      await loadCenterModules();
+      if (!initialCenterState && centerListMod?.parseCenterState) {
+        initialCenterState = centerListMod.parseCenterState(root.location?.search || '');
+      }
+      $('#atlas-app')?.classList?.add('is-center-mode');
+      const section = $('#atlas-center');
+      if (section) section.hidden = false;
+      const oldControls = $('#atlas-controls');
+      if (oldControls) oldControls.hidden = true;
+      const oldWorkspace = $('#atlas-workspace');
+      if (oldWorkspace) oldWorkspace.hidden = true;
+      if (centerApi || !section) return;
+      if (!centerListMod || typeof centerListMod.createCenterList !== 'function') {
+        section.innerHTML =
+          '<h1 id="center-title">球员数据中心 · 基础列表</h1>' +
+          `<p class="empty-state">基础列表组件未能加载。可<a href="./?league=${encodeURIComponent(state.activeLeague || '')}">返回原球员图鉴</a>继续浏览。</p>`;
+        return;
+      }
+      const highlight = initPlayer
+        ? state.index.roster.some((r) => r.id === initPlayer)
+          ? { id: initPlayer }
+          : { unknownId: initPlayer }
+        : null;
+      const centerBaseMod = root.JFFLAtlasCenterBase || null;
+      if (!baseStore && centerBaseMod && typeof centerBaseMod.createBaseListStore === 'function') {
+        baseStore = centerBaseMod.createBaseListStore({
+          url: centerBaseMod.BASE_LIST_URL,
+          fetchImpl: (url, opts) => fetch(url, opts),
+        });
+      }
+      centerApi = centerListMod.createCenterList({
+        root: section,
+        initial: { ...(initialCenterState || {}), highlight },
+        viewModule: root.JFFLAtlasCenterViews || null,
+        weeklyLoader: loadCenterWeekly,
+        onStateChange: (params) => {
+          centerParams = params || {};
+          syncUrl();
+          ensureCenterBaseList();
+          ensureRecap();
+          ensureSnapshot();
+          ensureReference();
+        },
+        onScopeChange: () => {
+          ensureCenterBaseList();
+          ensureRecap();
+          ensureSnapshot();
+          ensureReference();
+        },
+        onRetry: () => {
+          if (!state.index) void boot();
+          else {
+            void loadRules(null, null, null, { force: true });
+            void loadCenterByeWeeks(true);
+          }
+        },
+        onRetryBase: () => ensureCenterBaseList({ force: true }),
+        onRetryRecap: () => ensureRecap({ force: true }),
+        onRetrySnapshot: () => ensureSnapshot({ force: true }),
+        onRetryReference: () => ensureReference({ force: true }),
+        onPlayerNavigate: (id) => {
+          centerNavState = { scrollY: Math.max(0, Number(root.scrollY) || 0), focusId: id || '' };
+          syncUrl();
+        },
+      });
+      if (!centerPageShowBound) {
+        centerPageShowBound = true;
+        root.addEventListener('pageshow', (event) => {
+          if (!event?.persisted || !centerNavState) return;
+          const view = centerNavState;
+          const run = () => centerApi?.restore?.(view);
+          if (typeof root.requestAnimationFrame === 'function') root.requestAnimationFrame(run);
+          else run();
+        });
+      }
+      loadCenterByeWeeks();
+      ensureCenterBaseList();
+      ensureRecap();
+      ensureSnapshot();
+      ensureReference();
+    }
+
     function renderTable() {
+      if (centerMode) {
+        renderCenter();
+        return;
+      }
       const tbody = $('#atlas-roster-body');
       const countEl = $('#atlas-match-count');
       const moreBtn = $('#atlas-show-more');
@@ -656,7 +1160,7 @@
           initLeague && validLeagues.includes(initLeague)
             ? initLeague
             : state.index.defaultLeague || validLeagues[0] || 'elite';
-        if (initPos && POS_ORDER.includes(initPos.toUpperCase())) {
+        if (!centerMode && initPos && POS_ORDER.includes(initPos.toUpperCase())) {
           state.posFilter = initPos.toUpperCase();
         }
 
@@ -667,42 +1171,69 @@
 
         renderLeagueBar();
         root.JFFLRuleViewer?.mount(indexInfo, state.index.season, '../', loadRules);
-        root.addEventListener('focus', () => {
-          if (!$('#sr-view')?.open) void loadRules(null, null, null, { force: true });
-        });
-        renderPositionTabs();
-        renderSubPosPills();
-        populateTeamFilter();
+        if (!bootListenersBound) {
+          bootListenersBound = true;
+          root.addEventListener('focus', () => {
+            if (!$('#sr-view')?.open) void loadRules(null, null, null, { force: true });
+          });
+        }
+        if (centerMode) {
+          await activateCenterView();
+        } else {
+          renderPositionTabs();
+          renderSubPosPills();
+          populateTeamFilter();
+        }
         renderTable();
 
-        const searchEl = $('#atlas-search');
-        if (searchEl) {
-          searchEl.addEventListener(
-            'input',
-            debounce(() => {
-              state.query = searchEl.value || '';
-              state.showAllRows = false;
-              renderTable();
-            }, 120)
-          );
+        if (!centerMode && !oldControlsBound) {
+          oldControlsBound = true;
+          const searchEl = $('#atlas-search');
+          if (searchEl) {
+            searchEl.addEventListener(
+              'input',
+              debounce(() => {
+                state.query = searchEl.value || '';
+                state.showAllRows = false;
+                renderTable();
+              }, 120)
+            );
+          }
+          $('#atlas-sort')?.addEventListener('change', (e) => {
+            state.sortBy = e.target.value || 'total';
+            renderTable();
+          });
+          $('#atlas-show-more')?.addEventListener('click', () => {
+            state.showAllRows = true;
+            renderTable();
+          });
         }
-        $('#atlas-sort')?.addEventListener('change', (e) => {
-          state.sortBy = e.target.value || 'total';
-          renderTable();
-        });
-        $('#atlas-show-more')?.addEventListener('click', () => {
-          state.showAllRows = true;
-          renderTable();
-        });
 
-        const firstId =
-          (initPlayer && state.index.roster.some((r) => r.id === initPlayer) && initPlayer) ||
-          filterRoster(state.index.roster, { pos: state.posFilter })[0]?.id;
-        state.selectedId = firstId || '';
+        if (centerMode) {
+          state.selectedId = '';
+        } else {
+          const firstId =
+            (initPlayer && state.index.roster.some((r) => r.id === initPlayer) && initPlayer) ||
+            filterRoster(state.index.roster, { pos: state.posFilter })[0]?.id;
+          state.selectedId = firstId || '';
+        }
         await loadRules();
+        if (centerMode && pendingCenterRestore) {
+          const view = pendingCenterRestore;
+          pendingCenterRestore = null;
+          centerApi?.restore?.(view);
+        }
       } catch (_err) {
-        const banner = $('#atlas-status-banner');
-        if (banner) banner.textContent = '无法读取图鉴索引，请先运行 atlas build 或刷新重试。';
+        if (centerMode && centerApi) {
+          centerApi.showLoadError(
+            state.index
+              ? '计分规则加载失败，请点击重试。'
+              : '无法读取图鉴索引，请检查静态数据或点击重试。'
+          );
+        } else {
+          const banner = $('#atlas-status-banner');
+          if (banner) banner.textContent = '无法读取图鉴索引，请先运行 atlas build 或刷新重试。';
+        }
       }
     }
 
@@ -723,7 +1254,9 @@
   }
 
   function formatStatusBannerMarkup(indexDoc) {
-    const season = Number(indexDoc?.season) || 2026;
+    const parsedSeason = Number(indexDoc?.season);
+    const season =
+      Number.isFinite(parsedSeason) && parsedSeason > 0 ? String(parsedSeason) : '赛季未提供';
     const wks = Array.isArray(indexDoc?.weeksReg) ? indexDoc.weeksReg : [];
     const wkLabel = wks.length ? `W${wks[0]}–W${wks[wks.length - 1]}` : '常规赛';
     const rosterLen = Array.isArray(indexDoc?.roster) ? indexDoc.roster.length : 0;

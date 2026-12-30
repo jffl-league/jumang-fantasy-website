@@ -1607,7 +1607,7 @@ test('shared/utils and shared/site-nav expose reusable helpers for MPA pages', (
   assert.equal(SiteNav.resolveSkin(''), 'glory');
   const items = SiteNav.buildSiteNavItems({ basePath: '../', includeAtlas: true });
   assert.equal(items.length, 5);
-  assert.equal(items[4].href, '../atlas/');
+  assert.equal(items[4].href, '../atlas/?center=1');
   const withIntel = SiteNav.buildSiteNavItems({
     basePath: '../',
     includeAtlas: true,
@@ -1636,7 +1636,7 @@ test('index.html and atlas/index.html collapse homepage anchors into hover dropd
         `${name} .nav-menu should contain ${prefix}${anchor}`
       );
     }
-    assert.match(html, /球员图鉴/, `${name} should keep 球员图鉴 beside dropdown`);
+    assert.match(html, /球员数据中心/, `${name} should keep 球员数据中心 beside dropdown`);
   }
 });
 

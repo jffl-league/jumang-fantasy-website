@@ -186,14 +186,17 @@ test('compileIntelMarkdown enforces mutual exclusion, custom depths, and size gu
   assert.equal(maxAll.warnLargeCopy, true, 'full ALL pack should trigger >8KB download advisory');
 });
 
-test('all main pages link AI 情报包 beside 球员图鉴 and Vite discovers intel entry', () => {
+test('all main pages link AI 情报包 beside 球员数据中心 and Vite discovers intel entry', () => {
   const indexHtml = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8');
   const atlasHtml = fs.readFileSync(path.join(SITE_DIR, 'atlas', 'index.html'), 'utf8');
   const intelHtml = fs.readFileSync(path.join(SITE_DIR, 'intel', 'index.html'), 'utf8');
   const viteCfg = fs.readFileSync(path.join(ROOT, 'vite.config.mjs'), 'utf8');
 
-  assert.match(indexHtml, /href="atlas\/">球员图鉴<\/a><a href="intel\/">AI 情报包<\/a>/);
-  assert.match(atlasHtml, /球员图鉴<\/a>\s*<a href="\.\.\/intel\/">AI 情报包<\/a>/);
+  assert.match(
+    indexHtml,
+    /href="atlas\/\?center=1">球员数据中心<\/a><a href="intel\/">AI 情报包<\/a>/
+  );
+  assert.match(atlasHtml, /球员数据中心<\/a>\s*<a href="\.\.\/intel\/">AI 情报包<\/a>/);
   assert.match(intelHtml, /src="\.\.\/entries\/intel\.js"/);
   assert.match(intelHtml, /class="nav-dropdown"/);
   assert.match(intelHtml, /id="intel-mode-preset"/);
