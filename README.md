@@ -445,8 +445,8 @@ pm2 stop jffl-proxy jffl-proxy-tunnel
 - [ ] **全盘代码扫描与超大模块拆分**：系统扫描 `src/` 与 `preview-fusion/` 中超过单文件合理规模的巨型模块（如 `src/server/scheduler.py`、`src/pbp/nflverse.py`、`src/players/*`、`preview-fusion/atlas/center-list.js` 等），对照 `AGENTS.md` 单一职责原则拆解为最小可测试单元。
 - [x] **重复逻辑收敛与死代码清理**：合并跨模块重复的时间偏移计算与 `esc()` 辅助至 `preview-fusion/shared/utils.js`（清理 `ops/format.js`、`intel/compiler.js`、`atlas/center-recap.js` 等多份副本），保持兼容局部 mock。
 - [ ] **静态检查、类型系统与单测加固**：收紧 `ruff`、`pyright`、`eslint`、`prettier`、`tsc checkJs` 零告警并消除平台差异基线噪音，补齐高频核心链路与边界异常的离线回归测试。
-- [ ] **工程规范与多 Agent 引流体系定型**：以 `AGENTS.md` 为 AI 共同规范唯一主源，各工具专属入口（`CODEBUDDY.md`、`.codebuddy/rules/`、按需补充 `CLAUDE.md` 等）仅保留工具差异配置并统一引流，并把目录边界、文档边界与关键契约逐步固化为自动化 CI 门禁。
-- [ ] **重写协作者操作指南（`COLLABORATION.md`）**：替换早期初始化模板，统一承接面向人类协作者的实操手册与 SOP（`dev` / `prod` 分支操作、WorkBuddy / CodeBuddy 等工具选对仓库根目录与新会话验真步骤、PR 描述规范、凭据隔离与发版回滚流程）。
+- [x] **工程规范与多 Agent 引流体系定型**：以 `AGENTS.md` 为 AI 共同规范唯一主源，各工具专属入口（`CODEBUDDY.md`、`.codebuddy/rules/` 等）仅保留极短引流槽，并通过 `tests/test_repo_hygiene.py` 将根目录零散脚本拦截、规则引流一致性、个人路径扫描与 `.env.example` 密钥留空检查固化为自动化 CI 门禁。
+- [x] **重写协作者操作指南（`COLLABORATION.md`）**：替换早期初始化模板，统一承接面向人类协作者的实操手册与 SOP（`dev` / `prod` 分支操作、WorkBuddy / CodeBuddy 等工具选对仓库根目录与新会话验真步骤、PR 描述规范、凭据隔离与发版回滚流程）。
 
 ### 产品功能规划
 
