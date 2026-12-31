@@ -156,6 +156,8 @@ def collect_proxy_secrets(env: Mapping[str, str] | None = None) -> tuple[str, ..
 def classify_network_exception(exc: BaseException) -> str:
     """将常见网络异常映射为稳定 outcome 枚举。"""
     name = type(exc).__name__.lower()
+    if "stall" in name or "downloadstall" in name:
+        return "stall"
     if isinstance(exc, TimeoutError) or "timeout" in name or "timed out" in str(exc).lower():
         return "timeout"
     return "network_error"

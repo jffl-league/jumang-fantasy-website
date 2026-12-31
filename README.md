@@ -289,13 +289,14 @@ npm run check:all
 
 **2. 云服务器侧启用（二选一）**
 
-- **方案 A（默认推荐）：直连优先 + 超时切换备用代理 + 落盘统计**
-  仅配置 `JFFL_ESPN_FALLBACK_PROXY`：第 1 次尝试强制直连（忽略系统代理，硬超时默认 `20s`，可用 `JFFL_ESPN_DIRECT_TIMEOUT` 调整）；仅在超时 / 断流 / `5xx` 重试时自动切换至备用代理（`401/403/404/429` 仍立即熔断不切代理），并将全站出站请求的路由、耗时、流量与脱敏错误统一写入 `logs/network-route.jsonl`（默认保留最近 7 天 TTL，可用 `JFFL_NETWORK_LOG_TTL_DAYS` 覆盖；启动或查询时自动迁移旧 `logs/espn-network.jsonl`）。
+- **方案 A（默认推荐）：直连优先 + 超时/卡流切换备用隧道 + 落盘统计**
+  仅配置 `JFFL_TUNNEL_PROXY`（兼容旧 `JFFL_ESPN_FALLBACK_PROXY`）：全站默认首轮强制直连（忽略系统代理，硬超时默认 `20s`，可用 `JFFL_NET_DIRECT_TIMEOUT` 调整）；仅在超时 / 断流 / 低速卡流（`JFFL_NET_STALL_TIMEOUT=30` / `JFFL_NET_MIN_SPEED_KBS=8`） / `5xx` 重试时自动切换至备用隧道（`401/403/404/429` 仍立即熔断不切代理），大文件 Parquet 切隧道时自动限并发为 `JFFL_NET_TUNNEL_RANGE_WORKERS=1` 避免拖垮单条 SSH 隧道；并支持 `JFFL_NET_HOST_POLICY` 按域名覆写策略（`direct_first` / `tunnel_first` / `direct_only`）。全站出站路由、耗时、流量与脱敏错误统一写入 `logs/network-route.jsonl`（默认保留最近 7 天 TTL，可用 `JFFL_NETWORK_LOG_TTL_DAYS` 覆盖；启动或查询时自动迁移旧 `logs/espn-network.jsonl`）。
 
   ```bash
   sudo tee /etc/jffl/env.d/proxy.env >/dev/null <<'EOF'
-  JFFL_ESPN_FALLBACK_PROXY=http://127.0.0.1:18080
-  JFFL_ESPN_DIRECT_TIMEOUT=20
+  JFFL_TUNNEL_PROXY=http://127.0.0.1:18080
+  JFFL_NET_DIRECT_TIMEOUT=20
+  JFFL_NET_TUNNEL_RANGE_WORKERS=1
   EOF
   sudo chown --reference=/etc/jffl/env.d /etc/jffl/env.d/proxy.env
   sudo chmod 640 /etc/jffl/env.d/proxy.env
@@ -434,7 +435,7 @@ pm2 stop jffl-proxy jffl-proxy-tunnel
 
 - [x] **Task 1｜全站观测先行（零路由行为变更）**：新增 `src/common/network.py` 统一日志记录器（7 天 TTL、自动迁移旧 `logs/espn-network.jsonl` 并清理）与 `src.cli logs --network` 聚合统计，修正全局代理下 `route` 误报，为全站 6 处出站请求（含 `scheduler.py` 后台探针）接入 `logs/network-route.jsonl` 打点并补齐离线单测。
 - [x] **Task 2｜实时进度、下载速度与运维心跳**：改造 `nflverse.py` 实时字节进度（读块累加、瞬时/平均速率、ETA、活跃分片与路由标签）与 `espn/client.py` 路由进度、新增 `src/common/job_status.py` 与 `data/active-job.json` 运行态心跳、打通 `scheduler.py` / `sync_atlas.py` / `sync_pbp.py` / `deploy/live.py` 流式子进程心跳透传，并升级 `scripts/ops/status.sh`（支持 `--watch [秒]` 一键盯盘）、`sync-now.sh`、`deploy-*.sh`。
-- [ ] **Task 3｜可控隧道重试与线上切换验收**：在全站统一网络层上线 `JFFL_TUNNEL_PROXY`（直连优先 + 超时/低速切隧道重试 + 隧道大文件限并发），发版后将线上 `/etc/jffl/env.d/proxy.env` 从全局 `HTTPS_PROXY` 迁至 `JFFL_TUNNEL_PROXY`，连续观察 2–3 天 `logs/network-route.jsonl` 真实数据后再按域名微调直连/隧道优先级。
+- [x] **Task 3｜可控隧道重试与线上切换验收**：新增 `src/common/http_tunnel.py` 并在全站 6 处出站接入 `JFFL_TUNNEL_PROXY`（兼容旧 `JFFL_ESPN_FALLBACK_PROXY`）、按域名策略 `JFFL_NET_HOST_POLICY`、低速卡流检测（`30s / 8 KB/s`）与大文件切隧道限并发（默认 `workers=1`）；代码与离线单测已落地，待发版后将线上 `/etc/jffl/env.d/proxy.env` 从全局 `HTTPS_PROXY` 迁至 `JFFL_TUNNEL_PROXY` 并连续观察 2–3 天 `logs/network-route.jsonl` 真实数据。
 - [ ] **Task 4｜全站时间戳本地化（Locale / 时区自适应）**：升级 `preview-fusion/shared/utils.js` 统一本地化时间格式化与动态时区标签，替换首页/详情/图鉴/`/ops/`/`/intel/` 中的硬编码 `Asia/Shanghai` 与「北京时间」文案（保留 `longreport.cjs` 显式基准时区与 `--tz` 覆盖），同步支持 `src.cli logs` / `status.sh` 按 `TZ` 本地化展示并补充跨时区（含夏/冬令时）离线单测。
 
 ### Phase 3 全仓库定期盘点与代码质量重构（待实施）

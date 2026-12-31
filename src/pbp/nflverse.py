@@ -13,6 +13,14 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from src.common.http_tunnel import (
+    DownloadStallError,
+    build_route_plan,
+    execute_http_with_tunnel,
+    resolve_stall_config,
+    resolve_tunnel_proxy,
+    resolve_tunnel_range_workers,
+)
 from src.common.io import atomic_write, sha256_file
 from src.common.job_status import format_eta, update_active_job
 from src.common.network import (
@@ -137,6 +145,8 @@ def _download_range_chunked(
     backoffs: Sequence[float] = RANGE_CHUNK_BACKOFFS,
     sleep_fn: Callable[[float], None] = time.sleep,
     progress_interval: float = PROGRESS_INTERVAL_SECONDS,
+    stall_timeout_sec: float = 0.0,
+    min_speed_kbps: float = 0.0,
 ) -> int:
     """对支持 Accept-Ranges 的大文件执行并发分片下载，单分片失败独立重试并实时输出字节进度。"""
     eff_workers = max(1, range_workers() if workers is None else int(workers))
@@ -162,7 +172,26 @@ def _download_range_chunked(
         "active": 0,
         "last_report": started,
         "last_bytes": 0,
+        "stall_ref_time": started,
+        "stall_ref_bytes": 0,
     }
+
+    def _check_stall_unlocked(now: float) -> None:
+        if stall_timeout_sec <= 0 or min_speed_kbps <= 0:
+            return
+        win_elapsed = now - float(state["stall_ref_time"])
+        if win_elapsed < stall_timeout_sec:
+            return
+        rec = int(state["received"])
+        win_bytes = max(0, rec - int(state["stall_ref_bytes"]))
+        win_kbps = (win_bytes / 1024.0) / max(0.001, win_elapsed)
+        if win_kbps < min_speed_kbps:
+            raise DownloadStallError(
+                f"分片下载持续低速 ({win_kbps:.1f} < {min_speed_kbps:.1f} KB/s，"
+                f"窗口 {win_elapsed:.0f}s): {tag}"
+            )
+        state["stall_ref_time"] = now
+        state["stall_ref_bytes"] = rec
 
     def _maybe_report_unlocked(now: float) -> None:
         if now - float(state["last_report"]) < progress_interval:
@@ -247,7 +276,9 @@ def _download_range_chunked(
                             got += plen
                             with file_lock:
                                 state["received"] = min(total_size, int(state["received"]) + plen)
-                                _maybe_report_unlocked(time.monotonic())
+                                now_m = time.monotonic()
+                                _maybe_report_unlocked(now_m)
+                                _check_stall_unlocked(now_m)
                     if got != expected_len:
                         raise OSError(f"分片长度不符 ({start}-{end}): {got} vs {expected_len}")
                     data = b"".join(chunks)
@@ -259,7 +290,7 @@ def _download_range_chunked(
                         state["received"] = max(int(state["received"]), int(state["written"]))
                         _maybe_report_unlocked(time.monotonic())
                     return got
-                except (_RangeUnsupportedError, AssetNotFoundError):
+                except (_RangeUnsupportedError, AssetNotFoundError, DownloadStallError):
                     if got > 0:
                         with file_lock:
                             state["received"] = max(
@@ -330,6 +361,9 @@ def _download_url_to_tmp(
     allow_range_on_same_host_only: bool = False,
     range_host_exclude: str | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
+    workers_override: int | None = None,
+    stall_timeout_sec: float = 0.0,
+    min_speed_kbps: float = 0.0,
 ) -> tuple[bool, Any]:
     """拉取 URL 到 tmp；若返回 304 则返回 (True, resp_headers)，大文件支持 Range 并发升级。"""
     resp = session.get(
@@ -358,7 +392,11 @@ def _download_url_to_tmp(
         if allow_range_on_same_host_only and not final_url.startswith(("http://", "https://")):
             host_ok = False
 
-        if allow_range and host_ok and _supports_range_download(resp_headers, resolved_size):
+        if (
+            allow_range
+            and host_ok
+            and _supports_range_download(resp_headers, resolved_size, workers=workers_override)
+        ):
             assert resolved_size is not None
             _close_quietly(resp)
             resp = None
@@ -376,9 +414,14 @@ def _download_url_to_tmp(
                     session=session,
                     label=label,
                     route_label=route_label,
+                    workers=workers_override,
                     sleep_fn=sleep_fn,
+                    stall_timeout_sec=stall_timeout_sec,
+                    min_speed_kbps=min_speed_kbps,
                 )
                 return False, resp_headers
+            except DownloadStallError:
+                raise
             except _RangeUnsupportedError:
                 _progress(f"[PBP] {label} 服务端不支持 Range 分片，回退单流下载")
                 fallback_resp = session.get(
@@ -391,7 +434,13 @@ def _download_url_to_tmp(
                 try:
                     fallback_resp.raise_for_status()
                     _stream_to_file(
-                        fallback_resp, tmp, resolved_size, label=label, route_label=route_label
+                        fallback_resp,
+                        tmp,
+                        resolved_size,
+                        label=label,
+                        route_label=route_label,
+                        stall_timeout_sec=stall_timeout_sec,
+                        min_speed_kbps=min_speed_kbps,
                     )
                     return False, fallback_resp.headers or resp_headers
                 finally:
@@ -408,13 +457,27 @@ def _download_url_to_tmp(
                 try:
                     fallback_resp.raise_for_status()
                     _stream_to_file(
-                        fallback_resp, tmp, resolved_size, label=label, route_label=route_label
+                        fallback_resp,
+                        tmp,
+                        resolved_size,
+                        label=label,
+                        route_label=route_label,
+                        stall_timeout_sec=stall_timeout_sec,
+                        min_speed_kbps=min_speed_kbps,
                     )
                     return False, fallback_resp.headers or resp_headers
                 finally:
                     _close_quietly(fallback_resp)
 
-        _stream_to_file(resp, tmp, resolved_size, label=label, route_label=route_label)
+        _stream_to_file(
+            resp,
+            tmp,
+            resolved_size,
+            label=label,
+            route_label=route_label,
+            stall_timeout_sec=stall_timeout_sec,
+            min_speed_kbps=min_speed_kbps,
+        )
         return False, resp_headers
     finally:
         if resp is not None:
@@ -517,11 +580,15 @@ def _stream_to_file(
     label: str = "",
     route_label: str = "",
     progress_interval: float = PROGRESS_INTERVAL_SECONDS,
+    stall_timeout_sec: float = 0.0,
+    min_speed_kbps: float = 0.0,
 ) -> int:
     n = 0
     started = time.monotonic()
     last_report = started
     last_bytes = 0
+    stall_ref_time = started
+    stall_ref_bytes = 0
     tag = label or tmp.stem
     route_tag = f" [{route_label}]" if route_label else ""
     with tmp.open("wb") as f:
@@ -530,6 +597,17 @@ def _stream_to_file(
                 f.write(chunk)
                 n += len(chunk)
                 now = time.monotonic()
+                if stall_timeout_sec > 0 and min_speed_kbps > 0:
+                    win_elapsed = now - stall_ref_time
+                    if win_elapsed >= stall_timeout_sec:
+                        win_kbps = ((n - stall_ref_bytes) / 1024.0) / max(0.001, win_elapsed)
+                        if win_kbps < min_speed_kbps:
+                            raise DownloadStallError(
+                                f"下载持续低速 ({win_kbps:.1f} < {min_speed_kbps:.1f} KB/s，"
+                                f"窗口 {win_elapsed:.0f}s): {tag}"
+                            )
+                        stall_ref_time = now
+                        stall_ref_bytes = n
                 if now - last_report >= progress_interval:
                     elapsed = max(0.001, now - started)
                     dt = max(0.001, now - last_report)
@@ -675,6 +753,201 @@ def _update_file_meta(
         entry["apiFingerprint"] = api_fp
 
 
+def _session_for_route(
+    base_session: Any,
+    *,
+    proxy: str | None,
+    disable_env_proxy: bool,
+) -> tuple[Any, bool]:
+    """按路由配置临时 requests.Session（仅在真实 Session 或 None 且需覆盖代理时创建）。"""
+    if not proxy and not disable_env_proxy:
+        return base_session, False
+    if base_session is not None and not _is_real_requests_session(base_session):
+        return base_session, False
+    import requests as _requests
+
+    sess = _requests.Session()
+    if proxy:
+        sess.trust_env = False
+        sess.proxies.update({"http": proxy, "https": proxy})
+    elif disable_env_proxy:
+        sess.trust_env = False
+    return sess, True
+
+
+def _download_with_route_plan(
+    base_session: Any,
+    url: str,
+    tmp: Path,
+    *,
+    headers: dict[str, str],
+    label: str,
+    expected_size: int | None = None,
+    allow_range: bool = True,
+    range_headers: dict[str, str] | None = None,
+    range_host_exclude: str | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    extra_secrets: tuple[str, ...] = (),
+) -> tuple[bool, Any]:
+    """按统一路由计划拉取大文件：直连 4 并发 + 卡流检测，失败/卡流切隧道限并发重试。"""
+    plan = build_route_plan(url)
+    has_tunnel = any(step["route"] == "tunnel" for step in plan)
+    stall_sec, min_kbps = resolve_stall_config() if has_tunnel else (0.0, 0.0)
+    tunnel_workers = resolve_tunnel_range_workers()
+    proxy_val = resolve_tunnel_proxy()
+    secrets = tuple(s for s in extra_secrets if s) + ((proxy_val,) if proxy_val else ())
+
+    attempts: list[dict[str, Any]] = []
+    direct_failed = False
+    switched_to_tunnel = False
+    total_dur = 0.0
+    final_route = str(plan[0]["route"])
+    configured_mode = str(plan[0]["configuredMode"])
+    outcome = "ok"
+    dl_status: int | None = None
+    dl_bytes: int | None = None
+    dl_error: str | None = None
+
+    try:
+        for idx, step in enumerate(plan):
+            route = str(step["route"])
+            proxy = step["proxy"]
+            disable_env = bool(step["disableEnvProxy"])
+            is_last = idx == len(plan) - 1
+            workers_override = tunnel_workers if route == "tunnel" else None
+            eff_stall = stall_sec if (not is_last and has_tunnel) else 0.0
+            eff_min_kbps = min_kbps if (not is_last and has_tunnel) else 0.0
+            final_route = route
+
+            route_sess, owns_route_sess = _session_for_route(
+                base_session, proxy=proxy, disable_env_proxy=disable_env
+            )
+            t0 = time.monotonic()
+            try:
+                not_mod, resp_headers = _download_url_to_tmp(
+                    route_sess,
+                    url,
+                    tmp,
+                    headers=headers,
+                    label=label,
+                    route_label=route,
+                    expected_size=expected_size,
+                    allow_range=allow_range,
+                    range_headers=range_headers,
+                    range_host_exclude=range_host_exclude,
+                    sleep_fn=sleep_fn,
+                    workers_override=workers_override,
+                    stall_timeout_sec=eff_stall,
+                    min_speed_kbps=eff_min_kbps,
+                )
+                dur = round(time.monotonic() - t0, 3)
+                total_dur += dur
+                if hasattr(resp_headers, "status_code") and int(resp_headers.status_code) >= 400:
+                    code = int(resp_headers.status_code)
+                    attempts.append(
+                        {
+                            "attempt": idx + 1,
+                            "route": route,
+                            "ok": False,
+                            "durationSec": dur,
+                            "httpStatus": code,
+                            "error": f"HTTP {code}",
+                        }
+                    )
+                    dl_status = code
+                    dl_error = f"HTTP {code}"
+                    if route == "direct":
+                        direct_failed = True
+                    if code in (500, 502, 503, 504) and not is_last:
+                        _progress(f"[PBP] {label} [{route}] HTTP {code}，切换至下一路由重试...")
+                        continue
+                    outcome = "http_error"
+                    return not_mod, resp_headers
+
+                outcome = "not_modified" if not_mod else "ok"
+                dl_status = 304 if not_mod else 200
+                dl_bytes = 0 if not_mod else (tmp.stat().st_size if tmp.is_file() else None)
+                if idx > 0 and route == "tunnel":
+                    switched_to_tunnel = True
+                attempts.append(
+                    {
+                        "attempt": idx + 1,
+                        "route": route,
+                        "ok": True,
+                        "durationSec": dur,
+                        "httpStatus": dl_status,
+                        "bytes": dl_bytes,
+                    }
+                )
+                dl_error = None
+                return not_mod, resp_headers
+            except AssetNotFoundError:
+                dur = round(time.monotonic() - t0, 3)
+                total_dur += dur
+                outcome = "http_error"
+                dl_status = 404
+                dl_error = "HTTP 404"
+                attempts.append(
+                    {
+                        "attempt": idx + 1,
+                        "route": route,
+                        "ok": False,
+                        "durationSec": dur,
+                        "httpStatus": 404,
+                        "error": dl_error,
+                    }
+                )
+                raise
+            except Exception as exc:
+                dur = round(time.monotonic() - t0, 3)
+                total_dur += dur
+                exc_outcome = classify_network_exception(exc)
+                dl_error = f"{type(exc).__name__}: {exc}"
+                attempts.append(
+                    {
+                        "attempt": idx + 1,
+                        "route": route,
+                        "ok": False,
+                        "durationSec": dur,
+                        "error": dl_error,
+                    }
+                )
+                if route == "direct":
+                    direct_failed = True
+                tmp.unlink(missing_ok=True)
+                if not is_last:
+                    next_route = plan[idx + 1]["route"]
+                    _progress(
+                        f"[PBP] {label} [{route}] {exc_outcome} ({type(exc).__name__})，"
+                        f"切换至 [{next_route}] 重试（tunnel 并发上限={tunnel_workers}）..."
+                    )
+                    continue
+                outcome = exc_outcome
+                raise
+            finally:
+                if owns_route_sess:
+                    _close_quietly(route_sess)
+        raise AssertionError("unreachable")
+    finally:
+        record_network_event(
+            module="pbp.download",
+            url=url,
+            method="GET",
+            purpose=label,
+            configured_mode=configured_mode,
+            final_route=final_route,
+            outcome=outcome,
+            duration_sec=total_dur,
+            switched_to_tunnel=switched_to_tunnel,
+            direct_failed=direct_failed,
+            bytes_count=dl_bytes,
+            http_status=dl_status,
+            attempts=attempts,
+            error=dl_error,
+            extra_secrets=secrets,
+        )
+
+
 def _probe_via_direct_head(
     tag: str,
     name: str,
@@ -688,53 +961,52 @@ def _probe_via_direct_head(
     headers: dict[str, str] = {"User-Agent": "jffl-fantasy-web/1.0"}
     if prev_etag and not prev_etag.startswith("|") and "|" not in prev_etag:
         headers["If-None-Match"] = prev_etag
-    configured_mode, actual_route = detect_effective_route(url)
-    t0 = time.monotonic()
-    http_status: int | None = None
-    outcome = "ok"
-    err_text: str | None = None
-    try:
-        if session is None:
-            import requests as _requests
 
-            resp = _requests.head(url, headers=headers, timeout=timeout, allow_redirects=True)
-        else:
-            resp = session.head(url, headers=headers, timeout=timeout, allow_redirects=True)
-    except Exception as exc:
-        outcome = classify_network_exception(exc)
-        err_text = f"{type(exc).__name__}: {exc}"
-        record_network_event(
-            module="pbp.probe_head",
+    def _do_head(
+        proxy: str | None, disable_env: bool, eff_timeout: float
+    ) -> tuple[int, bytes, Any]:
+        route_sess, owns_sess = _session_for_route(
+            session, proxy=proxy, disable_env_proxy=disable_env
+        )
+        try:
+            if route_sess is None:
+                import requests as _requests
+
+                req_sess, created = _session_for_route(
+                    None, proxy=proxy, disable_env_proxy=disable_env
+                )
+                try:
+                    if created:
+                        resp_obj = req_sess.head(
+                            url, headers=headers, timeout=eff_timeout, allow_redirects=True
+                        )
+                    else:
+                        resp_obj = _requests.head(
+                            url, headers=headers, timeout=eff_timeout, allow_redirects=True
+                        )
+                finally:
+                    if created:
+                        _close_quietly(req_sess)
+            else:
+                resp_obj = route_sess.head(
+                    url, headers=headers, timeout=eff_timeout, allow_redirects=True
+                )
+            return int(resp_obj.status_code), b"", resp_obj
+        finally:
+            if owns_sess:
+                _close_quietly(route_sess)
+
+    try:
+        code, _, resp = execute_http_with_tunnel(
             url=url,
             method="HEAD",
+            module="pbp.probe_head",
             purpose=f"{tag}/{name}",
-            configured_mode=configured_mode,
-            final_route=actual_route,
-            outcome=outcome,
-            duration_sec=time.monotonic() - t0,
-            error=err_text,
+            request_fn=_do_head,
+            base_timeout=timeout,
         )
+    except Exception as exc:
         return {"status": "error", "error": str(exc), "httpStatus": None, "etag": prev_etag}
-
-    code = int(resp.status_code)
-    http_status = code
-    if code == 304:
-        outcome = "not_modified"
-    elif code >= 400:
-        outcome = "http_error"
-        err_text = f"HTTP {code}"
-    record_network_event(
-        module="pbp.probe_head",
-        url=url,
-        method="HEAD",
-        purpose=f"{tag}/{name}",
-        configured_mode=configured_mode,
-        final_route=actual_route,
-        outcome=outcome,
-        duration_sec=time.monotonic() - t0,
-        http_status=http_status,
-        error=err_text,
-    )
     if code == 304:
         return {"status": "not_modified", "etag": prev_etag, "httpStatus": 304}
     if code == 404:
@@ -772,54 +1044,37 @@ def _probe_via_github_api(
     token = _github_token()
     url = f"{GITHUB_API}/releases/tags/{tag}"
     headers = _api_headers("application/vnd.github+json", token)
-    owns_session = session is None
-    active_session = session
-    if active_session is None:
-        import requests as _requests
 
-        active_session = _requests.Session()
-    configured_mode, actual_route = detect_effective_route(url)
-    t0 = time.monotonic()
-    http_status: int | None = None
-    byte_count: int | None = None
-    outcome = "ok"
-    err_text: str | None = None
+    def _do_get(proxy: str | None, disable_env: bool, eff_timeout: float) -> tuple[int, bytes, Any]:
+        route_sess, owns_sess = _session_for_route(
+            session, proxy=proxy, disable_env_proxy=disable_env
+        )
+        if route_sess is None:
+            import requests as _requests
+
+            route_sess = _requests.Session()
+            owns_sess = True
+        try:
+            resp_obj = route_sess.get(url, headers=headers, timeout=eff_timeout)
+            raw_content = getattr(resp_obj, "content", None)
+            raw_bytes = raw_content if isinstance(raw_content, (bytes, bytearray)) else b""
+            return int(resp_obj.status_code), bytes(raw_bytes), resp_obj
+        finally:
+            if owns_sess:
+                _close_quietly(route_sess)
+
     try:
-        resp = active_session.get(url, headers=headers, timeout=timeout)
-        http_status = int(resp.status_code)
-        raw_content = getattr(resp, "content", None)
-        if isinstance(raw_content, (bytes, bytearray)):
-            byte_count = len(raw_content)
-        if http_status == 304:
-            outcome = "not_modified"
-        elif http_status >= 400:
-            outcome = "http_error"
-            err_text = f"HTTP {http_status}"
-    except Exception as exc:
-        outcome = classify_network_exception(exc)
-        err_text = f"{type(exc).__name__}: {exc}"
-        return None
-    finally:
-        record_network_event(
-            module="pbp.probe_api",
+        code, _, resp = execute_http_with_tunnel(
             url=url,
             method="GET",
+            module="pbp.probe_api",
             purpose=f"{tag}/{name}",
-            configured_mode=configured_mode,
-            final_route=actual_route,
-            outcome=outcome,
-            duration_sec=time.monotonic() - t0,
-            bytes_count=byte_count,
-            http_status=http_status,
-            error=err_text,
+            request_fn=_do_get,
+            base_timeout=timeout,
             extra_secrets=(token,) if token else (),
         )
-        if owns_session:
-            close_fn = getattr(active_session, "close", None)
-            if callable(close_fn):
-                close_fn()
-
-    code = int(resp.status_code)
+    except Exception:
+        return None
     if code in RATE_LIMIT_CODES:
         return None
     if code == 304:
@@ -1046,56 +1301,20 @@ def download_direct(
         if isinstance(cached_etag, str) and cached_etag:
             get_headers["If-None-Match"] = cached_etag
 
-    configured_mode, actual_route = detect_effective_route(url)
-    t0 = time.monotonic()
-    dl_outcome = "ok"
-    dl_bytes: int | None = None
-    dl_status: int | None = None
-    dl_error: str | None = None
-    try:
-        not_mod, resp_headers = _download_url_to_tmp(
-            session,
-            url,
-            tmp,
-            headers=get_headers,
-            label=name,
-            route_label=actual_route,
-            allow_range=True,
-            range_headers=base_headers,
-            sleep_fn=sleep_fn,
-        )
-        if not_mod and dest.exists():
-            dl_outcome = "not_modified"
-            dl_bytes = 0
-            dl_status = 304
-            return False
-        if hasattr(resp_headers, "status_code"):
-            dl_status = int(resp_headers.status_code)
-            resp_headers.raise_for_status()
-        dl_status = 200
-        dl_bytes = tmp.stat().st_size if tmp.is_file() else None
-    except Exception as exc:
-        dl_outcome = (
-            "http_error"
-            if dl_status is not None and dl_status >= 400
-            else classify_network_exception(exc)
-        )
-        dl_error = f"{type(exc).__name__}: {exc}"
-        raise
-    finally:
-        record_network_event(
-            module="pbp.download",
-            url=url,
-            method="GET",
-            purpose=name,
-            configured_mode=configured_mode,
-            final_route=actual_route,
-            outcome=dl_outcome,
-            duration_sec=time.monotonic() - t0,
-            bytes_count=dl_bytes,
-            http_status=dl_status,
-            error=dl_error,
-        )
+    not_mod, resp_headers = _download_with_route_plan(
+        session,
+        url,
+        tmp,
+        headers=get_headers,
+        label=name,
+        allow_range=True,
+        range_headers=base_headers,
+        sleep_fn=sleep_fn,
+    )
+    if not_mod and dest.exists():
+        return False
+    if hasattr(resp_headers, "status_code"):
+        resp_headers.raise_for_status()
     resp_fp = _http_fingerprint(resp_headers)
     resp_etag = _extract_etag(resp_headers)
     tmp_sha = sha256_file(tmp)
@@ -1219,59 +1438,19 @@ def download_asset(
             return True
 
     asset_url = GITHUB_API + "/releases/assets/%d" % asset["id"]
-    a_mode, a_route = detect_effective_route(asset_url)
-    t_asset = time.monotonic()
-    a_outcome = "ok"
-    a_bytes: int | None = None
-    a_status: int | None = None
-    a_err: str | None = None
-    try:
-        not_mod, resp_headers = _download_url_to_tmp(
-            session,
-            asset_url,
-            tmp,
-            headers=_api_headers("application/octet-stream", token),
-            label=name,
-            route_label=a_route,
-            expected_size=expected,
-            allow_range=True,
-            range_headers={"User-Agent": "jffl-fantasy-web/1.0"},
-            range_host_exclude="api.github.com",
-            sleep_fn=sleep_fn,
-        )
-        if (
-            hasattr(resp_headers, "status_code")
-            and int(resp_headers.status_code) in RATE_LIMIT_CODES
-        ):
-            a_status = int(resp_headers.status_code)
-            a_outcome = "http_error"
-            a_err = f"HTTP {a_status}"
-        elif not_mod and dest.exists():
-            a_outcome = "not_modified"
-            a_bytes = 0
-            a_status = 304
-        else:
-            a_status = 200
-            a_bytes = tmp.stat().st_size if tmp.is_file() else None
-    except Exception as exc:
-        a_outcome = classify_network_exception(exc)
-        a_err = f"{type(exc).__name__}: {exc}"
-        raise
-    finally:
-        record_network_event(
-            module="pbp.download",
-            url=asset_url,
-            method="GET",
-            purpose=name,
-            configured_mode=a_mode,
-            final_route=a_route,
-            outcome=a_outcome,
-            duration_sec=time.monotonic() - t_asset,
-            bytes_count=a_bytes,
-            http_status=a_status,
-            error=a_err,
-            extra_secrets=(token,) if token else (),
-        )
+    not_mod, resp_headers = _download_with_route_plan(
+        session,
+        asset_url,
+        tmp,
+        headers=_api_headers("application/octet-stream", token),
+        label=name,
+        expected_size=expected,
+        allow_range=True,
+        range_headers={"User-Agent": "jffl-fantasy-web/1.0"},
+        range_host_exclude="api.github.com",
+        sleep_fn=sleep_fn,
+        extra_secrets=(token,) if token else (),
+    )
     if hasattr(resp_headers, "status_code") and int(resp_headers.status_code) in RATE_LIMIT_CODES:
         if rate_limit_state is not None:
             rate_limit_state["apiRateLimited"] = True

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -19,13 +18,9 @@ from src.common.config import (
     load_league_config,
 )
 from src.common.constants import NON_SCORING_SLOTS, SLOT_MAP
+from src.common.http_tunnel import execute_http_with_tunnel, requests_call, urllib_open
 from src.common.io import configure_utf8_stdout
-from src.common.network import (
-    classify_network_exception,
-    detect_effective_route,
-    network_log_context,
-    record_network_event,
-)
+from src.common.network import network_log_context
 from src.common.protocol import emit_sync, redact, say
 from src.espn.client import ESPN_BROWSER_HEADERS
 from src.espn.credentials import cookie_problem, read_cookies
@@ -240,66 +235,48 @@ def _http_get_json(
     log_root: Path | None = None,
 ) -> dict[str, Any]:
     headers = dict(ESPN_BROWSER_HEADERS)
-    configured_mode, actual_route = detect_effective_route(url)
-    t0 = time.monotonic()
-    http_status: int | None = None
-    byte_count: int | None = None
-    outcome = "ok"
-    err_text: str | None = None
-    try:
+
+    def _do_req(proxy: str | None, disable_env: bool, eff_timeout: float) -> tuple[int, bytes, Any]:
         if requests is not None:
-            resp = requests.get(
+            resp = requests_call(
+                requests,
+                "GET",
                 url,
+                proxy=proxy,
+                disable_env_proxy=disable_env,
                 params=params,
                 headers=headers,
                 cookies={"SWID": swid, "espn_s2": espn_s2},
-                timeout=(10.0, timeout),
+                timeout=(min(10.0, eff_timeout), eff_timeout),
             )
-            http_status = int(resp.status_code)
-            byte_count = len(resp.content)
-            if resp.status_code >= 400:
-                outcome = "http_error"
-                err_text = f"HTTP {resp.status_code}"
-                raise urllib.error.HTTPError(
-                    url, resp.status_code, resp.reason or "", cast(Any, resp.headers), None
-                )
-            return cast(dict[str, Any], resp.json())
-
+            return int(resp.status_code), resp.content, resp
         full_url = url + ("?" + urllib.parse.urlencode(params) if params else "")
         req = urllib.request.Request(
             full_url,
             headers={**headers, "Cookie": f"SWID={swid}; espn_s2={espn_s2}"},
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            http_status = int(getattr(resp, "status", 200))
-            raw = resp.read()
-            byte_count = len(raw)
-            return cast(dict[str, Any], json.loads(raw.decode("utf-8")))
-    except urllib.error.HTTPError as exc:
-        http_status = int(exc.code)
-        outcome = "http_error"
-        err_text = f"HTTPError: HTTP {exc.code}"
-        raise
-    except Exception as exc:
-        outcome = classify_network_exception(exc)
-        err_text = f"{type(exc).__name__}: {exc}"
-        raise
-    finally:
-        record_network_event(
-            log_root,
-            module=module,
-            url=url,
-            method="GET",
-            purpose=purpose,
-            configured_mode=configured_mode,
-            final_route=actual_route,
-            outcome=outcome,
-            duration_sec=time.monotonic() - t0,
-            bytes_count=byte_count,
-            http_status=http_status,
-            error=err_text,
-            extra_secrets=(swid, espn_s2),
-        )
+        with urllib_open(
+            req, timeout=eff_timeout, proxy=proxy, disable_env_proxy=disable_env
+        ) as resp:
+            return int(getattr(resp, "status", 200)), resp.read(), None
+
+    status, raw, resp_obj = execute_http_with_tunnel(
+        url=url,
+        method="GET",
+        module=module,
+        purpose=purpose,
+        request_fn=_do_req,
+        base_timeout=timeout,
+        log_root=log_root,
+        extra_secrets=(swid, espn_s2),
+    )
+    if status >= 400:
+        reason = getattr(resp_obj, "reason", "") or ""
+        hdrs = getattr(resp_obj, "headers", None)
+        raise urllib.error.HTTPError(url, status, reason, cast(Any, hdrs), None)
+    if resp_obj is not None:
+        return cast(dict[str, Any], resp_obj.json())
+    return cast(dict[str, Any], json.loads(raw.decode("utf-8")))
 
 
 def fetch_fan_leagues(swid: str, espn_s2: str) -> dict[str, Any]:

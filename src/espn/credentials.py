@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -13,11 +12,7 @@ from pathlib import Path
 
 from src.common.config import load_league_config
 from src.common.constants import BJT
-from src.common.network import (
-    classify_network_exception,
-    detect_effective_route,
-    record_network_event,
-)
+from src.common.http_tunnel import execute_http_with_tunnel, requests_call, urllib_open
 from src.common.protocol import emit_sync, redact, say
 from src.espn.client import ESPN_BROWSER_HEADERS
 
@@ -117,38 +112,43 @@ def check_credentials(
     params = [("view", "mSettings"), ("view", "mTeam")]
     headers = dict(ESPN_BROWSER_HEADERS)
     status, raw = None, b""
-    configured_mode, actual_route = detect_effective_route(url)
-    t0 = time.monotonic()
-    net_outcome = "ok"
-    net_error: str | None = None
-    try:
+
+    def _do_req(proxy: str | None, disable_env: bool, timeout: float) -> tuple[int, bytes, None]:
         if requests is not None:
-            resp = requests.get(
+            resp = requests_call(
+                requests,
+                "GET",
                 url,
+                proxy=proxy,
+                disable_env_proxy=disable_env,
                 params=params,
                 headers=headers,
                 cookies={"SWID": swid, "espn_s2": espn_s2},
-                timeout=(10, 30),
+                timeout=(min(10.0, timeout), timeout),
             )
-            status, raw = resp.status_code, resp.content
-        else:
-            body = urllib.parse.urlencode(params)
-            req = urllib.request.Request(
-                url + "?" + body,
-                headers=dict(headers, **{"Cookie": "SWID=%s; espn_s2=%s" % (swid, espn_s2)}),
-            )
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                status, raw = resp.status, resp.read()
-        if status >= 400:
-            net_outcome = "http_error"
-            net_error = f"HTTP {status}"
+            return int(resp.status_code), resp.content, None
+        body = urllib.parse.urlencode(params)
+        req = urllib.request.Request(
+            url + "?" + body,
+            headers=dict(headers, **{"Cookie": "SWID=%s; espn_s2=%s" % (swid, espn_s2)}),
+        )
+        with urllib_open(req, timeout=timeout, proxy=proxy, disable_env_proxy=disable_env) as resp:
+            return int(getattr(resp, "status", 200)), resp.read(), None
+
+    try:
+        status, raw, _ = execute_http_with_tunnel(
+            url=url,
+            method="GET",
+            module="espn.credentials",
+            purpose=f"league:{league_id}",
+            request_fn=_do_req,
+            base_timeout=30.0,
+            log_root=log_root,
+            extra_secrets=(swid, espn_s2),
+        )
     except urllib.error.HTTPError as e:
         status = e.code
-        net_outcome = "http_error"
-        net_error = f"HTTPError: HTTP {e.code}"
     except Exception as e:
-        net_outcome = classify_network_exception(e)
-        net_error = f"{type(e).__name__}: {e}"
         return _fail(
             6,
             "NETWORK_ERROR",
@@ -157,22 +157,6 @@ def check_credentials(
             credentialStatus="UNVERIFIED",
             present=present,
             swidUrlDecoded=True,
-        )
-    finally:
-        record_network_event(
-            log_root,
-            module="espn.credentials",
-            url=url,
-            method="GET",
-            purpose=f"league:{league_id}",
-            configured_mode=configured_mode,
-            final_route=actual_route,
-            outcome=net_outcome,
-            duration_sec=time.monotonic() - t0,
-            bytes_count=len(raw) if raw else None,
-            http_status=int(status) if status is not None else None,
-            error=net_error,
-            extra_secrets=(swid, espn_s2),
         )
 
     if status in (401, 403):

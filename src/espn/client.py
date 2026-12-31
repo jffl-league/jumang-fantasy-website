@@ -18,12 +18,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from src.common.constants import BJT
+from src.common.http_tunnel import execute_http_with_tunnel, requests_call, urllib_open
 from src.common.job_status import update_active_job
-from src.common.network import (
-    classify_network_exception,
-    detect_effective_route,
-    record_network_event,
-)
 
 try:  # 优先用 requests：自动处理 gzip/分块/重试，大响应比 urllib 稳得多
     import requests
@@ -139,54 +135,41 @@ def _fetch_public_json(
     log_root: Path | None = None,
 ) -> dict[str, Any]:
     headers = dict(ESPN_BROWSER_HEADERS)
-    configured_mode, actual_route = detect_effective_route(url)
-    t0 = time.monotonic()
-    http_status: int | None = None
-    byte_count: int | None = None
-    outcome = "ok"
-    err_text: str | None = None
-    try:
+
+    def _do_req(proxy: str | None, disable_env: bool, timeout: float) -> tuple[int, bytes, Any]:
         if requests is not None:
-            resp = requests.get(url, headers=headers, timeout=(10, 25))
-            http_status = int(resp.status_code)
-            byte_count = len(resp.content)
-            resp.raise_for_status()
-            data = resp.json()
-        else:
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                http_status = int(getattr(resp, "status", 200))
-                raw = resp.read()
-                byte_count = len(raw)
-                data = json.loads(raw.decode("utf-8"))
-        return data if isinstance(data, dict) else {}
-    except urllib.error.HTTPError as exc:
-        http_status = int(exc.code)
-        outcome = "http_error"
-        err_text = f"HTTPError: HTTP {exc.code}"
-        raise
-    except Exception as exc:
-        if http_status is not None and http_status >= 400:
-            outcome = "http_error"
-        else:
-            outcome = classify_network_exception(exc)
-        err_text = f"{type(exc).__name__}: {exc}"
-        raise
-    finally:
-        record_network_event(
-            log_root,
-            module=module,
-            url=url,
-            method="GET",
-            purpose=purpose,
-            configured_mode=configured_mode,
-            final_route=actual_route,
-            outcome=outcome,
-            duration_sec=time.monotonic() - t0,
-            bytes_count=byte_count,
-            http_status=http_status,
-            error=err_text,
-        )
+            resp = requests_call(
+                requests,
+                "GET",
+                url,
+                proxy=proxy,
+                disable_env_proxy=disable_env,
+                headers=headers,
+                timeout=(min(10.0, timeout), timeout),
+            )
+            return int(resp.status_code), resp.content, resp
+        req = urllib.request.Request(url, headers=headers)
+        with urllib_open(req, timeout=timeout, proxy=proxy, disable_env_proxy=disable_env) as resp:
+            return int(getattr(resp, "status", 200)), resp.read(), None
+
+    status, raw, resp_obj = execute_http_with_tunnel(
+        url=url,
+        method="GET",
+        module=module,
+        purpose=purpose,
+        request_fn=_do_req,
+        base_timeout=25.0,
+        log_root=log_root,
+    )
+    if status >= 400:
+        if resp_obj is not None and hasattr(resp_obj, "raise_for_status"):
+            resp_obj.raise_for_status()
+        raise urllib.error.HTTPError(url, status, f"HTTP {status}", None, None)  # type: ignore[arg-type]
+    if resp_obj is not None:
+        data = resp_obj.json()
+    else:
+        data = json.loads(raw.decode("utf-8"))
+    return data if isinstance(data, dict) else {}
 
 
 def fetch_scoreboard(season: int, week: int) -> tuple[int, list[str]]:

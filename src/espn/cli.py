@@ -19,6 +19,13 @@ from src.common.config import (
     resolve_league_context,
 )
 from src.common.constants import BJT
+from src.common.http_tunnel import (
+    resolve_direct_timeout as _resolve_shared_direct_timeout,
+)
+from src.common.http_tunnel import (
+    resolve_host_policy,
+    resolve_tunnel_proxy,
+)
 from src.common.io import atomic_write, configure_utf8_stdout
 from src.common.network import (
     detect_effective_route,
@@ -35,7 +42,6 @@ from src.espn.checkpoints import (
     resolve_week,
 )
 from src.espn.client import (
-    DEFAULT_DIRECT_TIMEOUT,
     fetch_league_payload,
     fetch_nfl_injuries,
     fetch_scoreboard,
@@ -64,22 +70,11 @@ def _resolve_max_attempts() -> int:
 
 
 def _resolve_fallback_proxy() -> str | None:
-    raw = os.environ.get("JFFL_ESPN_FALLBACK_PROXY")
-    if raw is None:
-        return None
-    val = raw.strip()
-    return val or None
+    return resolve_tunnel_proxy()
 
 
 def _resolve_direct_timeout() -> float:
-    raw = os.environ.get("JFFL_ESPN_DIRECT_TIMEOUT")
-    if raw is None or not raw.strip():
-        return DEFAULT_DIRECT_TIMEOUT
-    try:
-        val = float(raw.strip())
-    except ValueError:
-        return DEFAULT_DIRECT_TIMEOUT
-    return val if val > 0 else DEFAULT_DIRECT_TIMEOUT
+    return _resolve_shared_direct_timeout()
 
 
 def _record_espn_network_log(
@@ -473,7 +468,12 @@ def _run_main_inner(args: argparse.Namespace, root: Path) -> int:
         f"seasons/{season}/segments/0/leagues/{league_id}"
     )
     env_configured_mode, env_route = detect_effective_route(league_api_url)
-    configured_mode = "fallback_proxy" if fallback_proxy else env_configured_mode
+    host_policy = resolve_host_policy(league_api_url) if fallback_proxy else "direct"
+    configured_mode = (
+        ("fallback_proxy" if host_policy == "direct_first" else host_policy)
+        if fallback_proxy
+        else env_configured_mode
+    )
     secret_values: tuple[str, ...] = (swid, espn_s2) + ((fallback_proxy,) if fallback_proxy else ())
     attempts_log: list[dict[str, Any]] = []
     final_route: str | None = None
@@ -504,12 +504,18 @@ def _run_main_inner(args: argparse.Namespace, root: Path) -> int:
         os.environ["JFFL_JSON_ONLY"] = "1"
     try:
         for attempt in range(max_attempts):
-            use_fallback_this_try = bool(fallback_proxy) and attempt >= 1
             if fallback_proxy:
+                if host_policy == "direct_only":
+                    use_fallback_this_try = False
+                elif host_policy == "tunnel_first":
+                    use_fallback_this_try = attempt == 0
+                else:
+                    use_fallback_this_try = attempt >= 1
                 route = "tunnel" if use_fallback_this_try else "direct"
                 emit_route = "fallback_proxy" if use_fallback_this_try else "direct"
                 route_label = "备用代理" if use_fallback_this_try else "直连"
             else:
+                use_fallback_this_try = False
                 route = env_route
                 emit_route = env_route
                 route_label = "环境代理" if env_route == "env_proxy" else "直连"
@@ -543,7 +549,7 @@ def _run_main_inner(args: argparse.Namespace, root: Path) -> int:
                             espn_s2,
                             shared_injuries=shared_injuries,
                             disable_env_proxy=True,
-                            total_timeout_override=direct_timeout,
+                            total_timeout_override=direct_timeout if attempt == 0 else None,
                             route_label=route,
                             attempt_label=attempt_tag,
                         )
