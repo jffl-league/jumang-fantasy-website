@@ -2346,7 +2346,7 @@
         html = needsDst()
           ? '<p class="center-weekly-caption">' +
             (doc.dst
-              ? 'ESPN 2026 · W1–W14 · 32 队各 13 场 · 按当前联盟重算 · 破坏传球仅计抄截，负档位计入扣分'
+              ? 'ESPN 2026 · W1–W14 静态快照（不随周报更新） · 32 队各 13 场 · 按当前联盟重算 · 破坏传球仅计抄截，负档位计入扣分'
               : 'D/ST 记录或规则不完整，暂无分项') +
             '</p>'
           : weeklyCaptionHtml();
@@ -4433,7 +4433,7 @@
         }
         if (refs.summary)
           refs.summary.textContent = atlasDst()
-            ? `D/ST · 团队独立排名 · ${matched.length} 支球队 · W1–W14`
+            ? `D/ST · 团队独立排名 · ${matched.length} 支球队 · W1–W14 静态快照（不随周报更新）`
             : summaryText(model, matched);
       }
       renderBaseFilters();
