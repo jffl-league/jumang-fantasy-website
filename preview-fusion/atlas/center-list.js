@@ -1363,7 +1363,7 @@
         {
           value: 'draft',
           label: '选秀模式',
-          hint: '2026 选秀参考排名、2026 选秀复盘与 2027 正式快照',
+          hint: '2026 选秀历史参考榜、2026 选秀复盘与 2027 正式快照',
         },
       ]
         .map((tab) => {
@@ -1377,7 +1377,7 @@
               {
                 value: SCOPE_BOARD,
                 label: '选秀排名',
-                hint: '2026 选秀参考排名（历史存档）与个人蛇形签位定位',
+                hint: '2026 选秀历史参考榜（历史存档）与个人蛇形签位定位',
               },
               {
                 value: SCOPE_RECAP,
@@ -1511,10 +1511,14 @@
       return viewEnabled && (uiState.scope === SCOPE_ATLAS || uiState.scope === SCOPE_BASE);
     }
 
+    function referenceDisplayAllowed(doc) {
+      return Boolean(doc && ['preview', 'ok', 'approved'].includes(doc.state));
+    }
+
     function viewBoardAllowed() {
       if (!viewEnabled) return false;
       const doc = latestReference.status === 'ready' ? latestReference.doc : null;
-      return Boolean(doc && (doc.state === 'preview' || doc.state === 'ok'));
+      return referenceDisplayAllowed(doc);
     }
 
     let expandedPosition = '';
@@ -2689,11 +2693,11 @@
       }
       if (uiState.scope === SCOPE_BOARD) {
         host.innerHTML =
-          '<ul class="center-source-list"><li><b>2026 选秀参考排名（archive_reference）</b>' +
-          '<span>来源：JFFL V1.3.2 历史存档（archive/top400.json 只读适配），原榜参考 ESPN Live Draft Trends</span>' +
-          '<span>冻结日：2026-12-20（交付包冻结日，非选秀日核验时点）</span>' +
-          '<span>名次：严格按原榜 displayRank，不以得分、ADP 或真实成交顺位替代</span></li></ul>' +
-          '<p class="center-source-note" data-source="status">区分三种数据口径：archive_reference（历史参考榜）· 2026 实际选秀复盘（recap）· 2027 正式快照（snapshot）。正式展示受 G1–G4 发布门禁约束。</p>';
+          boardMod && typeof boardMod.renderReferenceDetails === 'function'
+            ? boardMod.renderReferenceDetails(
+                latestReference.status === 'ready' ? latestReference.doc : null
+              )
+            : '<p class="center-source-note" data-source="status">2026 选秀历史参考榜数据尚未载入。</p>';
         return;
       }
       host.innerHTML =
@@ -2949,7 +2953,7 @@
             name: row.name,
             position: row.positionLabel,
             team: row.currentTeam || row.archiveTeam,
-            summary: `2026 选秀参考排名 K=${row.displayRank} · 存档队码 ${row.archiveTeam} · 现队码 ${row.currentTeam}`,
+            summary: `2026 选秀历史参考榜 K=${row.displayRank} · 存档队码 ${row.archiveTeam} · 现队码 ${row.currentTeam}`,
           };
         }
       }
@@ -3026,9 +3030,7 @@
 
     function boardCompareAllowed() {
       const doc = latestReference.status === 'ready' ? latestReference.doc : null;
-      return Boolean(
-        uiState.scope === SCOPE_BOARD && doc && (doc.state === 'preview' || doc.state === 'ok')
-      );
+      return Boolean(uiState.scope === SCOPE_BOARD && referenceDisplayAllowed(doc));
     }
 
     function getCompareContext() {
@@ -3610,7 +3612,7 @@
         }
       }
       const markers =
-        snakeMod && (doc?.state === 'preview' || doc?.state === 'ok')
+        snakeMod && referenceDisplayAllowed(doc)
           ? snakeMod.computePickMarkers(view.rows, uiState.snakeDraft, {
               sortKey: view.sortKey,
               sortDir: view.sortDir,
@@ -3647,13 +3649,21 @@
       options.onScopeChange?.(SCOPE_ATLAS);
     }
     let sharedMarkers = null;
+    function draftLimit() {
+      return uiState.boardRange === 500 || uiState.boardRange === 'all' ? 500 : 400;
+    }
     function draftRows(rows) {
       hydrateBoardPrefs();
       const authorized = viewBoardAllowed();
       const byId = new Map();
       if (authorized)
         for (const r of latestReference.doc.rows || []) {
-          if (r.espnId && Number.isInteger(r.displayRank) && r.displayRank > 0)
+          if (
+            r.espnId &&
+            Number.isInteger(r.displayRank) &&
+            r.displayRank > 0 &&
+            r.displayRank <= draftLimit()
+          )
             byId.set(String(r.espnId), r.displayRank);
         }
       return rows.map((r) => {
@@ -3662,9 +3672,10 @@
       });
     }
     function draftTools(rows) {
-      const size = viewBoardAllowed()
+      const maximum = viewBoardAllowed()
         ? Math.max(400, ...(latestReference.doc.rows || []).map((r) => Number(r.displayRank) || 0))
         : 400;
+      const size = Math.min(draftLimit(), maximum);
       const eligible = rows.filter((r) => r.displayRank != null);
       const ordered = uiState.sortKey === 'rank' && uiState.sortDir === 'asc';
       sharedMarkers =
@@ -3677,19 +3688,32 @@
           : null;
       if (refs.draftSetup && boardMod && snakeMod) {
         refs.draftSetup.hidden = false;
-        refs.draftSetup.innerHTML = boardMod.renderRailAndSettings({
-          snake: uiState.snakeDraft,
-          settingsOpen: uiState.draftSettingsOpen,
-          snakeError: uiState.snakeError,
-          rail: snakeMod.buildPickRail(uiState.snakeDraft, size),
-          boardNotice:
-            uiState.boardNotice ||
-            (!viewBoardAllowed()
-              ? '参考榜未就绪，选秀排名和签位线暂不可用'
-              : !ordered
-                ? '点击选秀模式恢复选秀顺序和签位线'
-                : ''),
-        });
+        const choices =
+          maximum > 400
+            ? '<div class="center-board-ranges" role="group" aria-label="选秀排名范围">' +
+              [400, 500]
+                .map(
+                  (n) =>
+                    `<button type="button" class="atlas-sub-pill center-range-pill" data-board-action="board-range" data-board-range="${n}" aria-pressed="${draftLimit() === n}">前 ${n}</button>`
+                )
+                .join('') +
+              '</div>'
+            : '';
+        refs.draftSetup.innerHTML =
+          choices +
+          boardMod.renderRailAndSettings({
+            snake: uiState.snakeDraft,
+            settingsOpen: uiState.draftSettingsOpen,
+            snakeError: uiState.snakeError,
+            rail: snakeMod.buildPickRail(uiState.snakeDraft, size),
+            boardNotice:
+              uiState.boardNotice ||
+              (!viewBoardAllowed()
+                ? '参考榜未就绪，选秀排名和签位线暂不可用'
+                : !ordered
+                  ? '点击选秀模式恢复选秀顺序和签位线'
+                  : ''),
+          });
       }
       if (refs.summary)
         refs.summary.textContent =
@@ -3722,7 +3746,7 @@
         if (panelHost) {
           panelHost.hidden = false;
           panelHost.innerHTML =
-            '<p class="center-recap-empty">选秀参考榜组件未能加载，请刷新重试。</p>';
+            '<p class="center-recap-empty">2026 选秀历史参考榜组件未能加载，请刷新重试。</p>';
         }
         return;
       }
@@ -3779,8 +3803,7 @@
       if (setupHost) {
         setupHost.hidden = false;
         setupHost.innerHTML =
-          latestReference.doc &&
-          (latestReference.doc.state === 'preview' || latestReference.doc.state === 'ok')
+          latestReference.doc && referenceDisplayAllowed(latestReference.doc)
             ? boardMod.renderRailAndSettings({
                 snake: uiState.snakeDraft,
                 settingsOpen: uiState.draftSettingsOpen,
@@ -3838,10 +3861,10 @@
       if (refs.summary) {
         refs.summary.textContent =
           view.rangeNotice.kind === 'user_selected_400'
-            ? '2026 选秀参考排名（历史存档）· 主动选择前 400 · 原榜共 400 条'
+            ? `2026 选秀历史参考榜（历史存档）· 主动选择前 400 · 原榜共 ${view.rankedTotal} 条`
             : view.rangeNotice.kind === 'insufficient_data'
-              ? `2026 选秀参考排名 · 数据不足（仅 ${view.rankedTotal} 条）`
-              : `2026 选秀参考排名 · ${view.rangeLabel}范围 · 筛选命中 ${view.rows.length} 人`;
+              ? `2026 选秀历史参考榜 · 数据不足（仅 ${view.rankedTotal} 条）`
+              : `2026 选秀历史参考榜 · ${view.rangeLabel}范围 · 筛选命中 ${view.rows.length} 人`;
       }
       if (refs.posTabs) {
         const inRangePool = latestBoardEnriched.filter(
@@ -3883,7 +3906,7 @@
       if (
         !boardAutoJumpDone &&
         initial.boardJumpFromUrl &&
-        ['preview', 'ok'].includes(latestReference.doc?.state)
+        referenceDisplayAllowed(latestReference.doc)
       ) {
         boardAutoJumpDone = true;
         const targetRound = uiState.snakeDraft.jump || 1;
@@ -3896,15 +3919,19 @@
 
     function latestBoardStatusText() {
       if (latestReference.status === 'error')
-        return '历史参考榜读取失败（可点击重试，不影响选秀复盘与图鉴）';
+        return '2026 选秀历史参考榜读取失败（可点击重试，不影响选秀复盘与图鉴）';
       if (latestReference.status !== 'ready' || !latestReference.doc)
-        return '正在读取 2026 历史参考榜…';
+        return '正在读取 2026 选秀历史参考榜…';
       const st = latestReference.doc.state;
+      if (st === 'approved')
+        return `2026 选秀历史参考榜 · 项目内部批准版本（仅限内部测试与受控验收）· ${latestReference.doc.availableCount ?? 0} 人`;
       if (st === 'preview')
-        return `本地隔离预览 · 2026 历史参考榜 ${latestReference.doc.availableCount ?? 0} 人（非正式发布，原存档标记未改动）`;
+        return `本地隔离预览 · 2026 选秀历史参考榜 ${latestReference.doc.availableCount ?? 0} 人（非正式发布）`;
       if (st === 'ok')
-        return `2026 历史参考榜正式数据已加载 · ${latestReference.doc.availableCount ?? 0} 人`;
-      return '2026 历史参考榜正式展示未开放（G2/G3 门禁空态，不跨年回填）';
+        return `2026 选秀历史参考榜已加载 · ${latestReference.doc.availableCount ?? 0} 人`;
+      if (latestReference.doc.reason === 'reference_approval_expired')
+        return '2026 选秀历史参考榜临时批准已到期，等待重新审核';
+      return '2026 选秀历史参考榜暂未开放展示';
     }
 
     function scrollBoardToRound(round, pick, exact) {
@@ -5166,12 +5193,7 @@
     function onScroll() {
       if (viewEnabled && !viewNameTipFromFocus) hideViewNameTip();
       if (uiState.scope === SCOPE_BOARD) {
-        if (
-          !boardMod ||
-          !latestReference.doc ||
-          !['preview', 'ok'].includes(latestReference.doc.state)
-        )
-          return;
+        if (!boardMod || !referenceDisplayAllowed(latestReference.doc)) return;
         if (uiState.boardLimit >= boardFilteredTotal) return;
         const docEl = root.document && root.document.documentElement;
         if (!docEl || !Number.isFinite(Number(root.innerHeight))) return;
