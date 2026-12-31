@@ -436,7 +436,7 @@ pm2 stop jffl-proxy jffl-proxy-tunnel
 - [x] **Task 1｜全站观测先行（零路由行为变更）**：新增 `src/common/network.py` 统一日志记录器（7 天 TTL、自动迁移旧 `logs/espn-network.jsonl` 并清理）与 `src.cli logs --network` 聚合统计，修正全局代理下 `route` 误报，为全站 6 处出站请求（含 `scheduler.py` 后台探针）接入 `logs/network-route.jsonl` 打点并补齐离线单测。
 - [x] **Task 2｜实时进度、下载速度与运维心跳**：改造 `nflverse.py` 实时字节进度（读块累加、瞬时/平均速率、ETA、活跃分片与路由标签）与 `espn/client.py` 路由进度、新增 `src/common/job_status.py` 与 `data/active-job.json` 运行态心跳、打通 `scheduler.py` / `sync_atlas.py` / `sync_pbp.py` / `deploy/live.py` 流式子进程心跳透传，并升级 `scripts/ops/status.sh`（支持 `--watch [秒]` 一键盯盘）、`sync-now.sh`、`deploy-*.sh`。
 - [x] **Task 3｜可控隧道重试与线上切换验收**：新增 `src/common/http_tunnel.py` 并在全站 6 处出站接入 `JFFL_TUNNEL_PROXY`（兼容旧 `JFFL_ESPN_FALLBACK_PROXY`）、按域名策略 `JFFL_NET_HOST_POLICY`、低速卡流检测（`30s / 8 KB/s`）与大文件切隧道限并发（默认 `workers=1`）；代码与离线单测已落地，待发版后将线上 `/etc/jffl/env.d/proxy.env` 从全局 `HTTPS_PROXY` 迁至 `JFFL_TUNNEL_PROXY` 并连续观察 2–3 天 `logs/network-route.jsonl` 真实数据。
-- [ ] **Task 4｜全站时间戳本地化（Locale / 时区自适应）**：升级 `preview-fusion/shared/utils.js` 统一本地化时间格式化与动态时区标签，替换首页/详情/图鉴/`/ops/`/`/intel/` 中的硬编码 `Asia/Shanghai` 与「北京时间」文案（保留 `longreport.cjs` 显式基准时区与 `--tz` 覆盖），同步支持 `src.cli logs` / `status.sh` 按 `TZ` 本地化展示并补充跨时区（含夏/冬令时）离线单测。
+- [x] **Task 4｜全站时间戳本地化（时区自适应 + 统一格式）**：升级 `preview-fusion/shared/utils.js` 提供统一 `YYYY/MM/DD HH:mm[:ss]` 格式化与动态时区标签（`?tz=` / `localStorage` / 浏览器时区自动换算），替换首页/详情/双轨检查点表/图鉴/`/ops/`（含实时日志与消息内 ISO 时间戳）/`/intel/` 中的硬编码 `Asia/Shanghai` 与「北京时间」文案（保留 `longreport.cjs` 显式基准时区与 `--tz` 覆盖）；新增 `src/common/time_fmt.py` 支持 `src.cli logs`（含 `--auto-sync`）与 `scripts/ops/status.sh` 按 `TZ` / `--tz` 自动转换时间并补齐跨时区（含夏/冬令时）离线单测。
 
 ### Phase 3 全仓库定期盘点与代码质量重构（待实施）
 

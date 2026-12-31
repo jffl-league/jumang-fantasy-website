@@ -11,6 +11,7 @@
         (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
       ));
   const stamp = u.stamp || ((v) => String(v || ''));
+  const tzLabel = u.tzLabel || (() => '本地时间');
   const avatar =
     u.avatar || ((_url, name) => `<span>${esc(String(name || '').slice(0, 1))}</span>`);
   const images = u.images || (() => {});
@@ -149,7 +150,7 @@
     const statusEl = $('#model-status');
     if (statusEl) {
       statusEl.textContent = ready
-        ? `JFFL 模型估计 · 数据截至 ${stamp(model.sourceAsOf)}（北京时间）。概率为估计值；席位锁定与出局另按战绩边界判断。`
+        ? `JFFL 模型估计 · 数据截至 ${stamp(model.sourceAsOf)}（${tzLabel(model.sourceAsOf)}）。概率为估计值；席位锁定与出局另按战绩边界判断。`
         : '概率暂不可用：' + (model?.reason || '等待完整数据');
     }
     const detailsEl = $('#model-details');
@@ -157,7 +158,7 @@
     if (ready && $('#model-run-note')) {
       const exact = model.method === 'exact-enumeration';
       $('#model-run-note').textContent =
-        `每次更新共${exact ? '精确枚举' : '抽样模拟'} ${model.simulations.toLocaleString()} 个全联盟赛季结局，所有球队共享这批结局。当前保留 ${model.completedGames} 场已结算赛果，推演 ${model.remainingGames} 场未结算对局。计算时间：${stamp(model.computedAt)}（北京时间）。${exact ? '精确枚举无抽样误差；' : '抽样误差的近似95%范围最大约 ±' + model.maxMonteCarlo95HalfWidth + ' 个百分点；'}不包含模型本身的预测误差。${model.partialWeek ? '本周已有比赛数据，尚未结算的 Fantasy 对局按胜负两种结局推演，并非实时胜率。' : ''}`;
+        `每次更新共${exact ? '精确枚举' : '抽样模拟'} ${model.simulations.toLocaleString()} 个全联盟赛季结局，所有球队共享这批结局。当前保留 ${model.completedGames} 场已结算赛果，推演 ${model.remainingGames} 场未结算对局。计算时间：${stamp(model.computedAt)}（${tzLabel(model.computedAt)}）。${exact ? '精确枚举无抽样误差；' : '抽样误差的近似95%范围最大约 ±' + model.maxMonteCarlo95HalfWidth + ' 个百分点；'}不包含模型本身的预测误差。${model.partialWeek ? '本周已有比赛数据，尚未结算的 Fantasy 对局按胜负两种结局推演，并非实时胜率。' : ''}`;
     }
   }
 

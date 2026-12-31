@@ -182,7 +182,7 @@ def build_league_recap(
     )
     if draft_type == "SNAKE":
         time_note = (
-            f"开选时间取自原 draftSettings.date（timestamp {raw_start_ms}，UTC）；页面同时显示 UTC 与 UTC+8"
+            f"开选时间取自原 draftSettings.date（timestamp {raw_start_ms}，UTC）；页面同时显示 UTC 与本地时间"
             if raw_start_ms is not None
             else "原记录缺少 draftSettings.date，开选时间不可考，不推算"
         )

@@ -10,18 +10,196 @@
 
   const fixed = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(2) : '—');
 
-  const stamp = (v) =>
-    v
-      ? new Intl.DateTimeFormat('zh-CN', {
-          timeZone: 'Asia/Shanghai',
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        }).format(new Date(v))
-      : '未提供';
+  /**
+   * Validate an IANA timezone string via Intl.DateTimeFormat.
+   * @param {unknown} tz
+   * @returns {boolean}
+   */
+  function isValidTimeZone(tz) {
+    if (typeof tz !== 'string') return false;
+    const trimmed = tz.trim();
+    if (!trimmed) return false;
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: trimmed }).format(new Date(0));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Resolve the active display timezone:
+   * explicit > global JFFL_FORCE_TZ > URL ?tz= > localStorage('jfflTimeZone') > browser/system TZ > Asia/Shanghai.
+   * @param {string=} explicitTz
+   * @returns {string}
+   */
+  function resolveTimeZone(explicitTz) {
+    if (isValidTimeZone(explicitTz)) return String(explicitTz).trim();
+    if (isValidTimeZone(root.JFFL_FORCE_TZ)) return String(root.JFFL_FORCE_TZ).trim();
+    try {
+      const qTz = new URLSearchParams(root.location?.search || '').get('tz');
+      if (isValidTimeZone(qTz)) return String(qTz).trim();
+    } catch {
+      /* ignore */
+    }
+    try {
+      const saved = root.localStorage?.getItem('jfflTimeZone');
+      if (isValidTimeZone(saved)) return String(saved).trim();
+    } catch {
+      /* ignore */
+    }
+    try {
+      const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (isValidTimeZone(detected)) return detected;
+    } catch {
+      /* ignore */
+    }
+    return 'Asia/Shanghai';
+  }
+
+  /**
+   * Extract normalized 24-hour date/time components in a given IANA timezone.
+   * @param {Date} date
+   * @param {string} timeZone
+   * @returns {{ year: string, month: string, day: string, hour: string, minute: string, second: string, weekday: string }}
+   */
+  function getDatePartsInTimeZone(date, timeZone) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      weekday: 'short',
+      hourCycle: 'h23',
+    }).formatToParts(date);
+    /** @type {Record<string, string>} */
+    const map = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') map[part.type] = part.value;
+    }
+    const rawHour = map.hour || '00';
+    const hour = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+    return {
+      year: map.year || '0000',
+      month: (map.month || '01').padStart(2, '0'),
+      day: (map.day || '01').padStart(2, '0'),
+      hour,
+      minute: (map.minute || '00').padStart(2, '0'),
+      second: (map.second || '00').padStart(2, '0'),
+      weekday: map.weekday || 'Sun',
+    };
+  }
+
+  /**
+   * Compute UTC offset label (e.g. 'UTC', 'UTC+8', 'UTC-8', 'UTC+5:30') at a specific instant.
+   * @param {Date} date
+   * @param {string} timeZone
+   * @returns {string}
+   */
+  function formatUtcOffset(date, timeZone) {
+    const p = getDatePartsInTimeZone(date, timeZone);
+    const asUtcMs = Date.UTC(
+      Number(p.year),
+      Number(p.month) - 1,
+      Number(p.day),
+      Number(p.hour),
+      Number(p.minute),
+      Number(p.second)
+    );
+    const actualUtcMs = Date.UTC(
+      date.getUTCFullYear(),
+      date.getUTCMonth(),
+      date.getUTCDate(),
+      date.getUTCHours(),
+      date.getUTCMinutes(),
+      date.getUTCSeconds()
+    );
+    const diffMin = Math.round((asUtcMs - actualUtcMs) / 60000);
+    if (diffMin === 0) return 'UTC';
+    const sign = diffMin > 0 ? '+' : '-';
+    const absMin = Math.abs(diffMin);
+    const hh = Math.floor(absMin / 60);
+    const mm = absMin % 60;
+    return mm ? `UTC${sign}${hh}:${String(mm).padStart(2, '0')}` : `UTC${sign}${hh}`;
+  }
+
+  /**
+   * Parse a timestamp input into a valid Date or null.
+   * @param {unknown} value
+   * @returns {Date | null}
+   */
+  function parseValidDate(value) {
+    if (!value) return null;
+    const d = value instanceof Date ? value : new Date(/** @type {string | number} */ (value));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  /**
+   * Return timezone metadata and display labels for the given instant / timezone override.
+   * @param {{ date?: unknown, timeZone?: string }=} opts
+   * @returns {{ timeZone: string, offset: string, shortLabel: string, displayLabel: string }}
+   */
+  function getLocalTimeZoneInfo(opts = {}) {
+    const tz = resolveTimeZone(opts.timeZone);
+    const d = parseValidDate(opts.date) || new Date();
+    const offset = formatUtcOffset(d, tz);
+    const displayLabel = tz === 'UTC' || tz === 'Etc/UTC' ? 'UTC' : `${tz} (${offset})`;
+    return {
+      timeZone: tz,
+      offset,
+      shortLabel: offset,
+      displayLabel,
+    };
+  }
+
+  /**
+   * Format an ISO/Date timestamp into unified 'YYYY/MM/DD HH:mm' (or with seconds / without year / with TZ).
+   * @param {unknown} iso
+   * @param {{ timeZone?: string, seconds?: boolean, includeYear?: boolean, includeTz?: boolean, fallback?: string }=} opts
+   * @returns {string}
+   */
+  function formatLocalStamp(iso, opts = {}) {
+    const fallback = opts.fallback !== undefined ? opts.fallback : '未提供';
+    const d = parseValidDate(iso);
+    if (!d) return fallback;
+    const tz = resolveTimeZone(opts.timeZone);
+    const p = getDatePartsInTimeZone(d, tz);
+    const datePart =
+      opts.includeYear === false ? `${p.month}/${p.day}` : `${p.year}/${p.month}/${p.day}`;
+    const timePart = opts.seconds ? `${p.hour}:${p.minute}:${p.second}` : `${p.hour}:${p.minute}`;
+    const base = `${datePart} ${timePart}`;
+    return opts.includeTz ? `${base} ${formatUtcOffset(d, tz)}` : base;
+  }
+
+  /**
+   * Short offset label (e.g. 'UTC-8', 'UTC+8', 'UTC') for a given instant.
+   * @param {unknown=} dateOrIso
+   * @param {string=} explicitTz
+   * @returns {string}
+   */
+  function tzLabel(dateOrIso, explicitTz) {
+    return getLocalTimeZoneInfo({ date: dateOrIso, timeZone: explicitTz }).shortLabel;
+  }
+
+  /**
+   * Full timezone display label (e.g. 'America/Los_Angeles (UTC-8)') for a given instant.
+   * @param {unknown=} dateOrIso
+   * @param {string=} explicitTz
+   * @returns {string}
+   */
+  function tzDisplay(dateOrIso, explicitTz) {
+    return getLocalTimeZoneInfo({ date: dateOrIso, timeZone: explicitTz }).displayLabel;
+  }
+
+  /**
+   * @param {unknown} v
+   * @param {{ timeZone?: string, seconds?: boolean, includeYear?: boolean, includeTz?: boolean, fallback?: string }=} opts
+   * @returns {string}
+   */
+  const stamp = (v, opts) => formatLocalStamp(v, { fallback: '未提供', ...(opts || {}) });
 
   function debounce(fn, waitMs) {
     let timer = null;
@@ -172,6 +350,14 @@
     esc,
     fixed,
     stamp,
+    isValidTimeZone,
+    resolveTimeZone,
+    getDatePartsInTimeZone,
+    formatUtcOffset,
+    getLocalTimeZoneInfo,
+    formatLocalStamp,
+    tzLabel,
+    tzDisplay,
     debounce,
     edgeApiEnabled,
     seedEnabled,

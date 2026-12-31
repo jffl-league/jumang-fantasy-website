@@ -513,17 +513,29 @@ def _percentile(sorted_vals: Sequence[float], pct: float) -> float | None:
     return round(sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * frac, 2)
 
 
-def summarize_network_events(events: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """纯函数：按 host×route 与北京时间小时聚合网络路由统计。"""
+def summarize_network_events(
+    events: Sequence[dict[str, Any]],
+    *,
+    tz: Any = None,
+    tz_label: str | None = None,
+) -> dict[str, Any]:
+    """纯函数：按 host×route 与展示时区小时（同时保留 byHourBjt 兼容字段）聚合网络路由统计。"""
+    from src.common.time_fmt import parse_iso_timestamp, resolve_display_tz
+
+    resolved_tz, resolved_label, _ = resolve_display_tz()
+    target_tz = tz if tz is not None else resolved_tz
+    label = tz_label or resolved_label
+
     groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-    hourly: dict[int, dict[str, int]] = {}
+    hourly_bjt: dict[int, dict[str, int]] = {}
+    hourly_local: dict[int, dict[str, int]] = {}
     for ev in events:
         h = str(ev.get("host") or "unknown")
         r = str(ev.get("finalRoute") or "unknown")
         groups[(h, r)].append(ev)
         hr_raw = ev.get("hourBjt")
         if isinstance(hr_raw, int) and 0 <= hr_raw <= 23:
-            bucket = hourly.setdefault(
+            bucket = hourly_bjt.setdefault(
                 hr_raw,
                 {
                     "hourBjt": hr_raw,
@@ -540,6 +552,27 @@ def summarize_network_events(events: Sequence[dict[str, Any]]) -> dict[str, Any]
                 bucket["failed"] += 1
             if ev.get("switchedToTunnel"):
                 bucket["switchedToTunnel"] += 1
+
+        ev_dt = parse_iso_timestamp(ev.get("atUtc") or ev.get("atBjt"))
+        hr_local = ev_dt.astimezone(target_tz).hour if ev_dt is not None else hr_raw
+        if isinstance(hr_local, int) and 0 <= hr_local <= 23:
+            l_bucket = hourly_local.setdefault(
+                hr_local,
+                {
+                    "hour": hr_local,
+                    "total": 0,
+                    "directFailed": 0,
+                    "failed": 0,
+                    "switchedToTunnel": 0,
+                },
+            )
+            l_bucket["total"] += 1
+            if ev.get("directFailed"):
+                l_bucket["directFailed"] += 1
+            if str(ev.get("outcome") or "") not in OK_OUTCOMES:
+                l_bucket["failed"] += 1
+            if ev.get("switchedToTunnel"):
+                l_bucket["switchedToTunnel"] += 1
 
     routes_summary: list[dict[str, Any]] = []
     for host, route in sorted(groups):
@@ -590,8 +623,10 @@ def summarize_network_events(events: Sequence[dict[str, Any]]) -> dict[str, Any]
 
     return {
         "totalEvents": len(events),
+        "displayTz": label,
         "byRoute": routes_summary,
-        "byHourBjt": [hourly[h] for h in sorted(hourly)],
+        "byHour": [hourly_local[h] for h in sorted(hourly_local)],
+        "byHourBjt": [hourly_bjt[h] for h in sorted(hourly_bjt)],
     }
 
 
@@ -628,39 +663,59 @@ def format_network_summary_table(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def format_network_hourly_table(summary: dict[str, Any]) -> str:
-    """将按北京时间小时分布的统计格式化为终端表格。"""
-    hourly = summary.get("byHourBjt") or []
+def format_network_hourly_table(
+    summary: dict[str, Any],
+    *,
+    tz_label: str | None = None,
+) -> str:
+    """将按展示时区小时分布的统计格式化为终端表格。"""
+    hourly = summary.get("byHour") or summary.get("byHourBjt") or []
     if not hourly:
         return "暂无分时段记录。"
-    header = f"{'时段(BJT)':<10} {'总次数':>6} {'失败':>6} {'直连失败':>8} {'切隧道':>6}"
-    lines = [header, "-" * 42]
+    label = tz_label or str(summary.get("displayTz") or "BJT")
+    header = f"{f'时段({label})':<12} {'总次数':>6} {'失败':>6} {'直连失败':>8} {'切隧道':>6}"
+    lines = [header, "-" * len(header)]
     for h in hourly:
+        hr = h.get("hour", h.get("hourBjt", 0))
         lines.append(
-            f"{h['hourBjt']:02d}:00      {h['total']:>6} {h['failed']:>6} "
+            f"{int(hr):02d}:00        {h['total']:>6} {h['failed']:>6} "
             f"{h['directFailed']:>8} {h['switchedToTunnel']:>6}"
         )
     return "\n".join(lines)
 
 
-def format_network_raw_table(events: Sequence[dict[str, Any]]) -> str:
-    """将明细网络事件格式化为终端表格。"""
+def format_network_raw_table(
+    events: Sequence[dict[str, Any]],
+    *,
+    tz: Any = None,
+    tz_label: str | None = None,
+) -> str:
+    """将明细网络事件格式化为终端表格（默认按当前 shell TZ/系统时区转换）。"""
     if not events:
         return "暂无网络路由日志记录。"
+    from src.common.time_fmt import format_local_timestamp, resolve_display_tz
+
+    resolved_tz, resolved_label, _ = resolve_display_tz()
+    target_tz = tz if tz is not None else resolved_tz
+    label = tz_label or resolved_label
     header = (
-        f"{'时间(BJT)':<20} {'模块':<21} {'Host':<30} {'路由':<14} "
+        f"{f'时间({label})':<22} {'模块':<21} {'Host':<30} {'路由':<14} "
         f"{'结果':<13} {'耗时':>7} {'流量':>9} {'KB/s':>7} {'切换'}"
     )
     lines = [header, "-" * len(header)]
     for ev in events:
-        ts = str(ev.get("atBjt") or "-")[:19]
+        ts = format_local_timestamp(
+            ev.get("atUtc") or ev.get("atBjt"),
+            tz=target_tz,
+            include_seconds=True,
+        )
         dur = (
             f"{ev['durationSec']:.2f}s" if isinstance(ev.get("durationSec"), (int, float)) else "-"
         )
         spd = f"{ev['speedKBps']:.1f}" if isinstance(ev.get("speedKBps"), (int, float)) else "-"
         sw = "Y" if ev.get("switchedToTunnel") else "-"
         lines.append(
-            f"{ts:<20} {str(ev.get('module') or '-')[:21]:<21} "
+            f"{ts:<22} {str(ev.get('module') or '-')[:21]:<21} "
             f"{str(ev.get('host') or '-')[:30]:<30} {str(ev.get('finalRoute') or '-')[:14]:<14} "
             f"{str(ev.get('outcome') or '-')[:13]:<13} {dur:>7} "
             f"{_fmt_bytes_short(ev.get('bytes')):>9} {spd:>7} {sw}"

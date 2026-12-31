@@ -87,14 +87,79 @@
     return `$${formatNumber(num)}`;
   }
 
-  function formatUtcWithOffset(iso) {
+  function formatUtcWithOffset(iso, opts = {}) {
     if (!iso) return '—';
     const date = new Date(String(iso));
     if (Number.isNaN(date.getTime())) return '—';
     const pad = (n) => String(n).padStart(2, '0');
-    const utc = `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
-    const cst = new Date(date.getTime() + 8 * 3600 * 1000);
-    const local = `${cst.getUTCFullYear()}-${pad(cst.getUTCMonth() + 1)}-${pad(cst.getUTCDate())} ${pad(cst.getUTCHours())}:${pad(cst.getUTCMinutes())} UTC+8`;
+    const utc = `${date.getUTCFullYear()}/${pad(date.getUTCMonth() + 1)}/${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
+    const utils = root.JFFLUtils;
+    let local = '';
+    let offset = 'UTC';
+    if (utils?.formatLocalStamp && utils?.tzLabel) {
+      local = utils.formatLocalStamp(date, {
+        timeZone: opts.timeZone,
+        includeTz: true,
+        fallback: '—',
+      });
+      offset = utils.tzLabel(date, opts.timeZone);
+    } else {
+      let tz = opts.timeZone;
+      if (!tz) {
+        try {
+          tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        } catch {
+          tz = 'Asia/Shanghai';
+        }
+      }
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hourCycle: 'h23',
+        }).formatToParts(date);
+        const map = {};
+        for (const part of parts) {
+          if (part.type !== 'literal') map[part.type] = part.value;
+        }
+        const hh = map.hour === '24' ? '00' : (map.hour || '00').padStart(2, '0');
+        const asUtc = Date.UTC(
+          Number(map.year),
+          Number(map.month) - 1,
+          Number(map.day),
+          Number(hh),
+          Number(map.minute),
+          Number(map.second)
+        );
+        const realUtc = Date.UTC(
+          date.getUTCFullYear(),
+          date.getUTCMonth(),
+          date.getUTCDate(),
+          date.getUTCHours(),
+          date.getUTCMinutes(),
+          date.getUTCSeconds()
+        );
+        const diffMin = Math.round((asUtc - realUtc) / 60000);
+        if (diffMin === 0) {
+          offset = 'UTC';
+        } else {
+          const sign = diffMin > 0 ? '+' : '-';
+          const absMin = Math.abs(diffMin);
+          const oh = Math.floor(absMin / 60);
+          const om = absMin % 60;
+          offset = `UTC${sign}${oh}${om ? ':' + pad(om) : ''}`;
+        }
+        local = `${map.year}/${pad(map.month)}/${pad(map.day)} ${hh}:${pad(map.minute)} ${offset}`;
+      } catch {
+        offset = 'UTC';
+      }
+    }
+    if (offset === 'UTC' || !local) return utc;
     return `${utc}（${local}）`;
   }
 

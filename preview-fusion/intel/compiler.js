@@ -76,6 +76,83 @@
     return `${b.getUTCFullYear()}-${p2(b.getUTCMonth() + 1)}-${p2(b.getUTCDate())} ${p2(b.getUTCHours())}:${p2(b.getUTCMinutes())} BJT`;
   }
 
+  function formatLocalStamp(isoStr, opts = {}) {
+    if (!isoStr) return '未知时间';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return String(isoStr);
+    const p2 = (n) => String(n).padStart(2, '0');
+    const utcStr = `${d.getUTCFullYear()}/${p2(d.getUTCMonth() + 1)}/${p2(d.getUTCDate())} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+    const utils = root.JFFLUtils;
+    let localMain = `${utcStr} UTC`;
+    let offset = 'UTC';
+    if (utils?.formatLocalStamp && utils?.tzLabel) {
+      localMain = utils.formatLocalStamp(d, {
+        timeZone: opts.timeZone,
+        includeTz: true,
+        fallback: '未知时间',
+      });
+      offset = utils.tzLabel(d, opts.timeZone);
+    } else {
+      let tz = opts.timeZone;
+      if (!tz) {
+        try {
+          tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        } catch {
+          tz = 'Asia/Shanghai';
+        }
+      }
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hourCycle: 'h23',
+        }).formatToParts(d);
+        const map = {};
+        for (const part of parts) {
+          if (part.type !== 'literal') map[part.type] = part.value;
+        }
+        const hh = map.hour === '24' ? '00' : (map.hour || '00').padStart(2, '0');
+        const asUtc = Date.UTC(
+          Number(map.year),
+          Number(map.month) - 1,
+          Number(map.day),
+          Number(hh),
+          Number(map.minute),
+          Number(map.second)
+        );
+        const realUtc = Date.UTC(
+          d.getUTCFullYear(),
+          d.getUTCMonth(),
+          d.getUTCDate(),
+          d.getUTCHours(),
+          d.getUTCMinutes(),
+          d.getUTCSeconds()
+        );
+        const diffMin = Math.round((asUtc - realUtc) / 60000);
+        if (diffMin === 0) {
+          offset = 'UTC';
+        } else {
+          const sign = diffMin > 0 ? '+' : '-';
+          const absMin = Math.abs(diffMin);
+          const oh = Math.floor(absMin / 60);
+          const om = absMin % 60;
+          offset = `UTC${sign}${oh}${om ? ':' + p2(om) : ''}`;
+        }
+        localMain = `${map.year}/${p2(map.month)}/${p2(map.day)} ${hh}:${p2(map.minute)} ${offset}`;
+      } catch {
+        localMain = `${utcStr} UTC`;
+        offset = 'UTC';
+      }
+    }
+    if (offset === 'UTC') return localMain;
+    return `${localMain} (${utcStr} UTC)`;
+  }
+
   function utf8Bytes(str) {
     if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str).length;
     return unescape(encodeURIComponent(str)).length;
@@ -110,6 +187,7 @@
     byeDoc,
     scoringRules,
     scoringSource,
+    timeZone,
   }) {
     const slug = String(leagueEntry?.slug || 'elite');
     const shortName = String(leagueEntry?.shortName || leagueDoc?.leagueName || slug);
@@ -118,6 +196,7 @@
     const phase = String(leagueDoc?.phase || 'current');
     const syncedAtRaw = leagueDoc?.syncedAt || leagueDoc?.lastSync?.syncedAt || '';
     const syncedAtBjt = formatBjtStamp(syncedAtRaw);
+    const syncedAtLocal = formatLocalStamp(syncedAtRaw, { timeZone });
     const rosterSlots = Array.isArray(leagueEntry?.rules?.rosterSlots)
       ? leagueEntry.rules.rosterSlots
       : [];
@@ -258,6 +337,7 @@
       phase,
       syncedAtRaw,
       syncedAtBjt,
+      syncedAtLocal,
       rosterSlots,
       leagueFormat,
       scoringRules: scoringRules || {},
@@ -459,7 +539,7 @@
       `# JFFL AI Fact Pack | ${facts.slug} | ${facts.season} W${facts.week} (${facts.phase}) | Mode=${mode === 'preset' ? `A(${presetId})` : 'B(custom)'}`
     );
     out.push(
-      `> **⚠️ 数据快照时间：${facts.syncedAtBjt}（非实时自由池，临场伤病、最新签人与 Waiver 变动请以 ESPN 实时页面为准）**`
+      `> **⚠️ 数据快照时间：${facts.syncedAtLocal || facts.syncedAtBjt}（非实时自由池，临场伤病、最新签人与 Waiver 变动请以 ESPN 实时页面为准）**`
     );
     out.push('');
     out.push('## 0. Glossary & Scope');
@@ -567,6 +647,7 @@
     normalizePos,
     buildByeMap,
     formatBjtStamp,
+    formatLocalStamp,
     estimateTokens,
     buildLeagueFacts,
     compileIntelMarkdown,

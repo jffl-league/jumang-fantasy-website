@@ -226,7 +226,8 @@
     const counts = db.counts || {};
 
     const nextTarget = sched.nextCheckAtUtc || null;
-    const nextBjt = nextTarget ? Fmt.formatBjt(nextTarget) : '暂无计划';
+    const nextLocal = nextTarget ? Fmt.formatLocal(nextTarget) : '暂无计划';
+    const nextTz = nextTarget ? Fmt.getTimeZoneLabel({ date: nextTarget }) : '';
     const nextCountdown = nextTarget ? Fmt.formatCountdown(nextTarget) : '—';
 
     box.innerHTML = `
@@ -243,7 +244,7 @@
       <article class="ops-kpi">
         <div class="ops-kpi-label">下次探针检查</div>
         <div class="ops-kpi-value ops-mono" data-live-countdown="${esc(nextTarget || '')}">${esc(nextCountdown)}</div>
-        <div class="ops-kpi-meta">${esc(nextBjt)}${nextTarget ? ' (BJT)' : ''}</div>
+        <div class="ops-kpi-meta">${esc(nextLocal)}${nextTarget ? ` (${esc(nextTz)})` : ''}</div>
       </article>
       <article class="ops-kpi">
         <div class="ops-kpi-label">数据库 / 图鉴 / 缓存</div>
@@ -293,8 +294,8 @@
           <dd class="ops-mono">${esc(sched.targetGameday || '—')}</dd>
         </div>
         <div>
-          <dt>下次探针 (BJT)</dt>
-          <dd class="ops-mono">${esc(Fmt.formatBjt(sched.nextCheckAtUtc))}</dd>
+          <dt>下次探针 (${esc(Fmt.getTimeZoneLabel({ date: sched.nextCheckAtUtc }))})</dt>
+          <dd class="ops-mono">${esc(Fmt.formatLocal(sched.nextCheckAtUtc))}</dd>
         </div>
         <div>
           <dt>退避重试计数</dt>
@@ -302,7 +303,7 @@
         </div>
         <div>
           <dt>熔断 / 冷却</dt>
-          <dd>${sched.cooldownReason ? `${badgeHtml(sched.cooldownReason, 'error')} ${sched.cooldownUntilUtc ? `<span class="ops-mono">${esc(Fmt.formatBjt(sched.cooldownUntilUtc))}</span>` : '<span class="ops-muted">待更新配置</span>'}` : '无'}</dd>
+          <dd>${sched.cooldownReason ? `${badgeHtml(sched.cooldownReason, 'error')} ${sched.cooldownUntilUtc ? `<span class="ops-mono">${esc(Fmt.formatLocal(sched.cooldownUntilUtc))}</span>` : '<span class="ops-muted">待更新配置</span>'}` : '无'}</dd>
         </div>
         <div>
           <dt>最近已同步比赛日</dt>
@@ -314,7 +315,7 @@
         </div>
         <div>
           <dt>最近一次执行</dt>
-          <dd>${sched.lastRunAtUtc ? `<span class="ops-mono">${esc(Fmt.formatBjt(sched.lastRunAtUtc))}</span> · <span data-live-relative="${esc(sched.lastRunAtUtc)}">${esc(Fmt.formatRelativeTime(sched.lastRunAtUtc))}</span>` : '—'} ${lastRunStatus ? badgeHtml(lastRunStatus.label, lastRunStatus.tone) : ''}</dd>
+          <dd>${sched.lastRunAtUtc ? `<span class="ops-mono">${esc(Fmt.formatLocal(sched.lastRunAtUtc))}</span> · <span data-live-relative="${esc(sched.lastRunAtUtc)}">${esc(Fmt.formatRelativeTime(sched.lastRunAtUtc))}</span>` : '—'} ${lastRunStatus ? badgeHtml(lastRunStatus.label, lastRunStatus.tone) : ''}</dd>
         </div>
         <div>
           <dt>上游 PBP ETag</dt>
@@ -344,7 +345,7 @@
             <strong>${esc(l.name || l.slug)}</strong>
             <span class="ops-badge ops-tone-ok">S${esc(l.season)} · W${esc(l.week)}</span>
           </div>
-          <div class="ops-mini-meta ops-mono">${esc(Fmt.formatBjt(l.updatedAt))}</div>
+          <div class="ops-mini-meta ops-mono">${esc(Fmt.formatLocal(l.updatedAt))}</div>
           <div class="ops-mini-sub" data-live-relative="${esc(l.updatedAt || '')}">${esc(Fmt.formatRelativeTime(l.updatedAt))}</div>
         </div>`
           )
@@ -358,7 +359,7 @@
         <tr>
           <td class="ops-mono">${esc(f.name)}</td>
           <td class="ops-num ops-mono">${esc(Fmt.formatBytes(f.sizeBytes))}</td>
-          <td class="ops-mono">${esc(Fmt.formatBjt(f.updatedAtUtc))}</td>
+          <td class="ops-mono">${esc(Fmt.formatLocal(f.updatedAtUtc))}</td>
         </tr>`
           )
           .join('')
@@ -376,7 +377,7 @@
             ${badgeHtml(db.ready ? `WAL · ${Fmt.formatBytes(db.sizeBytes)}` : '未就绪', db.ready ? 'ok' : 'error')}
           </div>
           <div class="ops-mini-meta">文档 ${esc(counts.league_documents ?? 0)} · 历史快照 ${esc(counts.league_snapshots ?? 0)} · 运行记录 ${esc(counts.sync_runs ?? 0)}</div>
-          <div class="ops-mini-sub">最近入库：${esc(Fmt.formatBjt(db.lastIngestAt))}</div>
+          <div class="ops-mini-sub">最近入库：${esc(Fmt.formatLocal(db.lastIngestAt))}</div>
         </div>
         <div class="ops-mini-card">
           <div class="ops-mini-top">
@@ -392,7 +393,7 @@
       <div class="ops-table-wrap">
         <table class="ops-table">
           <thead>
-            <tr><th>文件名</th><th class="ops-num">大小</th><th>更新时间 (BJT)</th></tr>
+            <tr><th>文件名</th><th class="ops-num">大小</th><th>更新时间 (${esc(Fmt.getTimeZoneLabel())})</th></tr>
           </thead>
           <tbody>${cacheRows}</tbody>
         </table>
@@ -468,7 +469,7 @@
 
         return `
           <tr>
-            <td class="ops-mono">${esc(Fmt.formatBjt(r.startedAt))}</td>
+            <td class="ops-mono">${esc(Fmt.formatLocal(r.startedAt))}</td>
             <td><span class="ops-badge ops-tone-muted">${esc(r.league || 'all')}</span></td>
             <td class="ops-mono">${esc(r.trigger || '—')}</td>
             <td class="ops-mono">${esc(r.checkpoint || '—')} <span class="ops-muted">(${esc(drift)})</span></td>
@@ -500,7 +501,7 @@
 
     if (metaEl && state.logs) {
       metaEl.textContent = state.logs.exists
-        ? `${state.logs.fileName} · ${Fmt.formatBytes(state.logs.sizeBytes)} · 最近写入 ${Fmt.formatBjt(state.logs.updatedAtUtc)} · 匹配 ${state.logs.matched} 条`
+        ? `${state.logs.fileName} · ${Fmt.formatBytes(state.logs.sizeBytes)} · 最近写入 ${Fmt.formatLocal(state.logs.updatedAtUtc)} (${Fmt.getTimeZoneLabel({ date: state.logs.updatedAtUtc })}) · 匹配 ${state.logs.matched} 条`
         : `未找到日志文件 ${state.logs.fileName || 'auto-sync.log'}（prod 开启自动调度后自动生成）`;
     }
 
@@ -520,12 +521,13 @@
         const lvl = String(entry.level || 'RAW').toUpperCase();
         const tone =
           lvl === 'ERROR' ? 'error' : lvl === 'WARN' ? 'warn' : lvl === 'INFO' ? 'info' : 'raw';
-        const ts = entry.bjt || entry.utc || '';
+        const ts = Fmt.formatLogEntryTime(entry);
+        const msg = Fmt.localizeLogMessage(entry.message ?? entry.raw ?? '');
         return `
           <div class="ops-log-row ops-log-${tone}">
             ${ts ? `<span class="ops-log-ts">${esc(ts)}</span>` : ''}
             <span class="ops-log-lvl">${esc(lvl)}</span>
-            <span class="ops-log-msg">${esc(entry.message ?? entry.raw ?? '')}</span>
+            <span class="ops-log-msg">${esc(msg)}</span>
           </div>`;
       })
       .join('');
@@ -646,13 +648,24 @@
       state.overview = ovRes.data;
       state.logs = logRes.data;
       showDashboard();
+      const eyebrowEl = $('#ops-tz-eyebrow');
+      if (eyebrowEl) {
+        eyebrowEl.textContent = `SYSTEM OBSERVABILITY · ${Fmt.getTimeZoneDisplay({ date: state.overview?.generatedAtUtc })}`;
+      }
+      const runsTimeTh = $('#ops-runs-time-th');
+      if (runsTimeTh) {
+        runsTimeTh.textContent = `开始时间 (${Fmt.getTimeZoneLabel({ date: state.overview?.generatedAtUtc })})`;
+      }
       renderKpis(state.overview);
       renderScheduler(state.overview);
       renderFreshness(state.overview);
       renderHealth();
       renderRuns(state.overview);
       renderLogs();
-      setStatusText(`最近刷新：${Fmt.formatBjt(state.overview?.generatedAtUtc)} (BJT)`, 'ok');
+      setStatusText(
+        `最近刷新：${Fmt.formatLocal(state.overview?.generatedAtUtc)} (${Fmt.getTimeZoneLabel({ date: state.overview?.generatedAtUtc })})`,
+        'ok'
+      );
     } catch (err) {
       const isTimeout = Boolean(err && typeof err === 'object' && err.name === 'AbortError');
       reportFailure(

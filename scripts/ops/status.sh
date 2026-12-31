@@ -11,11 +11,45 @@ ACTIVE_JOB_FILE="${JFFL_ACTIVE_JOB_FILE:-$JFFL_ROOT/data/active-job.json}"
 
 WATCH_MODE="false"
 WATCH_INTERVAL="3"
-if [ "${1:-}" = "--watch" ]; then
-  WATCH_MODE="true"
-  if [ -n "${2:-}" ]; then
-    WATCH_INTERVAL="$2"
-  fi
+OPT_TZ=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --watch)
+      WATCH_MODE="true"
+      shift
+      if [ "$#" -gt 0 ] && [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        WATCH_INTERVAL="$1"
+        shift
+      fi
+      ;;
+    --tz)
+      if [ "$#" -gt 1 ]; then
+        OPT_TZ="$2"
+        shift 2
+      else
+        shift
+      fi
+      ;;
+    --tz=*)
+      OPT_TZ="${1#--tz=}"
+      shift
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+
+if [ -n "$OPT_TZ" ]; then
+  export TZ="$OPT_TZ"
+fi
+
+DISPLAY_TZ_LABEL=""
+if [ -x "$JFFL_PYTHON" ]; then
+  DISPLAY_TZ_LABEL="$(PYTHONPATH="$JFFL_ROOT" "$JFFL_PYTHON" -c 'from src.common.time_fmt import resolve_display_tz; print(resolve_display_tz()[2])' 2>/dev/null || true)"
+fi
+if [ -z "$DISPLAY_TZ_LABEL" ]; then
+  DISPLAY_TZ_LABEL="$(date '+%Z' 2>/dev/null || echo 'local')"
 fi
 
 print_running_jobs() {
@@ -53,6 +87,9 @@ print_tunnel_and_routes() {
 }
 
 print_full_status() {
+  echo "=== 显示时区 ==="
+  echo "$DISPLAY_TZ_LABEL（可用 --tz <IANA> 或 TZ=... 临时覆盖）"
+  echo ""
   echo "=== Git 版本 ==="
   if [ -d "$JFFL_ROOT/.git" ]; then
     echo -n "dev  ($JFFL_ROOT): "
@@ -112,18 +149,38 @@ print_full_status() {
   ls -lh "$LIVE_ROOT/_pbp_cache/" 2>/dev/null || echo "暂无 _pbp_cache"
   if [ -f "$LIVE_ROOT/logs/sync-history.jsonl" ]; then
     echo "--- sync-history.jsonl (last 3) ---"
-    tail -n 3 "$LIVE_ROOT/logs/sync-history.jsonl" || true
+    if [ -x "$JFFL_PYTHON" ]; then
+      PYTHONPATH="$JFFL_ROOT" "$JFFL_PYTHON" -m src.cli logs --root "$LIVE_ROOT" --limit 3 2>/dev/null || tail -n 3 "$LIVE_ROOT/logs/sync-history.jsonl" || true
+    else
+      tail -n 3 "$LIVE_ROOT/logs/sync-history.jsonl" || true
+    fi
   fi
 
   echo ""
   echo "=== 自动调度状态与日志 ==="
   if [ -f "$JFFL_ROOT/data/sync-scheduler-state.json" ]; then
     echo "--- sync-scheduler-state.json ---"
+    if [ -x "$JFFL_PYTHON" ]; then
+      PYTHONPATH="$JFFL_ROOT" "$JFFL_PYTHON" -c '
+import json, sys
+from pathlib import Path
+from src.common.time_fmt import format_local_timestamp, resolve_display_tz
+tz, label, _ = resolve_display_tz()
+doc = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+for k in ("nextCheckAtUtc", "lastRunAtUtc", "cooldownUntilUtc"):
+    if doc.get(k):
+        print(f"  {k}: {format_local_timestamp(doc[k], tz=tz, include_seconds=True, include_tz=True)}")
+' "$JFFL_ROOT/data/sync-scheduler-state.json" 2>/dev/null || true
+    fi
     python3 -m json.tool "$JFFL_ROOT/data/sync-scheduler-state.json" 2>/dev/null || cat "$JFFL_ROOT/data/sync-scheduler-state.json"
   fi
   if [ -f "$JFFL_ROOT/logs/auto-sync.log" ]; then
     echo "--- auto-sync.log (last 15) ---"
-    tail -n 15 "$JFFL_ROOT/logs/auto-sync.log" || true
+    if [ -x "$JFFL_PYTHON" ]; then
+      PYTHONPATH="$JFFL_ROOT" "$JFFL_PYTHON" -m src.cli logs --auto-sync --file "$JFFL_ROOT/logs/auto-sync.log" --limit 15 2>/dev/null || tail -n 15 "$JFFL_ROOT/logs/auto-sync.log" || true
+    else
+      tail -n 15 "$JFFL_ROOT/logs/auto-sync.log" || true
+    fi
   else
     echo "暂无 auto-sync.log（prod 启用自动调度后自动生成）"
   fi
@@ -139,14 +196,20 @@ if [ "$WATCH_MODE" = "true" ]; then
   trap 'exit 0' INT TERM
   while true; do
     clear 2>/dev/null || printf '\033[2J\033[H'
-    echo "[WATCH $(date '+%Y-%m-%d %H:%M:%S')] 每 ${WATCH_INTERVAL}s 刷新（Ctrl+C 退出）"
+    echo "[WATCH $(date '+%Y/%m/%d %H:%M:%S %Z') | $DISPLAY_TZ_LABEL] 每 ${WATCH_INTERVAL}s 刷新（Ctrl+C 退出）"
     echo ""
     print_running_jobs
     echo ""
     print_tunnel_and_routes
     echo ""
     echo "=== auto-sync.log (last 10) ==="
-    tail -n 10 "$JFFL_ROOT/logs/auto-sync.log" 2>/dev/null || echo "暂无 auto-sync.log"
+    if [ -f "$JFFL_ROOT/logs/auto-sync.log" ] && [ -x "$JFFL_PYTHON" ]; then
+      PYTHONPATH="$JFFL_ROOT" "$JFFL_PYTHON" -m src.cli logs --auto-sync --file "$JFFL_ROOT/logs/auto-sync.log" --limit 10 2>/dev/null || tail -n 10 "$JFFL_ROOT/logs/auto-sync.log" || true
+    elif [ -f "$JFFL_ROOT/logs/auto-sync.log" ]; then
+      tail -n 10 "$JFFL_ROOT/logs/auto-sync.log" || true
+    else
+      echo "暂无 auto-sync.log"
+    fi
     sleep "$WATCH_INTERVAL"
   done
 else

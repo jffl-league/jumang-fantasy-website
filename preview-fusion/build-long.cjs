@@ -9,7 +9,7 @@
  *   4. 版本号输出：写 build-info.json，供页面下载按钮做带版本号的缓存请求。
  *
  * 用法：
- *   node build-long.cjs [--root=项目根] [--force] [--dry-run]
+ *   node build-long.cjs [--root=项目根] [--force] [--dry-run] [--tz=Asia/Shanghai]
  * 退出码：
  *   0 = NO_CHANGE（无需构建）或 BUILT（已成功构建）/ DRY_RUN
  *   1 = 校验/事件质量守卫失败、构建失败或产物无效（均不部署）
@@ -32,6 +32,7 @@ const FORCE = process.argv.includes('--force');
 const DRY = process.argv.includes('--dry-run');
 const PUBLISH_READY = process.argv.includes('--publish-ready');
 const LEAGUE_SLUG = arg('league') || '';
+const TZ = arg('tz') || 'Asia/Shanghai';
 const ROOT = arg('root') || path.resolve(__dirname, '..');
 function resolveDefaultLeague(rootDir) {
   try {
@@ -145,6 +146,7 @@ function dataFingerprint() {
       h.update(fs.readFileSync(p));
     }
   }
+  if (TZ !== 'Asia/Shanghai') h.update(`tz=${TZ}\n`);
   return h.digest('hex');
 }
 function validateData() {
@@ -331,7 +333,7 @@ function runGenerator() {
     if (need.length) env.NODE_PATH = need.join(path.delimiter);
     const child = spawn(
       process.execPath,
-      [path.join(SITE, 'longreport.cjs'), '--out=' + TMP_PNG, '--url=' + URL],
+      [path.join(SITE, 'longreport.cjs'), '--out=' + TMP_PNG, '--url=' + URL, '--tz=' + TZ],
       {
         cwd: SITE,
         env,

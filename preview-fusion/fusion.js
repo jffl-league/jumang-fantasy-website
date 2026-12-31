@@ -10,6 +10,7 @@
   const date = (x) => typeof x === 'string' && Number.isFinite(Date.parse(x));
   const val = (x) => (num(x) ? x.toFixed(2) : '—');
   const pct = (x) => (num(x) ? (100 * x).toFixed(1) + '%' : '—');
+  const tzLabel = (v) => (root.JFFLUtils?.tzLabel ? root.JFFLUtils.tzLabel(v) : '本地时间');
   function safeCurve(c) {
     if (!c) return null;
     const verifiedStatic = c._verifiedStatic === true;
@@ -138,7 +139,7 @@
       Number.isInteger(t.rank) && t.rank >= 13
         ? '<small>暂列保级区 · 最终倒数四名参加保级赛</small>'
         : '';
-    return `<span class="jffl-badge jffl-badge--${tone}" title="${esc(a.label)} · ${esc(a.source)} · ${esc(stamp(a.computedAt))} 北京时间">${esc(a.label)}</span><small>晋级 ${pct(a.probability)}</small>${relegation}`;
+    return `<span class="jffl-badge jffl-badge--${tone}" title="${esc(a.label)} · ${esc(a.source)} · ${esc(stamp(a.computedAt))} ${esc(tzLabel(a.computedAt))}">${esc(a.label)}</span><small>晋级 ${pct(a.probability)}</small>${relegation}`;
   }
   function overlay(match, stamp) {
     const c = safeCurve(match.pbpCurve);
@@ -158,7 +159,7 @@
       .map((v, i) => `${i ? 'L' : 'M'}${x(v.t).toFixed(2)},${y(v.homeProb).toFixed(2)}`)
       .join(' ');
     const uid = 'pbp-' + match.id;
-    return `<g class="friend-only pbp-overlay" display="none"><defs><clipPath id="${uid}-upper"><rect x="90" y="30" width="990" height="90"/></clipPath><clipPath id="${uid}-lower"><rect x="90" y="120" width="990" height="90"/></clipPath></defs><path d="${d}" fill="none" stroke="#ed9c5f" stroke-width="2.4" clip-path="url(#${uid}-upper)"/><path d="${d}" fill="none" stroke="#62bde6" stroke-width="2.4" clip-path="url(#${uid}-lower)"/>${p.map((v) => `<circle cx="${x(v.t).toFixed(2)}" cy="${y(v.homeProb).toFixed(2)}" r="${v.isKeyPlay ? 5 : 3}" fill="${v.homeProb > 0.5 ? '#62bde6' : '#ed9c5f'}" stroke="${v.isKeyPlay ? '#fbbf24' : 'none'}" stroke-width="2"><title>PBP 原始 x=${v.t} · 主 ${pct(v.homeProb)} / 客 ${pct(v.awayProb)} · 比分 ${val(v.homeScore)} : ${val(v.awayScore)}${v.isKeyPlay ? ' · 关键节点' : ''} · ${esc(stamp(c.computedAt))} 北京时间</title></circle>`).join('')}<text x="95" y="20" fill="#fbbf24" font-size="11">PBP 原始进度 ${min} → ${max}（独立横轴，非比赛时间）</text></g>`;
+    return `<g class="friend-only pbp-overlay" display="none"><defs><clipPath id="${uid}-upper"><rect x="90" y="30" width="990" height="90"/></clipPath><clipPath id="${uid}-lower"><rect x="90" y="120" width="990" height="90"/></clipPath></defs><path d="${d}" fill="none" stroke="#ed9c5f" stroke-width="2.4" clip-path="url(#${uid}-upper)"/><path d="${d}" fill="none" stroke="#62bde6" stroke-width="2.4" clip-path="url(#${uid}-lower)"/>${p.map((v) => `<circle cx="${x(v.t).toFixed(2)}" cy="${y(v.homeProb).toFixed(2)}" r="${v.isKeyPlay ? 5 : 3}" fill="${v.homeProb > 0.5 ? '#62bde6' : '#ed9c5f'}" stroke="${v.isKeyPlay ? '#fbbf24' : 'none'}" stroke-width="2"><title>PBP 原始 x=${v.t} · 主 ${pct(v.homeProb)} / 客 ${pct(v.awayProb)} · 比分 ${val(v.homeScore)} : ${val(v.awayScore)}${v.isKeyPlay ? ' · 关键节点' : ''} · ${esc(stamp(c.computedAt))} ${esc(tzLabel(c.computedAt))}</title></circle>`).join('')}<text x="95" y="20" fill="#fbbf24" font-size="11">PBP 原始进度 ${min} → ${max}（独立横轴，非比赛时间）</text></g>`;
   }
   function decorate(container, match, stamp) {
     const c = safeCurve(match.pbpCurve);
@@ -183,7 +184,7 @@
     const legend = document.createElement('p');
     legend.className = 'friend-only pbp-legend';
     legend.hidden = true;
-    legend.textContent = `实线：PBP 逐档（${c.points.length} 点） · 虚线：检查点快照 · 金环：关键节点。PBP 横轴是原始数值进度，不与下方比赛时间一一对应。来源：${c.source}；生成于 ${stamp(c.computedAt)} 北京时间。`;
+    legend.textContent = `实线：PBP 逐档（${c.points.length} 点） · 虚线：检查点快照 · 金环：关键节点。PBP 横轴是原始数值进度，不与下方比赛时间一一对应。来源：${c.source}；生成于 ${stamp(c.computedAt)} ${tzLabel(c.computedAt)}。`;
     svg.closest('.wt-chart-scroll').insertAdjacentElement('afterend', legend);
     const oldHelp = container.querySelector('.wt-help');
     if (oldHelp) oldHelp.classList.add('pbp-baseline-help');
@@ -362,13 +363,13 @@
     const dlControl = hasLongReport
       ? `<a id="download-weekly" class="download-weekly" href="${esc(dlHref)}" download="${esc(dlName)}" title="点击直接下载本周完整战报长图">下载本周完整战报</a>`
       : '<button id="download-weekly" class="download-weekly is-pending" type="button" disabled title="待本周比赛开打并生成长图后开放下载">周报长图待生成</button>';
-    target.innerHTML = `<div class="report-heading"><div><span class="report-kicker">THE WEEKLY / W${data.week}</span><h2>这一周，值得关注。</h2></div><div class="report-heading-right"><p>快照摘报 · ${esc(stamp(data.syncedAt))}<br>北京时间 · ${data.phase === 'closed' ? '赛周已收官' : '赛周进行中'}</p>${dlControl}</div></div><div class="report-cards">${actual ? card('当前最高队分', val(actual.score), esc(actual.team?.name || '未知球队') + ' · 当前累计，并非最终战绩', actual.id) : ''}${close ? card('最接近的预计对局', close.gap.toFixed(2) + ' <em>分</em>', esc(team(close.m.sides.away.teamId)?.name) + ' vs ' + esc(team(close.m.sides.home.teamId)?.name), close.m.id) : ''}${players ? card('全周最高得分', val(players.p.points), esc(players.p.name) + ' · ' + esc(players.t.name), data.matchups.find((m) => [m.sides?.home?.teamId, m.sides?.away?.teamId].includes(players.t.id))?.id) : cardPending('全周最高得分', '0.00', '待定 · 本周尚无比赛数据')}</div><div class="report-body"><div class="report-events"><div class="report-subhead"><h3>比赛中的转折</h3><span>已采集关键事件 · ${events.length}</span></div>${
+    target.innerHTML = `<div class="report-heading"><div><span class="report-kicker">THE WEEKLY / W${data.week}</span><h2>这一周，值得关注。</h2></div><div class="report-heading-right"><p>快照摘报 · ${esc(stamp(data.syncedAt))}<br>${esc(tzLabel(data.syncedAt))} · ${data.phase === 'closed' ? '赛周已收官' : '赛周进行中'}</p>${dlControl}</div></div><div class="report-cards">${actual ? card('当前最高队分', val(actual.score), esc(actual.team?.name || '未知球队') + ' · 当前累计，并非最终战绩', actual.id) : ''}${close ? card('最接近的预计对局', close.gap.toFixed(2) + ' <em>分</em>', esc(team(close.m.sides.away.teamId)?.name) + ' vs ' + esc(team(close.m.sides.home.teamId)?.name), close.m.id) : ''}${players ? card('全周最高得分', val(players.p.points), esc(players.p.name) + ' · ' + esc(players.t.name), data.matchups.find((m) => [m.sides?.home?.teamId, m.sides?.away?.teamId].includes(players.t.id))?.id) : cardPending('全周最高得分', '0.00', '待定 · 本周尚无比赛数据')}</div><div class="report-body"><div class="report-events"><div class="report-subhead"><h3>比赛中的转折</h3><span>已采集关键事件 · ${events.length}</span></div>${
       events.length
         ? events
             .slice(0, 6)
             .map(
               (e, i) =>
-                `<button class="report-event" data-report-match="${e.match}"><span class="event-dot">${i + 1}</span><span><b>${esc(e.label)}${e.pbp ? '' : ' · Q' + esc(e.quarter) + ' ' + esc(e.clock)}</b><small>${esc(e.pbp ? [e.actor, e.team].filter(Boolean).join(' · ') : (e.participants || []).map((p) => p.name).join(' / '))}</small><small>${e.pbp ? '单次事件胜率变动 ' + (e.delta * 100 >= 0 ? '+' : '') + (e.delta * 100).toFixed(1) + ' 个百分点' : esc(stamp(e.at)) + ' 北京时间 · 事件对胜率的影响尚未量化'}</small></span></button>`
+                `<button class="report-event" data-report-match="${e.match}"><span class="event-dot">${i + 1}</span><span><b>${esc(e.label)}${e.pbp ? '' : ' · Q' + esc(e.quarter) + ' ' + esc(e.clock)}</b><small>${esc(e.pbp ? [e.actor, e.team].filter(Boolean).join(' · ') : (e.participants || []).map((p) => p.name).join(' / '))}</small><small>${e.pbp ? '单次事件胜率变动 ' + (e.delta * 100 >= 0 ? '+' : '') + (e.delta * 100).toFixed(1) + ' 个百分点' : esc(stamp(e.at)) + ' ' + esc(tzLabel(e.at)) + ' · 事件对胜率的影响尚未量化'}</small></span></button>`
             )
             .join('')
         : '<p class="report-muted">本周尚无可用关键事件，后续同步后显示。</p>'

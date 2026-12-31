@@ -298,13 +298,24 @@ class TestSummaryAndCli(unittest.TestCase):
 
             out = io.StringIO()
             with mock.patch("sys.stdout", out):
-                rc = log_cli.main(["--root", str(root), "--network", "--hours", "24", "--by-hour"])
+                rc = log_cli.main(
+                    [
+                        "--root",
+                        str(root),
+                        "--network",
+                        "--hours",
+                        "24",
+                        "--by-hour",
+                        "--tz",
+                        "Asia/Shanghai",
+                    ]
+                )
             self.assertEqual(rc, 0)
             text = out.getvalue()
             self.assertIn("lm-api-reads.fantasy.espn.com", text)
             self.assertIn("github.com", text)
             self.assertNotIn("api.github.com", text)
-            self.assertIn("时段(BJT)", text)
+            self.assertIn("时段(UTC+8)", text)
 
             out_json = io.StringIO()
             with mock.patch("sys.stdout", out_json):

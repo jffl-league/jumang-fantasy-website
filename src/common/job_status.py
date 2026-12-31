@@ -235,8 +235,12 @@ def assess_active_job(
     now_utc: datetime | None = None,
     stall_threshold_sec: float = DEFAULT_STALL_THRESHOLD_SEC,
     pid_alive_fn: Callable[[int], bool] | None = None,
+    tz: Any = None,
 ) -> dict[str, Any]:
     """纯函数：评估 active-job.json 当前状态，识别 running / stalled / orphan / idle。"""
+    from src.common.time_fmt import format_local_timestamp, resolve_display_tz
+
+    target_tz = tz if tz is not None else resolve_display_tz()[0]
     if not doc or not isinstance(doc, Mapping) or doc.get("status") != "running":
         last_job = str((doc or {}).get("lastJob") or "")
         last_status = str((doc or {}).get("lastStatus") or "idle")
@@ -245,7 +249,10 @@ def assess_active_job(
         if last_job:
             summary += f" | 上次: {last_job} ({last_status})"
             if finished:
-                summary += f" @ {finished}"
+                fin_local = format_local_timestamp(
+                    finished, tz=target_tz, include_seconds=True, include_tz=True, fallback=finished
+                )
+                summary += f" @ {fin_local}"
         return {
             "state": "idle",
             "elapsedSec": None,
@@ -389,7 +396,10 @@ def run_subprocess_streaming(
                     except Exception:
                         pass
                 elif stream_stderr:
-                    ts = datetime.now(BJT).strftime("%H:%M:%S")
+                    from src.common.time_fmt import resolve_display_tz
+
+                    local_tz, _, _ = resolve_display_tz()
+                    ts = datetime.now(local_tz).strftime("%H:%M:%S")
                     suffix = f" | {last_line[0][:100]}" if last_line[0] else ""
                     sys.stderr.write(
                         f"[ALIVE {ts}] {tag} 仍在运行中...（已耗时 {elapsed:.0f}s）{suffix}\n"
@@ -444,12 +454,20 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_STALL_THRESHOLD_SEC,
         help="超过该秒数未刷新标记为 [STALLED?]（默认 90s）",
     )
+    ap.add_argument(
+        "--tz",
+        default=None,
+        help="展示时区（IANA 名称，如 America/Los_Angeles；默认跟随 TZ 环境变量或系统时区）",
+    )
     ap.add_argument("--json", action="store_true", help="输出 JSON 格式评估结果")
     args = ap.parse_args(argv)
+    from src.common.time_fmt import resolve_display_tz
+
     configure_utf8_stdout()
+    target_tz, _, _ = resolve_display_tz(args.tz)
     target = Path(args.file)
     doc = _read_active_job_unlocked(target) if target.is_file() else None
-    result = assess_active_job(doc, stall_threshold_sec=args.stall_sec)
+    result = assess_active_job(doc, stall_threshold_sec=args.stall_sec, tz=target_tz)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:

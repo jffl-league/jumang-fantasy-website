@@ -355,9 +355,19 @@ test('recap: 两盟真实记录视图，搜索区分实际选中与未选中', (
   assert.equal(missingLeague.missing, true);
 });
 
-test('recap: 时间显示 UTC 与 UTC+8，工资帽不显示开选时间', () => {
-  assert.match(Recap.formatUtcWithOffset('2026-08-26T04:00:00.000Z'), /2026-08-26 04:00 UTC/);
-  assert.match(Recap.formatUtcWithOffset('2026-08-26T04:00:00.000Z'), /2026-08-26 12:00 UTC\+8/);
+test('recap: 时间显示 UTC 与本地偏移，工资帽不显示开选时间', () => {
+  assert.match(
+    Recap.formatUtcWithOffset('2026-08-26T04:00:00.000Z', { timeZone: 'Asia/Shanghai' }),
+    /2026\/08\/26 04:00 UTC/
+  );
+  assert.match(
+    Recap.formatUtcWithOffset('2026-08-26T04:00:00.000Z', { timeZone: 'Asia/Shanghai' }),
+    /2026\/08\/26 12:00 UTC\+8/
+  );
+  assert.match(
+    Recap.formatUtcWithOffset('2026-08-26T04:00:00.000Z', { timeZone: 'America/Los_Angeles' }),
+    /2026\/08\/25 21:00 UTC-7/
+  );
   assert.equal(Recap.formatUtcWithOffset(null), '—');
   const html = Recap.renderRecapPanel({
     status: 'ready',
@@ -381,7 +391,7 @@ test('recap: 时间显示 UTC 与 UTC+8，工资帽不显示开选时间', () =>
   assert.match(eliteHtml, /总顺位/);
   assert.match(eliteHtml, /轮次/);
   assert.match(eliteHtml, /轮次与轮内签/);
-  assert.match(eliteHtml, /开选时间：2026-08-26 04:00 UTC/);
+  assert.match(eliteHtml, /开选时间：2026\/08\/26 04:00 UTC/);
   assert.doesNotMatch(eliteHtml, /实际成交价/);
 });
 
