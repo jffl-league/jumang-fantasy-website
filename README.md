@@ -268,6 +268,8 @@ npm run check:all
 
 - **对比实测参考**：开启 gzip 后，云服务器直连 `lm-api-reads.fantasy.espn.com` 约 `9.1s`（偶发卡死），经海外主机反向隧道约 `1.3s–1.6s`；而 `site.api.espn.com` 直连仅约 `0.24s`。
 
+> **待演进（2026-12-31 现场复盘）**：当前方案 A 仅覆盖 ESPN 联赛主接口，方案 B 会将大文件 Parquet 强行拖进单条 SSH 隧道引发队头阻塞；全站统一网络路由日志、可控隧道重试及日常运维脚本进度/速度/心跳改造方案已记录于 [Phase 2.5 网络路由日志、可控隧道重试与运维可观测性改造方案](#phase-25-网络路由日志可控隧道重试与运维可观测性改造方案待实施)。
+
 **1. 出口节点部署（海外常驻主机 + PM2 + SSH 反向隧道）**
 
 在海外常驻主机仓库外目录（如 `~/.local/jffl-proxy/`）通过 PM2 托管两个进程并执行 `pm2 save`：
@@ -396,215 +398,69 @@ pm2 stop jffl-proxy jffl-proxy-tunnel
 - [ ] **服务器安全与内存瘦身**：确认全员 SSH 公钥免密稳定后关闭 `PermitRootLogin` 与 `PasswordAuthentication`；确认无其他业务依赖后停用闲置 PostgreSQL 服务。
 - [ ] **通知与可选自动发版**：新增 `src/common/notify.py` 接入企业微信 / 飞书群机器人推送同步与告警结果（读取 `sync_runs`）；按需新增 `push prod` SSH 自动触发 `src.cli release` 工作流。
 
+### Phase 2.5 网络路由日志、可控隧道重试与运维可观测性改造方案（待实施）
+
+#### 背景与实测依据（2026-12-31 线上排查）
+
+- **网络日志与代理覆盖不完整**：既有 commit `8168cfb` 仅接入了 `src/espn/cli.py` 的 `fetch_league_payload`（`lm-api-reads.fantasy.espn.com`），全站其余 6 处外网请求（`src/pbp/nflverse.py`、`src/espn/client.py` 的 `site.api.espn.com`、`src/espn/credentials.py`、`src/espn/discover.py`、`src/league/avatars.py`、`src/atlas/inspect.py`）均无统一日志与隧道重试追踪；且当未配 `JFFL_ESPN_FALLBACK_PROXY` 而启用全局 `HTTPS_PROXY` 时，既有日志会将路由误标为 `direct`。
+- **单隧道队头阻塞实测**：线上历史数据与实时 A/B 测速表明，直连与隧道均随目标域名与时段波动；全局 `HTTPS_PROXY` 将 19 MB `play_by_play` 的 4 并发 Range 分片全量打进单条 SSH 隧道后，外层 TCP 拥塞丢包（吞吐跌至 ~9–15 KB/s）引发严重队头阻塞，连带导致同期经隧道访问 ESPN / GitHub API 全部 20s 超时（同期直连仅 0.8–1.8s）。
+- **SSH 运维黑盒**：后台调度（`src/server/scheduler.py` / `src/sync_atlas.py` / `src/sync_pbp.py`）与发版脚本（`src/deploy/live.py`）大量使用 `subprocess.run(..., capture_output=True)` 吞掉子进程 `stderr`，`src/pbp/nflverse.py` 并发分片仅在整块 2 MB 写完后才刷新进度（低速下可达 ~8 分钟零输出），SSH 上机排查时极易误判为进程卡死。
+
+#### 方案模块 A：全站统一出站网络层与路由日志（`src/common/network.py`）
+
+- **统一配置与环境收敛**：云端退出无条件全局 `HTTPS_PROXY`，统一使用 `JFFL_TUNNEL_PROXY=http://127.0.0.1:18080`（向后兼容 `JFFL_ESPN_FALLBACK_PROXY`）、`JFFL_NET_DIRECT_TIMEOUT`（轻量 API 直连硬超时，默认 `15s`–`20s`）、大文件低速/卡流检测阈值（`JFFL_NET_LARGE_MIN_SPEED_KBS` / `JFFL_NET_STALL_TIMEOUT`），以及可选按域名/场景策略（`direct_first` / `tunnel_first` / `direct_only`）；显式检测进程真实代理命中情况，彻底消除 `route` 误报。
+- **全站出站接入与单隧道防拥塞**：
+  - 覆盖全部出站模块：`src/espn/client.py`（`lm-api-reads` + `site.api.espn.com`）、`src/espn/credentials.py`、`src/espn/discover.py`、`src/pbp/nflverse.py`（`api.github.com` 探针 + Releases / `JFFL_NFLVERSE_MIRROR` 镜像 + Parquet 下载）、`src/league/avatars.py`、`src/atlas/inspect.py`。
+  - 默认直连优先，仅在超时 / 断流 / `5xx` / 低速卡流时自动切换隧道重试；`401/403/404/429` 维持立即熔断不切代理重试。
+  - 大文件 Parquet 走隧道重试时自动限制并发分片数（如 `workers=1` 或 `2`），防止单条 SSH TCP 隧道被并发大流打满而拖垮轻量 API；并与 `JFFL_NFLVERSE_MIRROR` 镜像路径协同记录完整路由链。
+- **全站统一脱敏路由日志（`logs/network-route.jsonl`）**：
+  - 滚动保留（如最近 2000 条或按大小轮转），复用 `sanitize_value()` 严格脱敏；每条记录包含 `atBjt` / `atUtc` / `hourBjt`、`module`、`host`、`method`、`purpose`、`configuredMode`、`finalRoute`（`direct` / `tunnel` / `mirror` / `env_proxy`）、`switchedToTunnel`、`attemptCount`、`outcome`、`httpStatus`、`bytes`、`durationSec`、`speedKBps` 以及逐次 `attempts[]` 明细。
+  - 新增 `python -m src.cli logs --network [--hours 24] [--host ...]`：按域名 / 时段 / 路由一键输出 `direct vs tunnel vs mirror` 的请求次数、成功率、P50/P95 耗时、平均 KB/s 与切隧道兜底率（兼容旧 `espn-network.jsonl` 查询需求）。
+
+#### 方案模块 B：脚本与后台同步的实时进度、下载速度与心跳可观测性（面向 SSH 日常维护）
+
+- **流式进度粒度升级**：
+  - `src/pbp/nflverse.py` 的 `_download_range_chunked` 在 `resp.iter_content(65536)` 读块循环内原子累加已收字节（不再等待整块 2 MB 完成才刷新），每 3–5s 输出瞬时速率、平均速率、完成百分比、ETA、活跃分片数与当前路由（如 `[PBP] play_by_play_2026.parquet [tunnel]: 6.42/19.05 MB (34%) | inst 18 KB/s avg 15 KB/s | ETA 14m | active 4/4`）。
+  - `src/espn/client.py` 流式进度行补充当前路由（`direct` / `tunnel`）与尝试次序（`try 1/4`）。
+- **统一运行态心跳快照（`data/active-job.json`）与后台日志透传**：
+  - 任何同步 / 图鉴 / PBP / 发版任务启动时原子写入 `data/active-job.json`，每 10–15s 刷新 `pid`、`job`、`stage`、`substep`、`route`、`bytesDone`、`bytesTotal`、`speedKBps`、`startedAtUtc`、`updatedAtUtc`（结束时清理或置 `idle`），供 SSH 与 `/ops/` 面板一眼区分“仍在收包”与“真卡死”。
+  - `src/server/scheduler.py`、`src/sync_atlas.py`、`src/sync_pbp.py` 将阻塞的 `subprocess.run(..., capture_output=True)` 改造为流式读取子进程 `stderr`，按 30–60s 节流向 `logs/auto-sync.log` 追加 `[HEARTBEAT]`（含当前阶段、已耗时与最新下载/处理摘要），彻底消除 20–80 分钟静默黑盒。
+- **日常 SSH 运维脚本升级（`scripts/ops/`）**：
+  - `scripts/ops/status.sh`：新增「正在运行的后台任务」区块（解析 `data/active-job.json` + 检查 `logs/sync.lock` 持锁 PID 与已运行时长，超过阈值未刷新自动标 `[STALLED?]`）与「隧道与近 24h 网络路由摘要」区块（检查 `127.0.0.1:18080` 监听与连接数、外层 SSH 隧道 `ss -tin` RTT/重传/速率摘要，并调用 `src.cli logs --network --hours 24`）。
+  - `scripts/ops/sync-now.sh`：为 `[1/4]`、`[2/4]` 也补齐 `run_with_heartbeat`（当前仅覆盖 `[3/4]` 与 `[3.5/4]`），心跳行附带最新阶段/速率摘要；`[4/4]` 末尾追加本次同步的网络路由统计（直连/隧道次数、切隧道次数、总下载字节与均速）。
+  - `scripts/ops/deploy-prod.sh`、`scripts/ops/deploy-dev.sh`（及 `src/deploy/live.py`）：为 `git fetch`、`npm run build:web`、`db ingest`、`pm2 restart` 各阶段开启流式输出、15s 心跳与分步耗时打印。
+  - 新增一键盯盘入口（`scripts/ops/watch-sync.sh` 或 `status.sh --watch`）：合并实时刷新 `active-job.json` + `tail -f logs/auto-sync.log` + 隧道连接状态，便于 SSH 上机直接观测。
+
+#### 方案模块 C：全站时间戳按用户 Locale / 时区本地化
+
+- **痛点现状**：当前前端 `preview-fusion/shared/utils.js` 的 `stamp()`、`preview-fusion/ops/format.js` 的 `formatBjt()`、`preview-fusion/intel/compiler.js` 的 `formatBjtStamp()` 均硬编码 `Asia/Shanghai`，并在 `index.html`、`app.js`、`standings.js`、`match-detail.js`、`match-card.js`、`fusion.js`、`pbp-*.js` 中写死「北京时间 / UTC+8」文案，跨时区成员（如中美多地）查看赛况、同步时间、运维日志与情报包时需手动换算。
+- **权威时间源与前端统一封装**：
+  - 后端数据文件与 API（`league.json`、`pbp-snapshot.json`、`sync-status.json`、`active-job.json`、`/api/ops/*`、`logs/*.jsonl`）统一以 ISO-8601 UTC（带 `Z` 或明确偏移）作为权威存储字段。
+  - 升级 `preview-fusion/shared/utils.js` 提供统一本地化时间工具：`formatLocalStamp(iso, opts)`（基于浏览器 `Intl.DateTimeFormat` 当前 locale 与设备时区自动换算，支持分/秒粒度与显式时区偏移/短标）及 `getLocalTimeZoneLabel()`（动态生成如 `本地时间 · America/Los_Angeles (UTC-8)` / `Asia/Shanghai (UTC+8)`，替代全站硬编码「北京时间」）；可选支持 URL `?tz=` 或本地偏好覆写。
+- **全站页面与静态长图边界**：
+  - 统一替换首页与弹窗（`index.html`、`app.js` 含检查点预告、`standings.js`、`match-detail.js`、`match-card.js`、`fusion.js`、`dual-sync.js`、`pbp-*.js`）、运维面板（`preview-fusion/ops/format.js` 替换 `formatBjt()`）、球员图鉴/数据中心（`preview-fusion/atlas/`）及 AI 情报包（`preview-fusion/intel/compiler.js` 输出本地时间并显式附时区偏移/UTC）。
+  - 静态分享产物 `preview-fusion/longreport.cjs`（无头渲染 PNG）保留显式基准时区（默认 `Asia/Shanghai (UTC+8)` 并清楚标注，支持 `--tz` 覆盖），避免因服务器/CI 容器默认 UTC 导致长图时间漂移。
+- **CLI / SSH 运维输出本地化**：
+  - `python -m src.cli logs` 与 `scripts/ops/status.sh` 读取 `atUtc` 后默认按当前 shell 的 `TZ` / 本地时区渲染并附时区偏移，兼顾中美协作者 SSH 排查体验。
+
+#### 分步实施计划（次日按单任务闭环推进）
+
+- [ ] **Task 1｜全站观测先行（零路由行为变更）**：新增 `src/common/network.py` 统一日志记录器与 `src.cli logs --network` 聚合统计，修正全局代理下 `route` 误报，为全站 6 处出站请求接入 `logs/network-route.jsonl` 打点并补齐离线单测。
+- [ ] **Task 2｜实时进度、下载速度与运维心跳**：改造 `nflverse.py` 实时字节进度、新增 `data/active-job.json` 运行态心跳、打通 `scheduler.py` / `sync_atlas.py` / `sync_pbp.py` / `deploy/live.py` 子进程节流心跳透传，并升级 `scripts/ops/status.sh`、`sync-now.sh`、`deploy-*.sh`（及可选 `watch-sync.sh`）。
+- [ ] **Task 3｜可控隧道重试与线上切换验收**：在全站统一网络层上线 `JFFL_TUNNEL_PROXY`（直连优先 + 超时/低速切隧道重试 + 隧道大文件限并发），发版后将线上 `/etc/jffl/env.d/proxy.env` 从全局 `HTTPS_PROXY` 迁至 `JFFL_TUNNEL_PROXY`，连续观察 2–3 天 `logs/network-route.jsonl` 真实数据后再按域名微调直连/隧道优先级。
+- [ ] **Task 4｜全站时间戳本地化（Locale / 时区自适应）**：升级 `preview-fusion/shared/utils.js` 统一本地化时间格式化与动态时区标签，替换首页/详情/图鉴/`/ops/`/`/intel/` 中的硬编码 `Asia/Shanghai` 与「北京时间」文案（保留 `longreport.cjs` 显式基准时区与 `--tz` 覆盖），同步支持 `src.cli logs` / `status.sh` 按 `TZ` 本地化展示并补充跨时区（含夏/冬令时）离线单测。
+
+### Phase 3 全仓库定期盘点与代码质量重构（待实施）
+
+- [ ] **全盘代码扫描与超大模块拆分**：系统扫描 `src/` 与 `preview-fusion/` 中超过单文件合理规模的巨型模块（如 `src/server/scheduler.py`、`src/pbp/nflverse.py`、`src/players/*`、`preview-fusion/atlas/center-list.js` 等），对照 `AGENTS.md` 单一职责原则拆解为最小可测试单元。
+- [ ] **重复逻辑收敛与死代码清理**：合并跨模块重复的时间、网络、配置、IO 与校验实现至 `src/common/` 和 `preview-fusion/shared/`，清理历史兼容遗留分支、无用文件与过时注释。
+- [ ] **静态检查、类型系统与单测加固**：收紧 `ruff`、`pyright`、`eslint`、`prettier`、`tsc checkJs` 零告警并消除平台差异基线噪音，补齐高频核心链路与边界异常的离线回归测试。
+- [ ] **工程规范与多 Agent 引流体系定型**：以 `AGENTS.md` 为 AI 共同规范唯一主源，各工具专属入口（`CODEBUDDY.md`、`.codebuddy/rules/`、按需补充 `CLAUDE.md` 等）仅保留工具差异配置并统一引流，并把目录边界、文档边界与关键契约逐步固化为自动化 CI 门禁。
+- [ ] **重写协作者操作指南（`COLLABORATION.md`）**：替换早期初始化模板，统一承接面向人类协作者的实操手册与 SOP（`dev` / `prod` 分支操作、WorkBuddy / CodeBuddy 等工具选对仓库根目录与新会话验真步骤、PR 描述规范、凭据隔离与发版回滚流程）。
+
 ### 产品功能规划
 
 - [ ] **精简对局大盘筛选栏**：移除「本周所有对局推演大盘」下「全部 / 已结束 / 进行中」筛选按钮，减少移动端无用占位。
 - [ ] **D/ST 范特西专项图鉴**
 - [ ] **周报阵容点击直达球员图鉴**
 - [ ] **跨赛季切换**（待 2027 新赛季开始后接入）
-
----
-
-## 7. 本次发版变更：计分种子 V1 与油猴脚本 V0.6.5
-
-> 标记：`dev → prod` 待合并（功能已在 Dev 验收）。本节仅列出本次变更的**功能行为、具体修改文件与审核重点**，方便在 GitHub PR 的 Files changed 中逐项核对；不改变既有计分规则、同步链路与生产数据。
-
-### 7.1 功能概览
-
-- **网站下载计分种子**：精英盟 / 新人盟 / 工资帽盟的「联盟计分规则」弹窗新增「下载计分种子」按钮，基于当前已验证的 `scoring.json` 与 `sourceStats` 生成 `JFFL-<slug>-2026.seed.json`（`format: "JFFL-Seed"`、`version: 1`、`dictionaryVersion: "0.2.1"`）。每盟 **157 行**（78 项已确认映射 + 79 项未读取项补停用 0 分），统计为 **74 启用 / 83 停用**，`issues = 0`。
-- **来源可信校验**：仅当 `sourceStats` 为非空结构化来源且联盟 / 赛季身份匹配时允许导出；缺失或异常时按钮停用并提示「缺少结构化计分来源」，不输出猜测规则。
-- **种子内容校准**：零分项统一输出为停用；`dst.sk/tk`、`idp.sk/tk` 输出 `["1"]` 选项；D/ST 达阵 5 项（`statId 93/101/102/103/104`）同时输出 `misc.*` 与 `dst.*`（启用 6 分）；未读取键全部补停用 0，不再沿用模板默认值。
-- **下载油猴脚本与指引**：弹窗内「如何运行种子」四步指引提供 **下载油猴脚本 V0.6.5** 链接，指向站点静态托管的 `/userscripts/jffl-scoring.user.js`（首页 `./` 与图鉴 `/atlas/` 均按相对层级解析，不失效）。
-- **后端来源字段与自愈**：`scoring.json` 新增最小结构化 `sourceStats`（仅 `statId / points / pointsOverrides`，不含 Cookie、SWID 或令牌）；`NO_CHANGE` 构建立即幂等刷新旧 `scoring.json`，避免 schema 升级后旧文件永不更新。
-
-### 7.2 具体修改位置（按审核顺序）
-
-| 层 | 文件 | 改动内容 | 审核关注点 |
-| --- | --- | --- | --- |
-| 后端来源 | `src/scoring/rules.py` | `build_scoring_document()` 输出 `sourceStats`（58 项/盟），仅保留 `statId`、`points`、`pointsOverrides` | 不携带任何凭据或成员信息；原有 69 项规则结构不变 |
-| 后端构建 | `src/league/build_cli.py` | `NO_CHANGE` 分支始终调用幂等 `write_league_scoring()`；`BUILT` 时刷新 `leagues.json` 清单；`SYNC_RESULT` 增加 `scoring` 摘要字段 | `--dry-run` 不写盘；内容未变时保持 `NO_CHANGE` 零写入；不影响 `league.json` / 比分数据 |
-| 种子生成 | `preview-fusion/scoring/seed.js`（新增） | 种子构建、来源校验、下载（Blob UTF-8）、零分停用、未读取补 0、DST 达阵拆分、状态文案 | 不猜测规则；无结构化来源 fail-closed；仅浏览器本地下载 |
-| 种子字典与映射 | `preview-fusion/scoring/seed-dictionary.json`、`seed-map.json`（新增） | 148 键字典（v0.2.1）与映射表 v2（含 `optionsByKey`，仅四项踢球得分输出 `["1"]`） | 不引入旧 39 项默认模板；`rec.rec` 目标为启用 1 分、1 catch |
-| 规则存储 | `preview-fusion/scoring/store.js` | `update()` / `profile()` 透传 `sourceStats`；缓存键升级为 `jffl:scoring:v2:` | 旧缓存不会覆盖带来源的新配置；校验身份逻辑不变 |
-| 弹窗界面 | `preview-fusion/scoring/viewer.js`、`viewer.css` | 新增「下载计分种子」按钮、状态行、issues 二次确认、「如何运行种子」指引与 V0.6.5 链接；重复 `mount()` 幂等复用并刷新上下文 | 切盟后按钮与链接保持正确；无问题时清除旧告警；窄屏布局正常 |
-| 前端入口 | `preview-fusion/entries/main.js`、`preview-fusion/entries/atlas.js` | 引入 `seed.js`，使首页与图鉴弹窗均可导出种子 | 不影响原有页面加载与既有计分规则展示 |
-| 脚本托管 | `preview-fusion/userscripts/jffl-scoring.user.js`（新增） | 静态托管油猴脚本 V0.6.5（`@version 0.6.5`，172,876 字节，与原交付文件逐字节一致） | 页面仅提供下载链接，不执行脚本；脚本不代点 ESPN 保存、不读取 Cookie |
-| 构建与忽略 | `vite.config.mjs`、`eslint.config.mjs`、`.prettierignore` | Vite 复制 `scoring/` 与 `userscripts/` 到 `dist/`；用户脚本排除在前端 lint / format 之外 | 构建产物 `dist/userscripts/` 与源文件一致 |
-| 测试（前端） | `tests/frontend/scoring-seed.test.mjs`、`scoring-seed-match-c1.test.mjs`、`scoring-viewer-mount.test.mjs`、`scoring-store.test.mjs` | 覆盖种子生成与不变量、C.1 回归（157 行 / 74 启用 / `issues=0`）、弹窗挂载与链接路径、来源透传 | 新增用例与既有用例全部离线通过 |
-| 测试（后端） | `tests/test_scoring.py` | 新增 `test_build_no_change_refreshes_stale_scoring_json`：`--dry-run` 不写、正式运行补齐 `sourceStats`、再次运行幂等 | 只使用临时目录与样例 payload，零联网、零真实凭据 |
-| 测试工具与夹具 | `tests/tools/validate.mjs`、`dictionary.json`、`calibrate.mjs`；`tests/fixtures/*.seed.json` 等 | 将种子校验器 / 校准 CLI 与字典纳入仓库，补充 C.1 基线与迁移夹具 | 使 CI 自包含，不依赖本机 `output/` 目录 |
-
-### 7.3 已知边界（本次不处理）
-
-- `rec.rec`：脚本 V0.6.5 保留 REC 保护（目标停用时只给预览与「需先核对规则」提示，不自动勾选），待后续脚本版本放开自动勾选与改分。
-- Rushing 位置模式：种子为 `By Position`（RB / OTHER 共 18 行），目标 ESPN 若为 `Same for All Positions` 需人工切换并保存；脚本不会代替用户点击 ESPN 保存。
-- IDP / Punt 与停用项差异、部分启用项：脚本仅展示差异与预览，不承诺全部自动出现替换按钮。
-
-### 7.4 合并后的上线核对
-
-1. 合并 `dev → prod` 后执行一次正常同步（或 `sync-now.sh`），`build` 的 `NO_CHANGE` 分支会自动为线上 `scoring.json` 补齐 `sourceStats`；无需再手工重算。
-2. 访问 `https://jumangfantasyfootball.cn/api/data/elite/scoring`，确认返回包含 `sourceStats`（约 58 项）；三盟同理。
-3. 打开站点计分规则弹窗，确认「下载计分种子」可用、「如何运行种子」中的脚本链接可下载 `jffl-scoring.user.js`。
-4. 确认无生产数据回退：本次合并只新增代码与静态资源，不修改线上 `preview-fusion/data/` 运行数据。
-
----
-
-## 8. 本次整合 PR 改动：球员数据中心 V1.1.1 基础能力
-
-> 对应 PR 标题：`feat(atlas): player data center V1.1.1 foundation`（源分支 `feat/atlas-player-center-v111` → 目标分支 `dev`，基线 `a507f0d`）。
-> 本节随本次 PR 新增，用于说明该 PR 相对最新 `dev` 的全部改动；README 与 CI 兼容修复均为增量追加，不回退远端已有内容。
-
-### 8.1 做了什么
-
-在**保留原球员图鉴 `/atlas/` 默认入口**的前提下，增加 `?center=1` 试验性球员数据中心，整合基础球员列表、身份映射、IDP／多位置资格兼容，以及 ESPN 历史归档的市场字段离线解析能力。
-
-1. **基础身份与基础名单（WB-03A）**
-   - 新增 `src/players/identity.py`、`registry.py`、`cli.py`：个人身份键按 GSIS 优先 → `espn:<id>` → 待核对派生，禁止按姓名合并；基础身份／联盟与市场快照／球员图鉴三层分离。
-   - 冻结图鉴 **890 人**的主位置、评级与收录门槛不变；未入图鉴 **20 人**仅获得 `base_identity_only` 基础身份，图鉴深链与排名均为空，不显示 0 分或假名次。
-2. **IDP、多位置资格与 D/ST 独立实体（WB-03B）**
-   - 新增 `preview-fusion/atlas/center-idp.js`，并调整 `center-list.js`：八位置、细位置、可用槽位、D/ST 团队实体与未知槽位策略；`eligibleSlots` 剔除 BE/IR，FLEX 仅视为阵容资格，不按槽位个数推算多位置资格。
-   - D/ST 先判类型再校验负 ID，按已验证 NFL 队码派生 `DST:<队码>`，保留原负 ID，不取绝对值；无独立数据源时不新增空 DST 导航或虚构 32 队。
-   - 仅在具备完整当前联盟／赛季／时点资格 scope 时启用资格筛选；切换联盟清空无效子位置与资格；默认列表、皮肤、规则查看器与旧直链（`player=00-0036442`）保持原状。
-3. **市场字段离线解析与验证（WB-03C）**
-   - 新增 `src/players/parse_market.py`、`lineup.py`：仅对本地已授权归档只读解析；保留来源／联盟／赛季／周次／观测时间／在册状态；`ownership.*`、四类 `draftRanksByRankType`、`percent*`、`stats` 四键分桶与三套伤病语义分别记录，不混用 STANDARD／PPR，不改写 JFFL 计分。
-   - W13 双重验收：16 队／371 在册／19 D/ST／352 个人；ADP 正数 371；平均拍卖价正数 258、零 113；四类 draftRanks 各 371 且 `published` 全为 false；STANDARD 与 PPR 差异 99/371。真实明细仅存内存与临时测试 SQLite（已清理），不入库、不进 `dist/`、不提交 Git。
-4. **跨端一致性与测试**：新增 63 条脱敏共享向量 `tests/fixtures/wb03_shared_vectors.json`，由 Python 与 JS 双端共同校验。
-
-### 8.2 改动文件清单（相对 `a507f0d` 共 24 个文件：6 修改 + 18 新增）
-
-| 层 | 文件 | 类型 | 说明 |
-| --- | --- | --- | --- |
-| 前端入口 | `preview-fusion/entries/atlas.js` | 修改 | 新增 `import '../atlas/center-idp.js'` |
-| 前端数据中心 | `preview-fusion/atlas/app.js`、`atlas.css`、`index.html` | 修改 | 中心视图与容器，默认图鉴入口不变 |
-| 前端数据中心 | `preview-fusion/atlas/center-identity.js`、`center-idp.js`、`center-list.js` | 新增 | 身份索引、IDP／资格兼容、基础身份行渲染 |
-| 后端离线模块 | `src/players/__init__.py`、`identity.py`、`registry.py`、`lineup.py`、`parse_market.py`、`cli.py` | 新增 | 身份注册表、资格映射、市场离线解析与离线审计 CLI |
-| 前端测试 | `tests/frontend/atlas-center-identity.test.mjs`、`atlas-center-espn.test.mjs`、`atlas-center-idp.test.mjs`、`atlas-center-list.test.mjs` | 新增 | 62 项离线单测 |
-| 后端测试与夹具 | `tests/test_players_registry.py`、`test_players_market.py`、`tests/fixtures/wb03_shared_vectors.json`、`tests/fixtures/wb03_unmatched20_players.json` | 新增 | 33 项离线单测、63 条跨端共享向量与 20 人公开身份元数据子集夹具 |
-| 测试工具 | `tests/tools/wb02-center-audit.mjs`、`wb02-center-espn.mjs` | 新增 | 离线身份索引审计与 CSV 导出 |
-| 文档 | `README.md` | 修改 | 增量追加本节，说明本次 PR 改动 |
-
-> **CI 兼容说明**：`tests/test_players_registry.py` 优先使用本地 `_pbp_cache/players.parquet` 做全量 2,940 节点断言；当 CI 无该本地缓存时，自动以 `tests/fixtures/wb03_unmatched20_players.json`（20 条公开身份元数据、不含市场明细与私人信息）构造临时 parquet，保证 20 人身份、GSIS 与主位置差异断言在无缓存环境仍完整执行。
-
-### 8.3 明确不含项
-
-- 不新增 ESPN 网络请求、不使用私人登录凭据。
-- 不改正式数据库与 `SCHEMA_VERSION`（仍为 `1`），不执行 P0 迁移；不改计分规则、PBP 数据、调度器、全局工程配置、官网默认入口与页面布局。
-- 不回退远端已有功能（NFL 个人情报站、最新首页／导航、调度器 PBP 覆盖率门禁、Vite 配置与格式/检查配置均未改动）。
-- 不合并至 `prod`、不部署服务器；P0 入库与只读 API 留待后续授权（见 `WB-03_P0入库与接口建议.md`）。
-
-### 8.4 验收摘要与已知边界
-
-- 专项：前端 62/62、Python 玩家 33/33、三盟计分规则守卫 9/9、WB-02 身份审计 totals 与基线一致。
-- 全量：相对基线**无新增失败**；Linux／CI 等价 LF 副本 `test:js` 140/140、`unittest` 247/247（1 skipped）、`build-long --dry-run` 0。Windows 既有 U1～U4 与首页 390px 横向溢出（`#week-stats` / `.standings-table`）均非本次引入，独立修复建议见 `WB-03.1_正式环境部署与回退方案.md`。
-- 浏览器 390／768／1440：新列表 890 行，冷启动 `atlas-index.json` 1 次、`bye-weeks.json` 1 次、位置分片 0 次、外部 ESPN 请求 0 次；官网首页与 `<jffl-nfl-intel>` 挂载正常。
-- 数据边界：`eligibleSlots=25`（W13 归档 30 条）无可靠证据，保持未知且不参与资格筛选；W13 为精英盟单一历史归档，`published=false` 与 `percentChange` 窗口待业务确认。
-
-### 8.5 走查修订（PR #51 审阅反馈）
-
-1. **单测结构不变量化**：`tests/test_players_registry.py` 在本地完整 `players.parquet` 路径下不再硬编码上游实时行数（2,940 / 2,914 / 2,024 / 2），改为断言 `totalNodes = personalNodes + teamEntityNodes`、`baseOnlyNodes = personalNodes - hasAtlasNodes`、`teamEntityNodes = 26` 等结构不变量；无本地缓存时仍以 20 人公开身份元数据夹具构造临时 parquet。
-2. **复用 `src/common/` 基础设施**：`src/players/registry.py` 复用 `src.common.io.sha256_file()`，移除重复实现；通过 `src.common.config.list_configured_leagues()` / `resolve_league_context()` 按 `config/leagues/*.json` 动态发现联盟快照路径与 `defaultLeagueId`，不再硬编码三盟 ID 与路径。
-3. **试验性数据中心按需加载**：`preview-fusion/entries/atlas.js` 移除中心模块静态导入；`preview-fusion/atlas/app.js` 仅在 `?center=1` 时按序动态 `import()` `center-identity.js` / `center-idp.js` / `center-list.js`。默认 `/atlas/` 入口包 `dist/bundles/atlas-index-*.js` 由 87.82 kB（gzip 29.15 kB）降至 51.94 kB（gzip 18.09 kB），中心代码拆为独立按需 chunk。隐藏的 `#atlas-center` 壳层 HTML 仍在页面模板中（约 8 kB 原始 / 约 2.5 kB gzip），后续可按需再拆。
-4. **细节修复**：`center-list.js` 的 `dataSelector()` 对 CSS 属性选择器值转义反斜杠与引号；`app.js` 的 `onRetry` 同步强制重拉 `bye-weeks.json`。新增配置发现、选择器转义与重试回归测试。
-5. **保留项**：`registry.py` / `parse_market.py` / `identity.py` / `center-list.js` 单文件偏大属试验性离线底座的可维护性后续项，本 PR 不做结构拆分。
-
----
-
-## 9. 本次改动：WB-04A 基础名单与数据来源（`dev` 工作区）
-
-> 对应任务书《WB-04A_V1.1.2_基础名单与数据来源_共享dev版.md》。直接在 `dev` 当前工作区开发，不新建分支；仅在 `?center=1` 试验入口增加「图鉴球员 / 基础名单」范围切换、来源与覆盖说明、无图鉴球员及 D/ST 的只读展示。默认 `/atlas/` 入口与现有页面行为不变。
-
-### 9.1 做了什么
-
-1. **脱敏基础名单导出（后端，离线）**
-   - 新增 `src/players/base_list.py`（schema `wb04a-base-list-1`）：由 `registry.py` 的已核实身份派生，含图鉴球员、仅基础资料球员与 D/ST 团队实体；每行 17 字段白名单，不含经理 / 范特西所属队 / 阵容槽位 / IR / 伤病 / 得分 / 预计分 / 市场字段。`dataVersion` 为剔除 `generatedAt` 与 `dataVersion` 后规范化 JSON 的 SHA-256 前 16 位，与生成时间无关。
-   - `src/players/cli.py` 新增 `--base-list-out`，输出路径必须位于仓库之外，否则退出码 2、不落盘。
-   - 当前 W15 实测：936 行（图鉴 890 / 仅基础资料 20 / D/ST 26）；缺位置 1、自由球员 2、缺球队 2；历史 parquet 未被图鉴或名册快照观测的 2004 人不并入；W13 市场归档不纳入。
-2. **本地只读预览服务**：新增 `src/players/preview_server.py`，仅允许绑定回环地址，固定路由 `/data/center/base-list.json`（`Cache-Control: no-store`），禁用目录列表与路径穿越；基础名单只从仓库外数据目录读取，不进 `dist/`、不进 Git。
-3. **前端（仅 `?center=1`）**
-   - 新增 `preview-fusion/atlas/center-base.js`：严格解析与校验（拒绝 HTML/404 响应体）、按「数据版本 + 联盟 + 赛季 + 范围」隔离缓存、8 秒超时、迟到响应丢弃、排序与筛选为纯函数。
-   - `center-list.js` 增加「图鉴球员 / 基础名单」范围切换、`全部 / 有图鉴 / 仅基础资料 / D/ST` 筛选、来源与覆盖面板、缺源降级与独立重试；`app.js` / `index.html` / `atlas.css` 配合按需加载与三视口样式。
-   - 默认 `/atlas/` 仍不加载中心分片；`?center=1` 首屏不请求基础名单，首次主动切换才请求，重复切换不重复抓取。
-4. **测试**：`tests/test_players_base_list.py`（17）、`tests/test_players_preview_server.py`（11）、`tests/frontend/atlas-center-base.test.mjs`（14）、`tests/frontend/atlas-center-list.test.mjs` 扩充至 36 项。
-
-### 9.2 改动文件清单（相对 `6195ae3` 共 13 个文件：7 修改 + 6 新增）
-
-| 层 | 文件 | 类型 | 说明 |
-| --- | --- | --- | --- |
-| 后端 | `src/players/base_list.py` | 新增 | 脱敏基础名单生成、校验与 `dataVersion` |
-| 后端 | `src/players/cli.py` | 修改 | 新增 `--base-list-out`（仓库外校验） |
-| 后端 | `src/players/preview_server.py` | 新增 | 仅回环地址的本地只读预览服务 |
-| 前端 | `preview-fusion/atlas/center-base.js` | 新增 | 基础名单解析、校验、缓存、排序筛选 |
-| 前端 | `preview-fusion/atlas/center-list.js` | 修改 | 范围切换、基础名单视图、来源面板、降级重试 |
-| 前端 | `preview-fusion/atlas/app.js` | 修改 | 按需加载与基础名单适配、规则/名单重试分离 |
-| 前端 | `preview-fusion/atlas/index.html` | 修改 | 范围切换与来源面板容器 |
-| 前端 | `preview-fusion/atlas/atlas.css` | 修改 | 三视口样式与 ≤480px 列压缩 |
-| 测试 | `tests/test_players_base_list.py` | 新增 | 17 项离线单测 |
-| 测试 | `tests/test_players_preview_server.py` | 新增 | 11 项（路由、404、路径穿越、目录列表禁用） |
-| 测试 | `tests/frontend/atlas-center-base.test.mjs` | 新增 | 14 项 |
-| 测试 | `tests/frontend/atlas-center-list.test.mjs` | 修改 | 新增 6 项，共 36 项 |
-| 文档 | `README.md` | 修改 | 增量追加本节 |
-
-### 9.3 明确不含项
-
-- 不联网、不新增 ESPN 请求、不使用凭据、不改正式数据库与 `SCHEMA_VERSION`。
-- 不导出私人名单、经理、范特西所属队、阵容槽位、IR、伤病、得分，不把 W13 市场归档当作实时榜。
-- 不引入选秀设置、轮次或赛季模式；默认 `/atlas/` 入口、旧直链与规则查看器行为不变。
-- 未提交、未推送、未建 PR、未合并 `prod`、未部署。
-
-### 9.4 验收摘要与已知边界
-
-- 专项：Python 28 项（17 + 11）与 JS 50 项（14 + 36）全部通过；`ruff check`、`ruff format --check`、新增/修改 Python 文件 `pyright` 0 error、`tsc`、ESLint、本次 5 个 JS/MJS 文件 Prettier 全部通过；`src.cli check --self-test --all-leagues` 退出码 0。
-- 全量：`unittest discover` 279 项 1 项失败、`node --test tests/frontend/*.test.mjs` 161 项 2 项失败，均为 Windows/CRLF 基线问题（PBP manifest 哈希与 `build-long --dry-run`），与本次改动无关，需在 LF 环境复核；全仓 `pyright` 10 条 `fcntl` 亦为 Windows 基线。
-- 浏览器（127.0.0.1 只读预览，390/768/1440）：默认入口无中心分片、无基础名单请求、旧列表首批 60 行与 `player=00-0036442` 详情正常；`?center=1` 首屏 4 个中心分片、0 次基础名单请求；首次切基础名单 1 次、重复切换仍 1 次、切盟后 2 次；三视口无页面级溢出与表内横向滚动。
-- 缺源降级：未挂载基础名单时提示「基础名单暂未接入（只读数据源未提供），原图鉴仍可正常使用。」并提供重试，原图鉴不受影响。
-
----
-
-## 10. 本次整合：WB-04S.2 基础名单统一供数、自动发布与读取合同（`dev` 工作区）
-
-> 将 WB-04A.5 的 13 个候选文件（源码 + 测试）、WB-04S.1 发布器/路由原型与本轮赛季适配、并发保护、缓存及异常回退统一落地；不新增影子原型，不修改原始冻结备份。**暂未 Commit / Push / PR / Merge / Deploy**。
-
-### 10.1 做了什么
-
-1. **赛季适配（去除现场赛季硬编码）**
-   - 目标赛季统一取 `config/league.json` 的 `defaultSeason`（当前 2026）；新增 `registry.resolve_target_season()`。`registry.py` 的图鉴来源标签动态为 `atlas-index-{season}`，`load_parquet_players(..., season=)` 按目标赛季筛选当前名录并返回 `season / lastSeasonRows`，历史行仅作身份映射；`lastSeason2026Rows` 仅在读取旧文档时作为兼容回退。
-   - `base_list.py` 与前端 `center-base.js` / `center-list.js` 去除「W15」文案：图鉴覆盖期按 `weeksReg` 动态显示，名册快照按实际 `week` 显示，周次标签由数据派生；历史 W13 市场归档说明保留。
-2. **独立运行目录（发布与读取共用）**
-   - 运行目录必须通过 `JFFL_BASE_LIST_DIR` 显式配置（不得位于仓库、站点目录内，拒绝软链接与越界路径）；未配置只返回 `failed/runtime_dir_not_configured`，不影响原站与其他同步步骤。开发/联调只使用临时目录，dev 自动同步保持关闭。
-   - 部署默认：PM2 `ecosystem.config.cjs` 以 `JFFL_BASE_LIST_ROOT`（默认 `/var/lib/jffl/base-list`）派生 `prod` 与 `dev` 两个独立目录，双环境（`jffl-prod` / `jffl-dev`）均分别注入隔离的 `JFFL_BASE_LIST_DIR` / `JFFL_CORE_RECAP_DIR` / `JFFL_DRAFT_DATA_DIR` 并开启 `JFFL_CORE_ROSTER_ENABLED=1`；`scripts/ops/sync-now.sh` 采用同一默认与透传规则。
-3. **批次守卫与发布器**（新增 `src/players/publish.py`）
-   - `check_input_batch()` 校验：目标赛季存在、已配置联盟快照齐全、`leagueId` 匹配、赛季一致、周次一致、时间可解析且不超前、图鉴赛季/非空/`weeksReg` 有效且 `max(weeksReg) <= 名册周`（否则 `atlas_ahead`）、`players.parquet` 存在；缺 `players.parquet` 明确报 `parquet_missing` 并保留同季上一有效版，不静默降级。
-   - 快照超过 168 小时（可用 `JFFL_BASE_LIST_MAX_AGE_HOURS` 或参数覆盖）仅记 `snapshot_stale_warning:<slug>` 告警，不拒绝发布。
-   - 跨进程互斥（`.base-list.lock`，锁等待默认 15 秒轮询重试）；**锁内**重新读取已有版本与输入并二次核对哈希，防止同周旧批次晚写（`stale_batch`）、跨周倒退（`stale_week`）与构建期间输入被改（`inputs_changed_during_build`）；相同版本不重写（`unchanged`）。
-   - 原子写盘并回读 JSON 校验；失败按季回退 `kept_previous`（同季有效旧版继续供应）或 `unavailable`（禁止跨季供应）。发布函数与钩子入口永不向主流程抛出异常。
-   - 结构化日志 `logs/base_list_publish.jsonl`（2 MB 轮转 `.1`）记录 `status`（`published / unchanged / kept_previous / unavailable / failed`）、`reason`、`targetSeason / targetWeek`、`servedSeason / servedWeek`、`dataVersion`、`lastSuccessAt`、`warnings`、`envName`，不写入名册或凭据。
-4. **同步触发点（三入口）**
-   - `scheduler.py`：`run_prod_sync_pipeline` 普通成功分支（长图之后）与 `_run_staged_panel_pbp_pipeline` 成功分支收尾调用 `_publish_base_list_nonblocking`；同步失败或熔断不调用；发布异常只回报状态，不改主同步退出码与 `SYNC_RESULT`。
-   - `sync_atlas.py`：`run_offpeak_atlas_pipeline` 入库（prod / dev/mirror）后调用 `publish_after_sync`，异常被吞掉不影响图鉴结果。
-   - `scripts/ops/sync-now.sh`：新增 `[3.5/4]` 步骤调用 `python -m src.players.publish --root "$live_root" --env-name prod`；即使失败仅输出 `[WARN]`，在 `set -euo pipefail` 下继续执行 `[4/4]` 并保持成功退出。
-5. **读取路由与共享合同**（`src/server/app.py`）
-   - 固定路由 `GET /data/center/base-list.json` 注册在 `/data/{slug}/{filename}` 通配路由之前；未配置、越界、软链接、缺失或校验失败一律 `404 {"detail":"Not found"}`，不回退静态目录副本。
-   - 读取与发布复用同一 `validate_candidate_document`（顶层键、17 字段白名单、实体状态、证据枚举、计数复算、`dataVersion`、目标赛季、周次标签、体积上限 5 MB、隐私名称泄漏）；**先校验后比较 ETag**，无效文件即使请求带旧 ETag 也返回 404 而非 304。
-   - 有效文件 `200` 返回原始 JSON 字节并带 `ETag`（SHA-256 前 16 位）与 `Cache-Control: no-cache`；`If-None-Match` 命中返回 `304`。
-6. **前端缓存与按需加载**
-   - `center-base.js` 的请求改为 `cache: 'no-cache'`：JS 内存缓存命中不发起 HTTP，`force` 刷新走浏览器 HTTP 重验证并取回新版本；默认 `/atlas/` 仍不加载任何 `center-*.js`，仅在 `?center=1` 且主动切换基础名单时按需加载与请求。
-   - `app.js` 图鉴状态横幅在赛季缺失时显示「赛季未提供」，不再回退硬编码年份。
-
-### 10.2 改动文件清单（相对 `6195ae3` 基线）
-
-- **A.5 修复/保留候选（13）**：`src/players/base_list.py`、`src/players/cli.py`、`src/players/preview_server.py`、`preview-fusion/atlas/center-base.js`、`center-list.js`、`app.js`、`index.html`、`atlas.css`、`tests/test_players_base_list.py`、`tests/test_players_preview_server.py`、`tests/frontend/atlas-center-base.test.mjs`、`tests/frontend/atlas-center-list.test.mjs`、`README.md`（本节及 §9 之后增量）。
-- **S.1 移植/改造（6）**：`src/players/registry.py`、`src/players/publish.py`（原型升格）、`src/server/app.py`、`src/server/scheduler.py`、`src/sync_atlas.py`、`scripts/ops/sync-now.sh`。
-- **S.2 新增/整合（7）**：`ecosystem.config.cjs`（PM2 独立运行目录）、`tests/players_publish_fixture.py`、`tests/test_players_publish.py`、`tests/test_players_publish_routes.py`、`tests/test_players_publish_triggers.py`、`tests/frontend/ecosystem-config.test.mjs`；另 `tests/frontend/atlas-center-base.test.mjs` 增补 3 项、`tests/frontend/atlas-center-list.test.mjs` 文案随赛季中文化。
-- 最终逐文件 SHA-256 / LF 哈希 / 字节数与变更类型见交付包 `manifest.json`。
-
-### 10.3 测试与验收边界
-
-- 新增/更新离线用例：`tests/test_players_publish.py`（批次守卫、校验、并发锁竞争与旧批次、跨季、日志与 CLI）、`tests/test_players_publish_routes.py`（路由、ETag/304、无效文件、隔离、静态回退）、`tests/test_players_publish_triggers.py`（调度器普通/分级流水线、图鉴管线、`sync-now.sh` 严格模式与配置透传）、`tests/players_publish_fixture.py`（合成三联盟 + 临时 parquet，不依赖真实名册或私人缓存）、`tests/frontend/ecosystem-config.test.mjs`。
-- 本地 Windows 已通过：上述名单相关专项（`test_players_publish` 30、`routes` 8、`triggers` 10、`test_players_base_list` + `test_players_registry` + `test_players_preview_server`）、`test_scheduler` / `test_sync_pbp_and_atlas` / `test_server` 回归（仅既有 CRLF `pbp-manifest` 哈希基线项失败）、前端新增用例。
-- **待验证（未宣称已通过）**：本轮未在 Linux 环境执行完整 `npm run check:all`（Windows 下 `.venv/bin/*`、`pyright` 的 `fcntl`、历史 Prettier 与 CRLF 哈希为既有基线差异）；**真实服务器配置、`players.parquet` 缓存存在性、真实周次数据与上线效果均待 Linux 验收与部署前核对**。
-- 明确未做：未 Commit / Push / 建 PR / 合并 / 部署；未登录或修改生产服务器；未执行真实数据同步；未修改原始 A.5 冻结包与 manifest。
-
-### 10.4 接入与回退
-
-- 接入：部署新代码后，在 PM2 配置设置 `JFFL_BASE_LIST_ROOT`（默认 `/var/lib/jffl/base-list`，确保 `prod` / `dev` 子目录由运行用户可写），重启 `jffl-prod` 与 `jffl-dev`；手动同步使用同一 `sync-now.sh` 即可自动派生 `prod` 目录。首次同步成功后 `logs/base_list_publish.jsonl` 应出现 `published` 记录，`/data/center/base-list.json` 返回 200 与 ETag。
-- 回退：若需停用，仅需从 PM2 与同步脚本环境中移除 `JFFL_BASE_LIST_DIR`（或设置指向仓库外不可写/空目录），页面路由将返回 404 并按既有降级逻辑回退原图鉴展示；旧静态副本不会被命中。整体回退时按 `dev → prod` 的 Revert 流程或恢复上一版本即可，运行目录中的 `base-list.json` 不进入 Git 与构建产物。
