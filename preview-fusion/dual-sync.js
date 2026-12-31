@@ -1,11 +1,9 @@
 /* Independent data ages. A timetable is configuration, not proof of a successful run. */
 (function (root) {
   'use strict';
-  const esc = (v) =>
-    String(v ?? '').replace(
-      /[&<>"']/g,
-      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-    );
+  const utils =
+    root.JFFLUtils || (typeof require === 'function' ? require('./shared/utils.js') : null);
+  const esc = utils.esc;
   const WEEKDAY_ZH = {
     Sun: '周日',
     Mon: '周一',

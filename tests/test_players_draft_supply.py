@@ -224,7 +224,7 @@ def _snapshot_doc(
 class DraftSupplyTestBase(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="wb04b4_supply_")
-        self.base = Path(self._tmp.name)
+        self.base = Path(self._tmp.name).resolve()
         self.ws = fx.build_workspace(self.base)
         self.repo = self.ws["repo"]
         self.site = self.ws["site"]

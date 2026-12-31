@@ -32,7 +32,7 @@ class _RouteCase(unittest.TestCase):
         for key in ENV_KEYS:
             os.environ.pop(key, None)
         self._tmp = tempfile.TemporaryDirectory(prefix="wb04s2_route_")
-        self.base = Path(self._tmp.name)
+        self.base = Path(self._tmp.name).resolve()
         self.ws = fx.build_workspace(self.base)
         self.repo = self.ws["repo"]
         self.site = self.ws["site"]

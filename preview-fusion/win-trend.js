@@ -8,11 +8,9 @@ const JFFLWinTrend = (() => {
     ['monday', '周一夜赛后'],
     ['correction', '周二收官'],
   ];
-  const esc = (v) =>
-    String(v ?? '').replace(
-      /[&<>"']/g,
-      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-    );
+  const utils =
+    globalThis.JFFLUtils || (typeof require === 'function' ? require('./shared/utils.js') : null);
+  const esc = utils.esc;
   const valid = (p) => typeof p === 'number' && Number.isFinite(p) && p >= 0 && p <= 1;
   const pct = (p) => (valid(p) ? `${(p * 100).toFixed(0)}%` : '—');
   const score = (p) => (typeof p === 'number' && Number.isFinite(p) ? p.toFixed(1) : '—');

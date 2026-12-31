@@ -118,7 +118,7 @@ class CoreSupplyTests(unittest.TestCase):
         draft_supply._RECAP_PAYLOAD_CACHE.clear()
         draft_supply._SNAPSHOT_PAYLOAD_CACHE.clear()
         self._tmp = tempfile.TemporaryDirectory(prefix="wb04b31_supply_")
-        self.base = Path(self._tmp.name)
+        self.base = Path(self._tmp.name).resolve()
         self.ws = fx.build_workspace(self.base)
         self.repo = self.ws["repo"]
         self.site = self.ws["site"]
@@ -474,7 +474,7 @@ class CrossSeasonSnapshotTests(unittest.TestCase):
         draft_supply._RECAP_PAYLOAD_CACHE.clear()
         draft_supply._SNAPSHOT_PAYLOAD_CACHE.clear()
         self._tmp = tempfile.TemporaryDirectory(prefix="wb04b31_cross_")
-        self.base = Path(self._tmp.name)
+        self.base = Path(self._tmp.name).resolve()
         self.ws = fx.build_workspace(self.base)
         self.repo = self.ws["repo"]
         self.site = self.ws["site"]
@@ -609,7 +609,7 @@ class CoreBaseListRouteTests(unittest.TestCase):
         draft_supply._CORE_FILE_CACHE.clear()
         draft_supply._BASE_LIST_FILE_CACHE.clear()
         self._tmp = tempfile.TemporaryDirectory(prefix="wb04b31_baselist_")
-        self.base = Path(self._tmp.name)
+        self.base = Path(self._tmp.name).resolve()
         self.ws = fx.build_workspace(self.base)
         self.repo = self.ws["repo"]
         self.site = self.ws["site"]

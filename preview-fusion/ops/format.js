@@ -2,6 +2,16 @@
 (function (root) {
   'use strict';
 
+  const _prevUtils = root.JFFLUtils || null;
+  const _loadedUtils =
+    _prevUtils?.formatLocalStamp && _prevUtils?.tzLabel
+      ? _prevUtils
+      : typeof require === 'function'
+        ? require('../shared/utils.js')
+        : null;
+  const utils = { ...(_loadedUtils || {}), ...(_prevUtils || {}) };
+  if (_prevUtils && _loadedUtils && _prevUtils !== _loadedUtils) root.JFFLUtils = _prevUtils;
+
   function parseTimestampMs(isoStr) {
     if (!isoStr || typeof isoStr !== 'string') return NaN;
     const ms = Date.parse(isoStr);
@@ -9,81 +19,24 @@
   }
 
   function formatInZone(ms, timeZone, includeTz = false) {
-    if (root.JFFLUtils?.formatLocalStamp) {
-      return root.JFFLUtils.formatLocalStamp(ms, {
-        timeZone,
-        seconds: true,
-        includeTz,
-        fallback: '—',
-      });
-    }
-    const d = new Date(ms);
-    if (Number.isNaN(d.getTime())) return '—';
-    const parts = new Intl.DateTimeFormat('en-US', {
+    return utils.formatLocalStamp(ms, {
       timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(d);
-    const map = {};
-    for (const part of parts) {
-      if (part.type !== 'literal') map[part.type] = part.value;
-    }
-    const hh = map.hour === '24' ? '00' : (map.hour || '00').padStart(2, '0');
-    const base = `${map.year}/${(map.month || '01').padStart(2, '0')}/${(map.day || '01').padStart(2, '0')} ${hh}:${(map.minute || '00').padStart(2, '0')}:${(map.second || '00').padStart(2, '0')}`;
-    if (!includeTz) return base;
-    const asUtc = Date.UTC(
-      Number(map.year),
-      Number(map.month) - 1,
-      Number(map.day),
-      Number(hh),
-      Number(map.minute),
-      Number(map.second)
-    );
-    const realUtc = Date.UTC(
-      d.getUTCFullYear(),
-      d.getUTCMonth(),
-      d.getUTCDate(),
-      d.getUTCHours(),
-      d.getUTCMinutes(),
-      d.getUTCSeconds()
-    );
-    const diffMin = Math.round((asUtc - realUtc) / 60000);
-    if (diffMin === 0) return `${base} UTC`;
-    const sign = diffMin > 0 ? '+' : '-';
-    const absMin = Math.abs(diffMin);
-    const oh = Math.floor(absMin / 60);
-    const om = absMin % 60;
-    return `${base} UTC${sign}${oh}${om ? ':' + String(om).padStart(2, '0') : ''}`;
+      seconds: true,
+      includeTz,
+      fallback: '—',
+    });
   }
 
   function resolveOpsTimeZone(explicitTz) {
-    if (root.JFFLUtils?.resolveTimeZone) return root.JFFLUtils.resolveTimeZone(explicitTz);
-    try {
-      return explicitTz || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
-    } catch {
-      return 'Asia/Shanghai';
-    }
+    return utils.resolveTimeZone(explicitTz);
   }
 
   function getTimeZoneLabel(opts = {}) {
-    if (root.JFFLUtils?.tzLabel) return root.JFFLUtils.tzLabel(opts.date, opts.timeZone);
-    const tz = resolveOpsTimeZone(opts.timeZone);
-    const ms = opts.date ? parseTimestampMs(opts.date) : Date.now();
-    const formatted = formatInZone(Number.isFinite(ms) ? ms : Date.now(), tz, true);
-    const parts = formatted.split(' ');
-    return parts.length >= 3 ? parts[2] : '本地时间';
+    return utils.tzLabel(opts.date, opts.timeZone);
   }
 
   function getTimeZoneDisplay(opts = {}) {
-    if (root.JFFLUtils?.tzDisplay) return root.JFFLUtils.tzDisplay(opts.date, opts.timeZone);
-    const tz = resolveOpsTimeZone(opts.timeZone);
-    const label = getTimeZoneLabel(opts);
-    return tz === 'UTC' || tz === 'Etc/UTC' ? 'UTC' : `${tz} (${label})`;
+    return utils.tzDisplay(opts.date, opts.timeZone);
   }
 
   function formatBjt(isoStr) {

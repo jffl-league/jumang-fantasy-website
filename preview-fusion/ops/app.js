@@ -4,14 +4,10 @@
 
   const STORAGE_KEY = 'jfflOpsToken';
   const FETCH_TIMEOUT_MS = 15000;
-  const esc = (v) =>
-    root.JFFLUtils?.esc
-      ? root.JFFLUtils.esc(v)
-      : String(v ?? '').replace(
-          /[&<>"']/g,
-          (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-        );
-  const debounce = (fn, ms) => (root.JFFLUtils?.debounce ? root.JFFLUtils.debounce(fn, ms) : fn);
+  const utils =
+    root.JFFLUtils || (typeof require === 'function' ? require('../shared/utils.js') : null);
+  const esc = utils.esc;
+  const debounce = (fn, ms) => (utils?.debounce ? utils.debounce(fn, ms) : fn);
   const Fmt = root.JFFLOpsFormat;
 
   const state = {

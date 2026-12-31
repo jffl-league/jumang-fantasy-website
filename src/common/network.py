@@ -462,6 +462,30 @@ def record_network_event(
         return None
 
 
+def _load_legacy_records_readonly(
+    root: Path,
+    *,
+    now_utc: datetime,
+    ttl_days: float,
+) -> list[dict[str, Any]]:
+    """无写权限时的只读合并回退：读取新旧日志、转换去重并按 TTL 过滤，不落盘。"""
+    existing = _read_jsonl_dicts(root / NETWORK_LOG_REL)
+    legacy_rows = _read_jsonl_dicts(root / LEGACY_ESPN_LOG_REL)
+    seen: set[tuple[Any, ...]] = {_record_dedup_key(r) for r in existing}
+    merged = list(existing)
+    for row in legacy_rows:
+        item = convert_legacy_espn_network_entry(row)
+        if item is None:
+            continue
+        key = _record_dedup_key(item)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(item)
+    merged.sort(key=lambda r: str(r.get("atUtc") or ""))
+    return prune_records_by_ttl(merged, now_utc=now_utc, ttl_days=ttl_days)
+
+
 def load_network_events(
     root: Path,
     *,
@@ -471,16 +495,23 @@ def load_network_events(
     failed_only: bool = False,
     now_utc: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """读取过滤后的网络路由日志（自动迁移旧日志，按时间倒序返回）。"""
+    """读取过滤后的网络路由日志（自动迁移旧日志；无写权限时只读回退解析）。"""
     ref_utc = now_utc or datetime.now(UTC)
     if ref_utc.tzinfo is None:
         ref_utc = ref_utc.replace(tzinfo=UTC)
     else:
         ref_utc = ref_utc.astimezone(UTC)
+    records: list[dict[str, Any]]
     if (root / LEGACY_ESPN_LOG_REL).is_file():
-        migrate_legacy_espn_network_log(root, now_utc=ref_utc)
-
-    records = _read_jsonl_dicts(root / NETWORK_LOG_REL)
+        try:
+            migrate_legacy_espn_network_log(root, now_utc=ref_utc)
+            records = _read_jsonl_dicts(root / NETWORK_LOG_REL)
+        except OSError:
+            records = _load_legacy_records_readonly(
+                root, now_utc=ref_utc, ttl_days=resolve_network_log_ttl_days()
+            )
+    else:
+        records = _read_jsonl_dicts(root / NETWORK_LOG_REL)
     cutoff = ref_utc - timedelta(hours=hours) if hours is not None and hours > 0 else None
     host_filter = host.strip().lower() if host else ""
     mod_filter = module.strip().lower() if module else ""
