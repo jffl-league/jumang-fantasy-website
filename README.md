@@ -262,6 +262,125 @@ npm run check:all
   sudo rm -f /etc/jffl/sync.paused   # 恢复自动同步
   ```
 
+### 5.3 海外出口代理加速与直连故障日志
+
+中国大陆云服务器直连 `lm-api-reads.fantasy.espn.com` 偶发跨境链路极慢或超时；可通过一台海外常驻主机建立反向 SSH 隧道提供本机回环 HTTP/CONNECT 代理。HTTPS 请求经 `CONNECT` 隧道透传，ESPN Cookie 全程端到端 TLS 加密。
+
+- **对比实测参考**：开启 gzip 后，云服务器直连 `lm-api-reads.fantasy.espn.com` 约 `9.1s`（偶发卡死），经海外主机反向隧道约 `1.3s–1.6s`；而 `site.api.espn.com` 直连仅约 `0.24s`。
+
+> **待演进（2026-12-31 现场复盘）**：当前方案 A 仅覆盖 ESPN 联赛主接口，方案 B 会将大文件 Parquet 强行拖进单条 SSH 隧道引发队头阻塞；全站统一网络路由日志、可控隧道重试及日常运维脚本进度/速度/心跳改造方案已记录于 [Phase 2.5 网络路由日志、可控隧道重试与运维可观测性改造方案](#phase-25-网络路由日志可控隧道重试与运维可观测性改造方案待实施)。
+
+**1. 出口节点部署（海外常驻主机 + PM2 + SSH 反向隧道）**
+
+在海外常驻主机仓库外目录（如 `~/.local/jffl-proxy/`）通过 PM2 托管两个进程并执行 `pm2 save`：
+
+- `jffl-proxy`：仅监听 `127.0.0.1:18080` 的轻量 HTTP/CONNECT 代理（仅放行 `80/443` 端口、内置回环/私网 IP 拦截防 SSRF、60s 空闲超时、不记录 Cookie / 鉴权头）。
+- `jffl-proxy-tunnel`：主动建立反向隧道映射至云服务器回环地址（公网零暴露、断线由 PM2 自动重连，建议配 `restart_delay: 5000` 与 `min_uptime: '10s'`）：
+  ```bash
+  ssh -N \
+    -o BatchMode=yes \
+    -o ExitOnForwardFailure=yes \
+    -o ServerAliveInterval=15 \
+    -o ServerAliveCountMax=3 \
+    -o TCPKeepAlive=yes \
+    -R 127.0.0.1:18080:127.0.0.1:18080 \
+    <server-ssh-alias>
+  ```
+
+**2. 云服务器侧启用（二选一）**
+
+- **方案 A（默认推荐）：直连优先 + 超时切换备用代理 + 落盘统计**
+  仅配置 `JFFL_ESPN_FALLBACK_PROXY`：第 1 次尝试强制直连（忽略系统代理，硬超时默认 `20s`，可用 `JFFL_ESPN_DIRECT_TIMEOUT` 调整）；仅在超时 / 断流 / `5xx` 重试时自动切换至备用代理（`401/403/404/429` 仍立即熔断不切代理），并将每次路由、耗时与脱敏错误写入 `logs/espn-network.jsonl`（滚动保留最近 500 条），用于长期分析云服务器直连 ESPN 的异常时段。
+
+  ```bash
+  sudo tee /etc/jffl/env.d/proxy.env >/dev/null <<'EOF'
+  JFFL_ESPN_FALLBACK_PROXY=http://127.0.0.1:18080
+  JFFL_ESPN_DIRECT_TIMEOUT=20
+  EOF
+  sudo chown --reference=/etc/jffl/env.d /etc/jffl/env.d/proxy.env
+  sudo chmod 640 /etc/jffl/env.d/proxy.env
+  sudo -u jffl -H pm2 restart jffl-prod --update-env
+  ```
+
+- **方案 B（备选）：全量环境变量 `HTTPS_PROXY` 零代码代理**
+  利用 Python `requests` / `urllib` 原生环境变量支持，无需任何额外参数，所有子进程（`fetch` / `pbp` / `atlas` / `discover` / `avatars` 等）自动生效（`NO_PROXY` 必须保留本机回环与国内域名；若希望全部 ESPN 请求均走代理，可去掉 `site.api.espn.com`）：
+
+  ```bash
+  sudo tee /etc/jffl/env.d/proxy.env >/dev/null <<'EOF'
+  HTTPS_PROXY=http://127.0.0.1:18080
+  HTTP_PROXY=http://127.0.0.1:18080
+  NO_PROXY=localhost,127.0.0.1,::1,.cn,.tencentcloudapi.com,.qcloud.com,.edgeone.ai,site.api.espn.com
+  EOF
+  sudo chown --reference=/etc/jffl/env.d /etc/jffl/env.d/proxy.env
+  sudo chmod 640 /etc/jffl/env.d/proxy.env
+  sudo -u jffl -H pm2 restart jffl-prod --update-env
+  ```
+
+**3. 服务端 `sshd` 心跳保活（推荐）**
+
+避免异常断网后旧连接残留占住 `127.0.0.1:18080`，导致反向隧道无法自动重连：
+
+```bash
+sudo tee /etc/ssh/sshd_config.d/99-jffl-keepalive.conf >/dev/null <<'EOF'
+ClientAliveInterval 30
+ClientAliveCountMax 3
+EOF
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+**4. 连通性验收与直连故障统计**
+
+在云服务器确认监听端口并对比直连与代理耗时：
+
+```bash
+ss -tln | grep :18080
+curl --compressed --max-time 15 -o /dev/null -sS \
+  -w "direct: %{time_total}s HTTP=%{http_code}\n" \
+  "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026"
+curl --compressed --max-time 20 -x http://127.0.0.1:18080 -o /dev/null -sS \
+  -w "proxy:  %{time_total}s HTTP=%{http_code}\n" \
+  "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026"
+```
+
+启用方案 A 后，可用以下命令查看最近记录及按北京时间小时统计的直连失败率：
+
+```bash
+# 查看最近 10 条直连/代理路由日志
+tail -n 10 /srv/jffl/.live-release/logs/espn-network.jsonl
+
+# 按北京时间小时统计直连失败次数与代理兜底次数
+python3 -c '
+import collections, json
+path = "/srv/jffl/.live-release/logs/espn-network.jsonl"
+stats = collections.defaultdict(lambda: [0, 0, 0])
+for line in open(path, encoding="utf-8"):
+    r = json.loads(line)
+    h = stats[r["hourBjt"]]
+    h[0] += 1
+    h[1] += int(bool(r.get("directFailed")))
+    h[2] += int(bool(r.get("usedFallbackProxy")))
+for hour in sorted(stats):
+    total, df, fb = stats[hour]
+    print(f"{hour:02d}:00 BJT  total={total}  direct_failed={df}  fallback={fb}")
+'
+```
+
+**5. 随时回退直连**
+
+若需关闭代理，直接删除 `/etc/jffl/env.d/proxy.env` 并重启 `jffl-prod` 即可恢复直连：
+
+```bash
+sudo rm -f /etc/jffl/env.d/proxy.env && sudo -u jffl -H pm2 restart jffl-prod --update-env
+```
+
+同时可在出口主机按需停用或移除 PM2 进程：
+
+```bash
+pm2 stop jffl-proxy jffl-proxy-tunnel
+# 若确认不再启用，可彻底移除并保存列表：
+# pm2 delete jffl-proxy jffl-proxy-tunnel && pm2 save
+```
+
 ---
 
 ## 6. 待办事项
@@ -279,53 +398,69 @@ npm run check:all
 - [ ] **服务器安全与内存瘦身**：确认全员 SSH 公钥免密稳定后关闭 `PermitRootLogin` 与 `PasswordAuthentication`；确认无其他业务依赖后停用闲置 PostgreSQL 服务。
 - [ ] **通知与可选自动发版**：新增 `src/common/notify.py` 接入企业微信 / 飞书群机器人推送同步与告警结果（读取 `sync_runs`）；按需新增 `push prod` SSH 自动触发 `src.cli release` 工作流。
 
+### Phase 2.5 网络路由日志、可控隧道重试与运维可观测性改造方案（待实施）
+
+#### 背景与实测依据（2026-12-31 线上排查）
+
+- **网络日志与代理覆盖不完整**：既有 commit `8168cfb` 仅接入了 `src/espn/cli.py` 的 `fetch_league_payload`（`lm-api-reads.fantasy.espn.com`），全站其余 6 处外网请求（`src/pbp/nflverse.py`、`src/espn/client.py` 的 `site.api.espn.com`、`src/espn/credentials.py`、`src/espn/discover.py`、`src/league/avatars.py`、`src/atlas/inspect.py`）均无统一日志与隧道重试追踪；且当未配 `JFFL_ESPN_FALLBACK_PROXY` 而启用全局 `HTTPS_PROXY` 时，既有日志会将路由误标为 `direct`。
+- **单隧道队头阻塞实测**：线上历史数据与实时 A/B 测速表明，直连与隧道均随目标域名与时段波动；全局 `HTTPS_PROXY` 将 19 MB `play_by_play` 的 4 并发 Range 分片全量打进单条 SSH 隧道后，外层 TCP 拥塞丢包（吞吐跌至 ~9–15 KB/s）引发严重队头阻塞，连带导致同期经隧道访问 ESPN / GitHub API 全部 20s 超时（同期直连仅 0.8–1.8s）。
+- **SSH 运维黑盒**：后台调度（`src/server/scheduler.py` / `src/sync_atlas.py` / `src/sync_pbp.py`）与发版脚本（`src/deploy/live.py`）大量使用 `subprocess.run(..., capture_output=True)` 吞掉子进程 `stderr`，`src/pbp/nflverse.py` 并发分片仅在整块 2 MB 写完后才刷新进度（低速下可达 ~8 分钟零输出），SSH 上机排查时极易误判为进程卡死。
+
+#### 方案模块 A：全站统一出站网络层与路由日志（`src/common/network.py`）
+
+- **统一配置与环境收敛**：云端退出无条件全局 `HTTPS_PROXY`，统一使用 `JFFL_TUNNEL_PROXY=http://127.0.0.1:18080`（向后兼容 `JFFL_ESPN_FALLBACK_PROXY`）、`JFFL_NET_DIRECT_TIMEOUT`（轻量 API 直连硬超时，默认 `15s`–`20s`）、大文件低速/卡流检测阈值（`JFFL_NET_LARGE_MIN_SPEED_KBS` / `JFFL_NET_STALL_TIMEOUT`），以及可选按域名/场景策略（`direct_first` / `tunnel_first` / `direct_only`）；显式检测进程真实代理命中情况，彻底消除 `route` 误报。
+- **全站出站接入与单隧道防拥塞**：
+  - 覆盖全部出站模块：`src/espn/client.py`（`lm-api-reads` + `site.api.espn.com`）、`src/espn/credentials.py`、`src/espn/discover.py`、`src/pbp/nflverse.py`（`api.github.com` 探针 + Releases / `JFFL_NFLVERSE_MIRROR` 镜像 + Parquet 下载）、`src/league/avatars.py`、`src/atlas/inspect.py`。
+  - 默认直连优先，仅在超时 / 断流 / `5xx` / 低速卡流时自动切换隧道重试；`401/403/404/429` 维持立即熔断不切代理重试。
+  - 大文件 Parquet 走隧道重试时自动限制并发分片数（如 `workers=1` 或 `2`），防止单条 SSH TCP 隧道被并发大流打满而拖垮轻量 API；并与 `JFFL_NFLVERSE_MIRROR` 镜像路径协同记录完整路由链。
+- **全站统一脱敏路由日志（`logs/network-route.jsonl`）**：
+  - 滚动保留（如最近 2000 条或按大小轮转），复用 `sanitize_value()` 严格脱敏；每条记录包含 `atBjt` / `atUtc` / `hourBjt`、`module`、`host`、`method`、`purpose`、`configuredMode`、`finalRoute`（`direct` / `tunnel` / `mirror` / `env_proxy`）、`switchedToTunnel`、`attemptCount`、`outcome`、`httpStatus`、`bytes`、`durationSec`、`speedKBps` 以及逐次 `attempts[]` 明细。
+  - 新增 `python -m src.cli logs --network [--hours 24] [--host ...]`：按域名 / 时段 / 路由一键输出 `direct vs tunnel vs mirror` 的请求次数、成功率、P50/P95 耗时、平均 KB/s 与切隧道兜底率（兼容旧 `espn-network.jsonl` 查询需求）。
+
+#### 方案模块 B：脚本与后台同步的实时进度、下载速度与心跳可观测性（面向 SSH 日常维护）
+
+- **流式进度粒度升级**：
+  - `src/pbp/nflverse.py` 的 `_download_range_chunked` 在 `resp.iter_content(65536)` 读块循环内原子累加已收字节（不再等待整块 2 MB 完成才刷新），每 3–5s 输出瞬时速率、平均速率、完成百分比、ETA、活跃分片数与当前路由（如 `[PBP] play_by_play_2026.parquet [tunnel]: 6.42/19.05 MB (34%) | inst 18 KB/s avg 15 KB/s | ETA 14m | active 4/4`）。
+  - `src/espn/client.py` 流式进度行补充当前路由（`direct` / `tunnel`）与尝试次序（`try 1/4`）。
+- **统一运行态心跳快照（`data/active-job.json`）与后台日志透传**：
+  - 任何同步 / 图鉴 / PBP / 发版任务启动时原子写入 `data/active-job.json`，每 10–15s 刷新 `pid`、`job`、`stage`、`substep`、`route`、`bytesDone`、`bytesTotal`、`speedKBps`、`startedAtUtc`、`updatedAtUtc`（结束时清理或置 `idle`），供 SSH 与 `/ops/` 面板一眼区分“仍在收包”与“真卡死”。
+  - `src/server/scheduler.py`、`src/sync_atlas.py`、`src/sync_pbp.py` 将阻塞的 `subprocess.run(..., capture_output=True)` 改造为流式读取子进程 `stderr`，按 30–60s 节流向 `logs/auto-sync.log` 追加 `[HEARTBEAT]`（含当前阶段、已耗时与最新下载/处理摘要），彻底消除 20–80 分钟静默黑盒。
+- **日常 SSH 运维脚本升级（`scripts/ops/`）**：
+  - `scripts/ops/status.sh`：新增「正在运行的后台任务」区块（解析 `data/active-job.json` + 检查 `logs/sync.lock` 持锁 PID 与已运行时长，超过阈值未刷新自动标 `[STALLED?]`）与「隧道与近 24h 网络路由摘要」区块（检查 `127.0.0.1:18080` 监听与连接数、外层 SSH 隧道 `ss -tin` RTT/重传/速率摘要，并调用 `src.cli logs --network --hours 24`）。
+  - `scripts/ops/sync-now.sh`：为 `[1/4]`、`[2/4]` 也补齐 `run_with_heartbeat`（当前仅覆盖 `[3/4]` 与 `[3.5/4]`），心跳行附带最新阶段/速率摘要；`[4/4]` 末尾追加本次同步的网络路由统计（直连/隧道次数、切隧道次数、总下载字节与均速）。
+  - `scripts/ops/deploy-prod.sh`、`scripts/ops/deploy-dev.sh`（及 `src/deploy/live.py`）：为 `git fetch`、`npm run build:web`、`db ingest`、`pm2 restart` 各阶段开启流式输出、15s 心跳与分步耗时打印。
+  - 新增一键盯盘入口（`scripts/ops/watch-sync.sh` 或 `status.sh --watch`）：合并实时刷新 `active-job.json` + `tail -f logs/auto-sync.log` + 隧道连接状态，便于 SSH 上机直接观测。
+
+#### 方案模块 C：全站时间戳按用户 Locale / 时区本地化
+
+- **痛点现状**：当前前端 `preview-fusion/shared/utils.js` 的 `stamp()`、`preview-fusion/ops/format.js` 的 `formatBjt()`、`preview-fusion/intel/compiler.js` 的 `formatBjtStamp()` 均硬编码 `Asia/Shanghai`，并在 `index.html`、`app.js`、`standings.js`、`match-detail.js`、`match-card.js`、`fusion.js`、`pbp-*.js` 中写死「北京时间 / UTC+8」文案，跨时区成员（如中美多地）查看赛况、同步时间、运维日志与情报包时需手动换算。
+- **权威时间源与前端统一封装**：
+  - 后端数据文件与 API（`league.json`、`pbp-snapshot.json`、`sync-status.json`、`active-job.json`、`/api/ops/*`、`logs/*.jsonl`）统一以 ISO-8601 UTC（带 `Z` 或明确偏移）作为权威存储字段。
+  - 升级 `preview-fusion/shared/utils.js` 提供统一本地化时间工具：`formatLocalStamp(iso, opts)`（基于浏览器 `Intl.DateTimeFormat` 当前 locale 与设备时区自动换算，支持分/秒粒度与显式时区偏移/短标）及 `getLocalTimeZoneLabel()`（动态生成如 `本地时间 · America/Los_Angeles (UTC-8)` / `Asia/Shanghai (UTC+8)`，替代全站硬编码「北京时间」）；可选支持 URL `?tz=` 或本地偏好覆写。
+- **全站页面与静态长图边界**：
+  - 统一替换首页与弹窗（`index.html`、`app.js` 含检查点预告、`standings.js`、`match-detail.js`、`match-card.js`、`fusion.js`、`dual-sync.js`、`pbp-*.js`）、运维面板（`preview-fusion/ops/format.js` 替换 `formatBjt()`）、球员图鉴/数据中心（`preview-fusion/atlas/`）及 AI 情报包（`preview-fusion/intel/compiler.js` 输出本地时间并显式附时区偏移/UTC）。
+  - 静态分享产物 `preview-fusion/longreport.cjs`（无头渲染 PNG）保留显式基准时区（默认 `Asia/Shanghai (UTC+8)` 并清楚标注，支持 `--tz` 覆盖），避免因服务器/CI 容器默认 UTC 导致长图时间漂移。
+- **CLI / SSH 运维输出本地化**：
+  - `python -m src.cli logs` 与 `scripts/ops/status.sh` 读取 `atUtc` 后默认按当前 shell 的 `TZ` / 本地时区渲染并附时区偏移，兼顾中美协作者 SSH 排查体验。
+
+#### 分步实施计划（次日按单任务闭环推进）
+
+- [ ] **Task 1｜全站观测先行（零路由行为变更）**：新增 `src/common/network.py` 统一日志记录器与 `src.cli logs --network` 聚合统计，修正全局代理下 `route` 误报，为全站 6 处出站请求接入 `logs/network-route.jsonl` 打点并补齐离线单测。
+- [ ] **Task 2｜实时进度、下载速度与运维心跳**：改造 `nflverse.py` 实时字节进度、新增 `data/active-job.json` 运行态心跳、打通 `scheduler.py` / `sync_atlas.py` / `sync_pbp.py` / `deploy/live.py` 子进程节流心跳透传，并升级 `scripts/ops/status.sh`、`sync-now.sh`、`deploy-*.sh`（及可选 `watch-sync.sh`）。
+- [ ] **Task 3｜可控隧道重试与线上切换验收**：在全站统一网络层上线 `JFFL_TUNNEL_PROXY`（直连优先 + 超时/低速切隧道重试 + 隧道大文件限并发），发版后将线上 `/etc/jffl/env.d/proxy.env` 从全局 `HTTPS_PROXY` 迁至 `JFFL_TUNNEL_PROXY`，连续观察 2–3 天 `logs/network-route.jsonl` 真实数据后再按域名微调直连/隧道优先级。
+- [ ] **Task 4｜全站时间戳本地化（Locale / 时区自适应）**：升级 `preview-fusion/shared/utils.js` 统一本地化时间格式化与动态时区标签，替换首页/详情/图鉴/`/ops/`/`/intel/` 中的硬编码 `Asia/Shanghai` 与「北京时间」文案（保留 `longreport.cjs` 显式基准时区与 `--tz` 覆盖），同步支持 `src.cli logs` / `status.sh` 按 `TZ` 本地化展示并补充跨时区（含夏/冬令时）离线单测。
+
+### Phase 3 全仓库定期盘点与代码质量重构（待实施）
+
+- [ ] **全盘代码扫描与超大模块拆分**：系统扫描 `src/` 与 `preview-fusion/` 中超过单文件合理规模的巨型模块（如 `src/server/scheduler.py`、`src/pbp/nflverse.py`、`src/players/*`、`preview-fusion/atlas/center-list.js` 等），对照 `AGENTS.md` 单一职责原则拆解为最小可测试单元。
+- [ ] **重复逻辑收敛与死代码清理**：合并跨模块重复的时间、网络、配置、IO 与校验实现至 `src/common/` 和 `preview-fusion/shared/`，清理历史兼容遗留分支、无用文件与过时注释。
+- [ ] **静态检查、类型系统与单测加固**：收紧 `ruff`、`pyright`、`eslint`、`prettier`、`tsc checkJs` 零告警并消除平台差异基线噪音，补齐高频核心链路与边界异常的离线回归测试。
+- [ ] **工程规范与多 Agent 引流体系定型**：以 `AGENTS.md` 为 AI 共同规范唯一主源，各工具专属入口（`CODEBUDDY.md`、`.codebuddy/rules/`、按需补充 `CLAUDE.md` 等）仅保留工具差异配置并统一引流，并把目录边界、文档边界与关键契约逐步固化为自动化 CI 门禁。
+- [ ] **重写协作者操作指南（`COLLABORATION.md`）**：替换早期初始化模板，统一承接面向人类协作者的实操手册与 SOP（`dev` / `prod` 分支操作、WorkBuddy / CodeBuddy 等工具选对仓库根目录与新会话验真步骤、PR 描述规范、凭据隔离与发版回滚流程）。
+
 ### 产品功能规划
 
 - [ ] **精简对局大盘筛选栏**：移除「本周所有对局推演大盘」下「全部 / 已结束 / 进行中」筛选按钮，减少移动端无用占位。
 - [ ] **D/ST 范特西专项图鉴**
 - [ ] **周报阵容点击直达球员图鉴**
 - [ ] **跨赛季切换**（待 2027 新赛季开始后接入）
-
----
-
-## 7. 本次发版变更：计分种子 V1 与油猴脚本 V0.6.5
-
-> 标记：`dev → prod` 待合并（功能已在 Dev 验收）。本节仅列出本次变更的**功能行为、具体修改文件与审核重点**，方便在 GitHub PR 的 Files changed 中逐项核对；不改变既有计分规则、同步链路与生产数据。
-
-### 7.1 功能概览
-
-- **网站下载计分种子**：精英盟 / 新人盟 / 工资帽盟的「联盟计分规则」弹窗新增「下载计分种子」按钮，基于当前已验证的 `scoring.json` 与 `sourceStats` 生成 `JFFL-<slug>-2026.seed.json`（`format: "JFFL-Seed"`、`version: 1`、`dictionaryVersion: "0.2.1"`）。每盟 **157 行**（78 项已确认映射 + 79 项未读取项补停用 0 分），统计为 **74 启用 / 83 停用**，`issues = 0`。
-- **来源可信校验**：仅当 `sourceStats` 为非空结构化来源且联盟 / 赛季身份匹配时允许导出；缺失或异常时按钮停用并提示「缺少结构化计分来源」，不输出猜测规则。
-- **种子内容校准**：零分项统一输出为停用；`dst.sk/tk`、`idp.sk/tk` 输出 `["1"]` 选项；D/ST 达阵 5 项（`statId 93/101/102/103/104`）同时输出 `misc.*` 与 `dst.*`（启用 6 分）；未读取键全部补停用 0，不再沿用模板默认值。
-- **下载油猴脚本与指引**：弹窗内「如何运行种子」四步指引提供 **下载油猴脚本 V0.6.5** 链接，指向站点静态托管的 `/userscripts/jffl-scoring.user.js`（首页 `./` 与图鉴 `/atlas/` 均按相对层级解析，不失效）。
-- **后端来源字段与自愈**：`scoring.json` 新增最小结构化 `sourceStats`（仅 `statId / points / pointsOverrides`，不含 Cookie、SWID 或令牌）；`NO_CHANGE` 构建立即幂等刷新旧 `scoring.json`，避免 schema 升级后旧文件永不更新。
-
-### 7.2 具体修改位置（按审核顺序）
-
-| 层 | 文件 | 改动内容 | 审核关注点 |
-| --- | --- | --- | --- |
-| 后端来源 | `src/scoring/rules.py` | `build_scoring_document()` 输出 `sourceStats`（58 项/盟），仅保留 `statId`、`points`、`pointsOverrides` | 不携带任何凭据或成员信息；原有 69 项规则结构不变 |
-| 后端构建 | `src/league/build_cli.py` | `NO_CHANGE` 分支始终调用幂等 `write_league_scoring()`；`BUILT` 时刷新 `leagues.json` 清单；`SYNC_RESULT` 增加 `scoring` 摘要字段 | `--dry-run` 不写盘；内容未变时保持 `NO_CHANGE` 零写入；不影响 `league.json` / 比分数据 |
-| 种子生成 | `preview-fusion/scoring/seed.js`（新增） | 种子构建、来源校验、下载（Blob UTF-8）、零分停用、未读取补 0、DST 达阵拆分、状态文案 | 不猜测规则；无结构化来源 fail-closed；仅浏览器本地下载 |
-| 种子字典与映射 | `preview-fusion/scoring/seed-dictionary.json`、`seed-map.json`（新增） | 148 键字典（v0.2.1）与映射表 v2（含 `optionsByKey`，仅四项踢球得分输出 `["1"]`） | 不引入旧 39 项默认模板；`rec.rec` 目标为启用 1 分、1 catch |
-| 规则存储 | `preview-fusion/scoring/store.js` | `update()` / `profile()` 透传 `sourceStats`；缓存键升级为 `jffl:scoring:v2:` | 旧缓存不会覆盖带来源的新配置；校验身份逻辑不变 |
-| 弹窗界面 | `preview-fusion/scoring/viewer.js`、`viewer.css` | 新增「下载计分种子」按钮、状态行、issues 二次确认、「如何运行种子」指引与 V0.6.5 链接；重复 `mount()` 幂等复用并刷新上下文 | 切盟后按钮与链接保持正确；无问题时清除旧告警；窄屏布局正常 |
-| 前端入口 | `preview-fusion/entries/main.js`、`preview-fusion/entries/atlas.js` | 引入 `seed.js`，使首页与图鉴弹窗均可导出种子 | 不影响原有页面加载与既有计分规则展示 |
-| 脚本托管 | `preview-fusion/userscripts/jffl-scoring.user.js`（新增） | 静态托管油猴脚本 V0.6.5（`@version 0.6.5`，172,876 字节，与原交付文件逐字节一致） | 页面仅提供下载链接，不执行脚本；脚本不代点 ESPN 保存、不读取 Cookie |
-| 构建与忽略 | `vite.config.mjs`、`eslint.config.mjs`、`.prettierignore` | Vite 复制 `scoring/` 与 `userscripts/` 到 `dist/`；用户脚本排除在前端 lint / format 之外 | 构建产物 `dist/userscripts/` 与源文件一致 |
-| 测试（前端） | `tests/frontend/scoring-seed.test.mjs`、`scoring-seed-match-c1.test.mjs`、`scoring-viewer-mount.test.mjs`、`scoring-store.test.mjs` | 覆盖种子生成与不变量、C.1 回归（157 行 / 74 启用 / `issues=0`）、弹窗挂载与链接路径、来源透传 | 新增用例与既有用例全部离线通过 |
-| 测试（后端） | `tests/test_scoring.py` | 新增 `test_build_no_change_refreshes_stale_scoring_json`：`--dry-run` 不写、正式运行补齐 `sourceStats`、再次运行幂等 | 只使用临时目录与样例 payload，零联网、零真实凭据 |
-| 测试工具与夹具 | `tests/tools/validate.mjs`、`dictionary.json`、`calibrate.mjs`；`tests/fixtures/*.seed.json` 等 | 将种子校验器 / 校准 CLI 与字典纳入仓库，补充 C.1 基线与迁移夹具 | 使 CI 自包含，不依赖本机 `output/` 目录 |
-
-### 7.3 已知边界（本次不处理）
-
-- `rec.rec`：脚本 V0.6.5 保留 REC 保护（目标停用时只给预览与「需先核对规则」提示，不自动勾选），待后续脚本版本放开自动勾选与改分。
-- Rushing 位置模式：种子为 `By Position`（RB / OTHER 共 18 行），目标 ESPN 若为 `Same for All Positions` 需人工切换并保存；脚本不会代替用户点击 ESPN 保存。
-- IDP / Punt 与停用项差异、部分启用项：脚本仅展示差异与预览，不承诺全部自动出现替换按钮。
-
-### 7.4 合并后的上线核对
-
-1. 合并 `dev → prod` 后执行一次正常同步（或 `sync-now.sh`），`build` 的 `NO_CHANGE` 分支会自动为线上 `scoring.json` 补齐 `sourceStats`；无需再手工重算。
-2. 访问 `https://jumangfantasyfootball.cn/api/data/elite/scoring`，确认返回包含 `sourceStats`（约 58 项）；三盟同理。
-3. 打开站点计分规则弹窗，确认「下载计分种子」可用、「如何运行种子」中的脚本链接可下载 `jffl-scoring.user.js`。
-4. 确认无生产数据回退：本次合并只新增代码与静态资源，不修改线上 `preview-fusion/data/` 运行数据。

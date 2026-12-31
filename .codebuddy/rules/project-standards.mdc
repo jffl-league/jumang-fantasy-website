@@ -1,0 +1,15 @@
+---
+description: JFFL 仓库核心工程、分支与文档边界硬约束（指向 AGENTS.md）
+alwaysApply: true
+---
+
+# JFFL 核心工程规范
+
+开始任何任务前，**必须先完整阅读并严格遵守仓库根目录的 `AGENTS.md`**（AI 共同工程规范唯一主源）。涉及面向人类协作者的分支、工具、PR 与发版操作指南时，请引导参考 `COLLABORATION.md`。
+
+## 最高优先级红线
+
+1. **分支纪律**：日常开发、修复 bug 与 PR review 修复**一律落 `dev` 分支**，验证通过后再经 `dev → prod` PR 合入；严禁绕过 `dev` 直接向 `prod` 提 PR、推送或合并。
+2. **`README.md` 文档边界**：`README.md` 只维护仓库现行架构、核心能力、运行/运维方式与未完成待办；**严禁**追加单次 PR / 发版 / 任务书的「本次改动」、改动文件清单、审核重点、测试摘要或「未提交/未部署」声明（过程明细一律归位 Git Commit Message 或 GitHub PR Description）。
+3. **目录与模块化**：严禁在根目录堆业务脚本，按 `src/` 与 `preview-fusion/` 分层落盘；优先复用 `src/common/` 与 `preview-fusion/shared/`，控制单文件职责单一与规模。
+4. **跨平台、安全与门禁**：严禁硬编码个人或操作系统专属绝对路径及真实凭据；改代码必须补齐离线单测，提交前跑通 `npm run check:all`。
