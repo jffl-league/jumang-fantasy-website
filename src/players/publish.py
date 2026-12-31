@@ -218,6 +218,17 @@ def _collect_forbidden_names(root: Path) -> tuple[str, ...]:
     return tuple(sorted(names))
 
 
+def _text_values(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value.casefold()
+    elif isinstance(value, Mapping):
+        for item in value.values():
+            yield from _text_values(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _text_values(item)
+
+
 def _valid_int(value: Any) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -443,10 +454,14 @@ def validate_candidate_document(
     serialized = json.dumps(doc, ensure_ascii=False)
     if max_bytes is not None and len(serialized.encode("utf-8")) > max_bytes:
         errors.append("size_exceeded")
-    for name in forbidden_names:
-        if name and name in serialized:
-            errors.append("sensitive_name_leak")
-            break
+    # 短队名与位置、球队代码及球员姓氏可能相同。只在展示名中精确匹配；
+    # 对多词或较长的标识仍拦截拼接泄漏，结构字段继续由白名单校验。
+    names = {name.strip().casefold() for name in forbidden_names if name.strip()}
+    distinctive = [n for n in names if " " in n or len(n) >= 8]
+    if any(str(row.get("name") or "").strip().casefold() in names for row in rows) or (
+        distinctive and any(n in value for value in _text_values(doc) for n in distinctive)
+    ):
+        errors.append("sensitive_name_leak")
     return errors
 
 
@@ -1085,7 +1100,7 @@ def main(argv: list[str] | None = None) -> int:
         core_policy=_parse_core_policy_arg(args.core_policy),
     )
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
-    return 0
+    return 0 if result.get("status") in {"published", "unchanged"} else 1
 
 
 if __name__ == "__main__":

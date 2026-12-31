@@ -509,6 +509,7 @@ def load_reference_payload(
     # - public_historical_reference：Dev/Prod 共用校验，通过后返回 state=ok 正式展示态；
     # - internal_test_display：仅显式 dev + 内部批准开关，返回 state=approved 内部测试态；
     # - 其他用途/结构/环境/哈希不符一律拒绝返回候选行。
+    response_digest = digest
     approval_meta: dict[str, Any] | None = None
     current_env = str(env_name).strip()
     if current_env in KNOWN_ENVIRONMENTS:
@@ -521,6 +522,7 @@ def load_reference_payload(
         )
         if approval_path is not None:
             approval_bytes = approval_path.read_bytes()
+            response_digest = hashlib.sha256(digest.encode("ascii") + approval_bytes).hexdigest()
             if len(approval_bytes) > MAX_APPROVAL_BYTES:
                 raise ReferenceDataError("reference_approval_invalid")
             try:
@@ -575,7 +577,7 @@ def load_reference_payload(
                 "approval": approval_meta,
                 "rows": rows,
             }
-            return payload, digest
+            return payload, response_digest
         payload = {
             **_base_meta(),
             **meta,
@@ -594,7 +596,7 @@ def load_reference_payload(
             "approval": approval_meta,
             "rows": rows,
         }
-        return payload, digest
+        return payload, response_digest
 
     allow_local_preview = (
         bool(preview_enabled) and str(env_name).strip() == REFERENCE_PREVIEW_ENV_NAME
