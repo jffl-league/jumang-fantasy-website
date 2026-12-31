@@ -544,6 +544,28 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
             return FileResponse(fallback, headers={"Cache-Control": "no-cache"})
         raise HTTPException(status_code=404, detail="Not found")
 
+    # 单应用只保留一个已验证版本。缓存只读原始名单，核心成员权限仍按请求处理。
+    validated_list: tuple[tuple[Any, ...], str, dict[str, Any], str] | None = None
+
+    def list_signature(target: Path, season: int) -> tuple[Any, ...] | None:
+        from src.players import registry
+
+        paths = [target]
+        paths.extend(
+            config.root / str(spec["path"])
+            for spec in registry.discover_snapshot_sources(config.root)
+        )
+        parts: list[Any] = [season]
+        try:
+            for path in paths:
+                st = path.stat()
+                parts.append(
+                    (path, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
+                )
+        except OSError:
+            return None
+        return tuple(parts)
+
     @app.get("/data/center/base-list.json")
     def center_base_list_compat(request: Request) -> Response:
         target = _resolve_base_list_file(config)
@@ -554,11 +576,20 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
         target_season = registry.resolve_target_season(config.root)
         if target_season is None:
             raise HTTPException(status_code=404, detail="Not found")
-        raw_text, doc, errors = publish.load_valid_published(
-            target, root=config.root, target_season=target_season
-        )
-        if raw_text is None or doc is None or errors:
-            raise HTTPException(status_code=404, detail="Not found")
+        nonlocal validated_list
+        signature = list_signature(target, target_season)
+        cached = validated_list
+        if cached is not None and cached[0] == signature:
+            _, raw_text, doc, digest = cached
+        else:
+            raw_text, doc, errors = publish.load_valid_published(
+                target, root=config.root, target_season=target_season
+            )
+            if raw_text is None or doc is None or errors:
+                raise HTTPException(status_code=404, detail="Not found")
+            digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+            if signature is not None and signature == list_signature(target, target_season):
+                validated_list = (signature, raw_text, doc, digest)
         core_paths = _resolve_core_paths(config)
         if core_paths["core"] is not None and not _is_core_filtered_base_list(doc):
             # 核心模式已启用但活动名单不是经核心过滤的精简版本：不得以全量名单兜底公开
@@ -639,7 +670,7 @@ def _register_data_compat_routes(app: FastAPI, config: ServerConfig) -> None:
             filtered_doc["exclusions"] = exclusions
             filtered_doc["dataVersion"] = base_list.compute_data_version(filtered_doc)
             raw_text = base_list.serialize_base_list(filtered_doc)
-        digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+            digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
         return _raw_json_response(raw_text, digest, request)
 
     def _draft_error(

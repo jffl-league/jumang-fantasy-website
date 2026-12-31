@@ -808,6 +808,9 @@ def list_conflicts(db_path: Path | str) -> list[dict[str, Any]]:
         return []
     try:
         conn = connect(db, readonly=True)
+    except sqlite3.OperationalError:
+        return []
+    try:
         rows = conn.execute(
             "SELECT conflict_id, season, league_id, source_id, existing_snapshot_id, "
             "incoming_snapshot_id, detail_json, quarantined_at FROM draft_snapshot_conflicts "

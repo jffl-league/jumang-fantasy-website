@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from src.players import base_list, publish
 from src.server.app import resolve_server_config
@@ -60,6 +61,23 @@ class _RouteCase(unittest.TestCase):
 
 
 class RouteContractTests(_RouteCase):
+    def test_cache_tracks_privacy_sources_before_304(self) -> None:
+        url = "/data/center/base-list.json"
+        with mock.patch.object(
+            publish, "load_valid_published", wraps=publish.load_valid_published
+        ) as read:
+            status, headers, _ = self._get(url)
+            self.assertEqual(status, 200)
+            conditional = {"If-None-Match": headers["etag"]}
+            self.assertEqual(self._get(url, conditional)[0], 304)
+            self.assertEqual(read.call_count, 1)
+            source = self.repo / "preview-fusion/data/beta/league.json"
+            data = json.loads(source.read_text(encoding="utf-8"))
+            data["managers"] = ["Alpha QB"]
+            source.write_text(json.dumps(data), encoding="utf-8")
+            self.assertEqual(self._get(url, conditional)[0], 404)
+            self.assertEqual(read.call_count, 2)
+
     def test_route_returns_json_etag_and_no_cache_headers(self) -> None:
         raw = self._active().read_bytes()
         status, headers, body = self._get("/data/center/base-list.json")

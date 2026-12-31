@@ -740,3 +740,11 @@ test('WB-08 视图兼容与编辑器：存储 v1 旧配置可读、新字段可�
   assert.ok(ed.includes('得分稳定性') && ed.includes('爆发力') && ed.includes('得分趋势'));
   assert.ok(ed.includes('周分按需'));
 });
+
+test('D/ST sample size follows validated weekly stats', () => {
+  const record = { pos: 'DST', stats: { n: 5 } };
+  const weekly = { status: 'ready', doc: { ok: true }, record };
+  const field = Views.computeField('wGames', {}, { weekly });
+  assert.equal(field.text, '5');
+  assert.equal(field.value, 5);
+});

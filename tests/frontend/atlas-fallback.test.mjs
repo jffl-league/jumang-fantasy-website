@@ -575,6 +575,19 @@ test('same-league rule revision does not reuse old position cache', async () => 
   assert.match(h.els['#atlas-spotlight'].innerHTML, /90\.00/);
 });
 
+test('Roster navigation starts with the list expanded', async (t) => {
+  const previous = globalThis.location;
+  t.after(() => {
+    globalThis.location = previous;
+  });
+  globalThis.location = new URL('http://localhost/atlas/?roster=1');
+  const h = createHarness({ shards: { QB: makeShardQb() } });
+  await h.flush();
+  assert.equal(h.els['#atlas-list-panel'].hidden, false);
+  assert.equal(h.els['#atlas-list-toggle'].getAttribute('aria-expanded'), 'true');
+  assert.match(h.els['#atlas-roster-body'].innerHTML, /Alpha/);
+});
+
 test('WB12 profile starts wide, toggles roster and navigates within the list', async () => {
   const h = createHarness({ shards: { QB: makeShardQb() } });
   await h.flush();
@@ -653,6 +666,7 @@ test('WB12 R1.1 three inline trips reuse one index, shard and center table', asy
     );
     assert.ok(intercepted);
     await h.flush();
+    assert.equal(h.els['#atlas-list-panel'].hidden, true);
     assert.equal(h.els['#atlas-center'].hidden, true);
     assert.match(h.els['#atlas-spotlight'].innerHTML, /Alpha/);
     assert.equal(h.els['#atlas-roster-body'].innerHTML, '');

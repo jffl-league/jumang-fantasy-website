@@ -2494,3 +2494,15 @@ test('app draft mode requests recap by league/q, snapshot by league, and never l
   assert.equal(h.fetchCalls.filter((u) => u.includes('center/base-list.json')).length, 0);
   assert.match(h.el('center-recap-panel').innerHTML, /选秀快照尚未录入/);
 });
+
+test('Season search combines aliases, initials, team and position filters', () => {
+  const rows = [
+    { name: 'Jaxon Smith-Njigba', team: 'SEA', pos: 'WR' },
+    { name: 'Jahmyr Gibbs', team: 'DET', pos: 'RB' },
+  ];
+  for (const query of ['SEA JSN', '恩吉巴', 'JSN WR']) {
+    assert.deepEqual(Center.filterCenterRows(rows, { query }), [rows[0]]);
+  }
+  assert.deepEqual(Center.filterCenterRows(rows, { query: '吉布斯 DET' }), [rows[1]]);
+  assert.deepEqual(Center.filterCenterRows(rows, { query: 'JSN', team: 'DET' }), []);
+});
