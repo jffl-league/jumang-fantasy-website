@@ -442,7 +442,7 @@ pm2 stop jffl-proxy jffl-proxy-tunnel
 
 - [x] **非 sudo 只读运维体验修复**：让 `src/common/network.py` 的 `load_network_events()` 在无写权限时只读回退解析旧 `espn-network.jsonl`，并给 `scripts/ops/status.sh` 的 `git log` 加上 `-c safe.directory=...`，确保普通用户直接执行 `status.sh` 也能完整展示 Git 版本与网络路由摘要。
 
-- [ ] **全盘代码扫描与超大模块拆分**：已拆解 `src/server/scheduler.py`（→ `scheduler_windows.py` / `scheduler_state.py` / `scheduler_pipeline.py`）与 `src/pbp/nflverse.py`（→ `nflverse_cache.py` / `nflverse_download.py`），后续继续拆解 `preview-fusion/atlas/center-list.js`、`src/server/app.py` 及 `src/players/*`。
+- [ ] **全盘代码扫描与超大模块拆分**：已拆解 `src/server/scheduler.py`（→ `scheduler_windows.py` / `scheduler_state.py` / `scheduler_pipeline.py`）、`src/pbp/nflverse.py`（→ `nflverse_cache.py` / `nflverse_download.py`）与 `preview-fusion/atlas/center-list.js`（→ `center-list-model.js` / `center-list-render.js`），后续继续拆解 `src/server/app.py` 及 `src/players/*`。
 - [x] **重复逻辑收敛与死代码清理**：合并跨模块重复的时间偏移计算与 `esc()` 辅助至 `preview-fusion/shared/utils.js`（清理 `ops/format.js`、`intel/compiler.js`、`atlas/center-recap.js` 等多份副本），保持兼容局部 mock。
 - [ ] **静态检查、类型系统与单测加固**：收紧 `ruff`、`pyright`、`eslint`、`prettier`、`tsc checkJs` 零告警并消除平台差异基线噪音，补齐高频核心链路与边界异常的离线回归测试。
 - [x] **工程规范与多 Agent 引流体系定型**：以 `AGENTS.md` 为 AI 共同规范唯一主源，各工具专属入口（`CODEBUDDY.md`、`.codebuddy/rules/` 等）仅保留极短引流槽，并通过 `tests/test_repo_hygiene.py` 将根目录零散脚本拦截、规则引流一致性、个人路径扫描与 `.env.example` 密钥留空检查固化为自动化 CI 门禁。

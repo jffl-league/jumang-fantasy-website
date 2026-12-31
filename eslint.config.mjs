@@ -80,6 +80,8 @@ export default [
         JFFLAtlasKCards: 'writable',
         JFFLAtlasOffensePanels: 'writable',
         JFFLAtlasDefenseKPanels: 'writable',
+        JFFLAtlasCenterListModel: 'writable',
+        JFFLAtlasCenterListRender: 'writable',
         JFFLAtlasApp: 'writable',
         JFFLOpsFormat: 'writable',
         JFFLOpsApp: 'writable',
