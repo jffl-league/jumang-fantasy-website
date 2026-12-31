@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -12,6 +13,12 @@ from typing import Any
 
 from src.common.config import LeagueContext, get_default_league_slug, load_dotenv_if_present
 from src.common.io import atomic_write
+from src.common.network import (
+    classify_network_exception,
+    detect_effective_route,
+    network_log_context,
+    record_network_event,
+)
 from src.espn.credentials import read_cookies
 
 try:
@@ -69,24 +76,62 @@ def _default_fetch(
     send_cookies = host in COOKIE_ALLOWED_HOSTS and bool(swid and espn_s2)
     headers = {"User-Agent": "Mozilla/5.0", "Accept": "image/*,*/*;q=0.8"}
 
-    if requests is not None:
-        cookies = {"SWID": swid, "espn_s2": espn_s2} if send_cookies else None
-        resp = requests.get(url, headers=headers, cookies=cookies, timeout=(6.0, timeout))
-        return int(resp.status_code), str(resp.headers.get("Content-Type") or ""), resp.content
-
-    req_headers = dict(headers)
-    if send_cookies:
-        req_headers["Cookie"] = f"SWID={swid}; espn_s2={espn_s2}"
-    req = urllib.request.Request(url, headers=req_headers)
+    configured_mode, actual_route = detect_effective_route(url)
+    t0 = time.monotonic()
+    http_status: int | None = None
+    byte_count: int | None = None
+    outcome = "ok"
+    err_text: str | None = None
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return (
-                int(getattr(resp, "status", 200)),
-                str(resp.headers.get("Content-Type") or ""),
-                resp.read(MAX_AVATAR_BYTES + 1),
-            )
-    except urllib.error.HTTPError as exc:
-        return int(exc.code), "", b""
+        if requests is not None:
+            cookies = {"SWID": swid, "espn_s2": espn_s2} if send_cookies else None
+            resp = requests.get(url, headers=headers, cookies=cookies, timeout=(6.0, timeout))
+            http_status = int(resp.status_code)
+            raw = resp.content
+            byte_count = len(raw)
+            if http_status >= 400:
+                outcome = "http_error"
+                err_text = f"HTTP {http_status}"
+            return http_status, str(resp.headers.get("Content-Type") or ""), raw
+
+        req_headers = dict(headers)
+        if send_cookies:
+            req_headers["Cookie"] = f"SWID={swid}; espn_s2={espn_s2}"
+        req = urllib.request.Request(url, headers=req_headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                http_status = int(getattr(resp, "status", 200))
+                raw = resp.read(MAX_AVATAR_BYTES + 1)
+                byte_count = len(raw)
+                return (
+                    http_status,
+                    str(resp.headers.get("Content-Type") or ""),
+                    raw,
+                )
+        except urllib.error.HTTPError as exc:
+            http_status = int(exc.code)
+            outcome = "http_error"
+            err_text = f"HTTPError: HTTP {exc.code}"
+            return http_status, "", b""
+    except Exception as exc:
+        outcome = classify_network_exception(exc)
+        err_text = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        record_network_event(
+            module="league.avatars",
+            url=url,
+            method="GET",
+            purpose=host,
+            configured_mode=configured_mode,
+            final_route=actual_route,
+            outcome=outcome,
+            duration_sec=time.monotonic() - t0,
+            bytes_count=byte_count,
+            http_status=http_status,
+            error=err_text,
+            extra_secrets=(swid, espn_s2) if send_cookies else (),
+        )
 
 
 def find_existing_avatar(site_dir: Path, rel_dir: str, team_id: int) -> str | None:
@@ -130,55 +175,56 @@ def localize_team_avatars(
     failed = 0
     network_down = False
 
-    for team in league.get("teams") or []:
-        if not isinstance(team, dict):
-            continue
-        tid = team.get("id")
-        if not isinstance(tid, int) or isinstance(tid, bool):
-            continue
+    with network_log_context(ctx.root):
+        for team in league.get("teams") or []:
+            if not isinstance(team, dict):
+                continue
+            tid = team.get("id")
+            if not isinstance(tid, int) or isinstance(tid, bool):
+                continue
 
-        logo = str(team.get("logo") or "").strip()
-        if logo.startswith("assets/") and (site_dir / logo).is_file():
-            local += 1
-            continue
+            logo = str(team.get("logo") or "").strip()
+            if logo.startswith("assets/") and (site_dir / logo).is_file():
+                local += 1
+                continue
 
-        existing = find_existing_avatar(site_dir, rel_dir, tid)
-        if existing:
-            team["logo"] = existing
-            reused += 1
-            continue
+            existing = find_existing_avatar(site_dir, rel_dir, tid)
+            if existing:
+                team["logo"] = existing
+                reused += 1
+                continue
 
-        if not download or dry_run or network_down or not logo.startswith("https://"):
-            skipped += 1
-            continue
-
-        try:
-            status, ctype, raw = fetch_fn(logo, swid=swid, espn_s2=espn_s2)
-        except Exception as exc:
-            if _is_network_exception(exc) and fetcher is None:
-                network_down = True
+            if not download or dry_run or network_down or not logo.startswith("https://"):
                 skipped += 1
-            else:
+                continue
+
+            try:
+                status, ctype, raw = fetch_fn(logo, swid=swid, espn_s2=espn_s2)
+            except Exception as exc:
+                if _is_network_exception(exc) and fetcher is None:
+                    network_down = True
+                    skipped += 1
+                else:
+                    failed += 1
+                continue
+
+            if status != 200:
                 failed += 1
-            continue
+                continue
+            ext = _detect_extension(raw, ctype, logo)
+            if not ext:
+                failed += 1
+                continue
 
-        if status != 200:
-            failed += 1
-            continue
-        ext = _detect_extension(raw, ctype, logo)
-        if not ext:
-            failed += 1
-            continue
-
-        target_dir = site_dir / rel_dir
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target_file = target_dir / f"{tid}{ext}"
-        tmp_file = target_dir / f"{tid}{ext}.tmp"
-        atomic_write(tmp_file, "")  # ensure parent exists; replace below with raw bytes
-        tmp_file.write_bytes(raw)
-        os.replace(tmp_file, target_file)
-        team["logo"] = f"{rel_dir}/{tid}{ext}"
-        downloaded += 1
+            target_dir = site_dir / rel_dir
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target_file = target_dir / f"{tid}{ext}"
+            tmp_file = target_dir / f"{tid}{ext}.tmp"
+            atomic_write(tmp_file, "")  # ensure parent exists; replace below with raw bytes
+            tmp_file.write_bytes(raw)
+            os.replace(tmp_file, target_file)
+            team["logo"] = f"{rel_dir}/{tid}{ext}"
+            downloaded += 1
 
     return {
         "local": local,

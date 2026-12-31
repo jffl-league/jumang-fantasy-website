@@ -16,6 +16,7 @@ from src.common.config import (
     load_league_config,
 )
 from src.common.io import atomic_write, configure_utf8_stdout
+from src.common.network import network_log_context
 from src.common.protocol import emit_sync, say
 from src.espn.credentials import cookie_problem, read_cookies
 from src.espn.discover import (
@@ -118,7 +119,8 @@ def add_league_config(
 
     fetcher = settings_fetcher or fetch_league_settings
     try:
-        payload = fetcher(resolved_season, league_id, swid, espn_s2, game="ffl")
+        with network_log_context(root):
+            payload = fetcher(resolved_season, league_id, swid, espn_s2, game="ffl")
     except urllib.error.HTTPError as exc:
         err_code = 4 if exc.code in (401, 403) else (5 if exc.code == 404 else 6)
         status = (

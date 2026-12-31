@@ -982,7 +982,9 @@ class AutoSyncScheduler:
 
         self._schedule_loader = schedule_loader or load_gameday_kickoffs
         self._probe_fn = probe_fn or (
-            lambda tag, name, prev: probe_release_etag(tag, name, prev_etag=prev)
+            lambda tag, name, prev: probe_release_etag(
+                tag, name, prev_etag=prev, log_root=self.root
+            )
         )
         self._custom_sync_runner = sync_runner
         self._custom_atlas_runner = atlas_runner

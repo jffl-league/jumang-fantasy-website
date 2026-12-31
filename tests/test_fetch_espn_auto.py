@@ -859,7 +859,7 @@ class TestCompactEspnClientAndSharedPublic(unittest.TestCase):
                 "JFFL_ESPN_FALLBACK_PROXY": proxy_url,
                 "JFFL_ESPN_DIRECT_TIMEOUT": "15",
             }
-            log_path = root / "logs" / "espn-network.jsonl"
+            log_path = root / "logs" / "network-route.jsonl"
 
             # 1) Direct times out -> 2nd attempt uses fallback proxy and succeeds
             out_buf = io.StringIO()
@@ -909,14 +909,16 @@ class TestCompactEspnClientAndSharedPublic(unittest.TestCase):
             self.assertNotIn("secret_s2_value_1234567890", log_text)
             self.assertNotIn(proxy_url, log_text)
             rec = json.loads(log_text.splitlines()[-1])
+            self.assertEqual(rec["module"], "espn.league")
+            self.assertEqual(rec["host"], "lm-api-reads.fantasy.espn.com")
             self.assertEqual(rec["outcome"], "FETCHED")
-            self.assertEqual(rec["finalRoute"], "fallback_proxy")
-            self.assertTrue(rec["usedFallbackProxy"])
+            self.assertEqual(rec["finalRoute"], "tunnel")
+            self.assertTrue(rec["switchedToTunnel"])
             self.assertTrue(rec["directFailed"])
             self.assertEqual(rec["attemptCount"], 2)
             self.assertEqual(rec["attempts"][0]["route"], "direct")
             self.assertFalse(rec["attempts"][0]["ok"])
-            self.assertEqual(rec["attempts"][1]["route"], "fallback_proxy")
+            self.assertEqual(rec["attempts"][1]["route"], "tunnel")
             self.assertTrue(rec["attempts"][1]["ok"])
 
             # 2) Direct succeeds on first try
@@ -936,9 +938,31 @@ class TestCompactEspnClientAndSharedPublic(unittest.TestCase):
             rec2 = json.loads(log_path.read_text(encoding="utf-8").splitlines()[-1])
             self.assertEqual(rec2["outcome"], "FETCHED")
             self.assertEqual(rec2["finalRoute"], "direct")
-            self.assertFalse(rec2["usedFallbackProxy"])
+            self.assertFalse(rec2["switchedToTunnel"])
             self.assertFalse(rec2["directFailed"])
             self.assertEqual(rec2["attemptCount"], 1)
+
+            # 2b) Global HTTPS_PROXY without fallback proxy reports env_proxy (not direct)
+            env_proxy = {
+                "ESPN_SWID": "{SECRET-SWID}",
+                "ESPN_S2": "secret_s2_value_1234567890",
+                "HTTPS_PROXY": proxy_url,
+            }
+            out_buf = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, env_proxy, clear=False),
+                mock.patch.object(espn_cli, "fetch_scoreboard", return_value=(16, [])),
+                mock.patch.object(espn_cli, "fetch_nfl_injuries", return_value={}),
+                mock.patch.object(espn_cli, "fetch_league_payload", return_value=valid_payload),
+                mock.patch("sys.stdout", out_buf),
+            ):
+                os.environ.pop("JFFL_ESPN_FALLBACK_PROXY", None)
+                rc_env = espn_cli.main(["--root", str(root), "--force", "--json-only"])
+            self.assertEqual(rc_env, 0)
+            rec_env = json.loads(log_path.read_text(encoding="utf-8").splitlines()[-1])
+            self.assertEqual(rec_env["finalRoute"], "env_proxy")
+            self.assertEqual(rec_env["configuredMode"], "env_proxy")
+            self.assertFalse(rec_env["directFailed"])
 
             # 3) HTTP 429 and 401 abort immediately without switching to fallback proxy
             for code, expected_rc, expected_outcome in (
@@ -963,7 +987,7 @@ class TestCompactEspnClientAndSharedPublic(unittest.TestCase):
                 rec_err = json.loads(log_path.read_text(encoding="utf-8").splitlines()[-1])
                 self.assertEqual(rec_err["outcome"], expected_outcome)
                 self.assertTrue(rec_err["directFailed"])
-                self.assertFalse(rec_err["usedFallbackProxy"])
+                self.assertFalse(rec_err["switchedToTunnel"])
                 self.assertEqual(rec_err["attemptCount"], 1)
 
 

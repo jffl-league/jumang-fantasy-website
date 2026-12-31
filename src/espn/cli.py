@@ -20,7 +20,11 @@ from src.common.config import (
 )
 from src.common.constants import BJT
 from src.common.io import atomic_write, configure_utf8_stdout
-from src.common.logging import append_jsonl_history, collect_runtime_secrets, sanitize_value
+from src.common.network import (
+    detect_effective_route,
+    network_log_context,
+    record_network_event,
+)
 from src.common.protocol import emit_sync, redact, say
 from src.espn.archive import archive_payload
 from src.espn.checkpoints import (
@@ -46,7 +50,6 @@ from src.league.reconcile import assess_matchups, load_byes, release_summary
 DEFAULT_LEAGUE_ID = int(load_league_config().get("defaultLeagueId", 1669256142))
 RETRYABLE_HTTP_STATUSES: frozenset[int] = frozenset({500, 502, 503, 504})
 DEFAULT_MAX_ATTEMPTS = 4
-DEFAULT_ESPN_NETWORK_LOG_MAX = 500
 _retry_sleep = time.sleep
 
 
@@ -88,6 +91,7 @@ def _record_espn_network_log(
     week: int,
     checkpoint: str,
     outcome: str,
+    configured_mode: str,
     final_route: str | None,
     used_fallback_proxy: bool,
     direct_failed: bool,
@@ -95,35 +99,52 @@ def _record_espn_network_log(
     payload_bytes: int | None = None,
     extra_secrets: tuple[str, ...] = (),
 ) -> None:
-    """将单次 ESPN 联赛抓取路由与耗时脱敏追加到 logs/espn-network.jsonl（非阻断）。"""
-    try:
-        now_bjt = now_utc.astimezone(BJT)
-        entry: dict[str, Any] = {
-            "atBjt": now_bjt.isoformat(timespec="seconds"),
-            "atUtc": now_utc.isoformat(timespec="seconds"),
-            "weekdayBjt": now_bjt.strftime("%a"),
-            "hourBjt": now_bjt.hour,
+    """将单次 ESPN 联赛抓取路由与耗时脱敏追加到统一 logs/network-route.jsonl（非阻断）。"""
+    dur_sum = round(
+        sum(
+            float(a["durationSec"])
+            for a in attempts
+            if isinstance(a.get("durationSec"), (int, float))
+            and not isinstance(a.get("durationSec"), bool)
+        ),
+        2,
+    )
+    last_http_status: int | None = None
+    last_error: str | None = None
+    for a in reversed(attempts):
+        if last_http_status is None and isinstance(a.get("httpStatus"), int):
+            last_http_status = a["httpStatus"]
+        if last_error is None and a.get("error"):
+            last_error = str(a["error"])
+    league_url = (
+        "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/"
+        f"seasons/{season}/segments/0/leagues/{league}"
+    )
+    record_network_event(
+        root,
+        module="espn.league",
+        url=league_url,
+        method="GET",
+        purpose=league,
+        configured_mode=configured_mode,
+        final_route=final_route or "unknown",
+        outcome=outcome,
+        duration_sec=dur_sum,
+        switched_to_tunnel=used_fallback_proxy,
+        direct_failed=direct_failed,
+        bytes_count=payload_bytes,
+        http_status=last_http_status,
+        attempts=attempts,
+        error=last_error,
+        extra_fields={
             "league": league,
             "season": season,
             "week": week,
             "checkpoint": checkpoint,
-            "outcome": outcome,
-            "finalRoute": final_route,
-            "usedFallbackProxy": used_fallback_proxy,
-            "directFailed": direct_failed,
-            "attemptCount": len(attempts),
-            "payloadBytes": payload_bytes,
-            "attempts": attempts,
-        }
-        secrets = collect_runtime_secrets() + tuple(s for s in extra_secrets if s)
-        cleaned = sanitize_value(entry, secrets)
-        append_jsonl_history(
-            root / "logs" / "espn-network.jsonl",
-            cleaned,
-            max_entries=DEFAULT_ESPN_NETWORK_LOG_MAX,
-        )
-    except Exception:
-        pass
+        },
+        extra_secrets=extra_secrets,
+        now_utc=now_utc,
+    )
 
 
 def _retry_backoff_sec(attempt_index: int) -> float:
@@ -229,6 +250,11 @@ def main(argv=None) -> int:
 
     root = Path(args.root).resolve() if args.root else REPO_ROOT
     load_dotenv_if_present(root)
+    with network_log_context(root):
+        return _run_main_inner(args, root)
+
+
+def _run_main_inner(args: argparse.Namespace, root: Path) -> int:
     try:
         ctx = resolve_league_context(root, args.league)
     except ValueError as e:
@@ -442,9 +468,16 @@ def main(argv=None) -> int:
     max_attempts = _resolve_max_attempts()
     fallback_proxy = _resolve_fallback_proxy()
     direct_timeout = _resolve_direct_timeout()
+    league_api_url = (
+        "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/"
+        f"seasons/{season}/segments/0/leagues/{league_id}"
+    )
+    env_configured_mode, env_route = detect_effective_route(league_api_url)
+    configured_mode = "fallback_proxy" if fallback_proxy else env_configured_mode
     secret_values: tuple[str, ...] = (swid, espn_s2) + ((fallback_proxy,) if fallback_proxy else ())
     attempts_log: list[dict[str, Any]] = []
     final_route: str | None = None
+    final_emit_route: str | None = None
     used_fallback_proxy = False
     direct_failed = False
 
@@ -457,6 +490,7 @@ def main(argv=None) -> int:
             week=week,
             checkpoint=cp_tag,
             outcome=outcome,
+            configured_mode=configured_mode,
             final_route=final_route,
             used_fallback_proxy=used_fallback_proxy,
             direct_failed=direct_failed,
@@ -471,8 +505,14 @@ def main(argv=None) -> int:
     try:
         for attempt in range(max_attempts):
             use_fallback_this_try = bool(fallback_proxy) and attempt >= 1
-            route = "fallback_proxy" if use_fallback_this_try else "direct"
-            route_label = "备用代理" if use_fallback_this_try else "直连"
+            if fallback_proxy:
+                route = "tunnel" if use_fallback_this_try else "direct"
+                emit_route = "fallback_proxy" if use_fallback_this_try else "direct"
+                route_label = "备用代理" if use_fallback_this_try else "直连"
+            else:
+                route = env_route
+                emit_route = env_route
+                route_label = "环境代理" if env_route == "env_proxy" else "直连"
             _emit_fetch_stderr(
                 f"[PROGRESS] [{ctx.slug}] 正在请求 ESPN 联赛数据"
                 f"（第 {attempt + 1}/{max_attempts} 次尝试，路由：{route_label}）...",
@@ -522,6 +562,7 @@ def main(argv=None) -> int:
                     }
                 )
                 final_route = route
+                final_emit_route = emit_route
                 if use_fallback_this_try:
                     used_fallback_proxy = True
                     first_err = attempts_log[0].get("error", "") if attempts_log else ""
@@ -780,7 +821,7 @@ def main(argv=None) -> int:
             "scoreboardError": board_error,
             "payloadBytes": len(raw),
             "payloadSha256": digest,
-            "fetchRoute": final_route,
+            "fetchRoute": final_emit_route or final_route,
             "usedFallbackProxy": used_fallback_proxy,
             "fetchAttempts": len(attempts_log),
             "archivedTo": rel,

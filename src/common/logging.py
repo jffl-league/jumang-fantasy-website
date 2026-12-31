@@ -402,7 +402,7 @@ def format_history_table(entries: list[dict[str, Any]]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="查看本地 JSONL 或线上 sync-status.json 同步日志")
+    ap = argparse.ArgumentParser(description="查看本地 JSONL、sync-status.json 或全站网络路由日志")
     ap.add_argument("--root", help="项目根目录（默认仓库根目录）")
     ap.add_argument(
         "--source",
@@ -411,12 +411,58 @@ def main(argv: list[str] | None = None) -> int:
         help="日志来源（默认 logs/sync-history.jsonl；status 读取 preview-fusion/data/sync-status.json）",
     )
     ap.add_argument("--limit", type=int, default=20, help="最多显示条数（默认 20）")
-    ap.add_argument("--failed-only", action="store_true", help="仅显示非零退出码的失败记录")
-    ap.add_argument("--json", action="store_true", help="以 JSON 数组输出日志")
+    ap.add_argument("--failed-only", action="store_true", help="仅显示非零退出码或失败记录")
+    ap.add_argument("--json", action="store_true", help="以 JSON 输出日志")
+    ap.add_argument(
+        "--network",
+        action="store_true",
+        help="查看全站出站网络路由日志（logs/network-route.jsonl，自动迁移旧 espn-network.jsonl）",
+    )
+    ap.add_argument("--hours", type=float, default=None, help="仅统计最近 N 小时（配合 --network）")
+    ap.add_argument("--host", default=None, help="按目标域名过滤（配合 --network）")
+    ap.add_argument("--module", default=None, help="按模块前缀过滤（配合 --network）")
+    ap.add_argument(
+        "--by-hour", action="store_true", help="按北京时间小时输出故障/切隧道分布（配合 --network）"
+    )
+    ap.add_argument("--raw", action="store_true", help="输出逐条明细（配合 --network）")
     args = ap.parse_args(argv)
 
     configure_utf8_stdout()
     root = Path(args.root).resolve() if args.root else REPO_ROOT
+
+    if args.network:
+        from src.common.network import (
+            format_network_hourly_table,
+            format_network_raw_table,
+            format_network_summary_table,
+            load_network_events,
+            summarize_network_events,
+        )
+
+        events = load_network_events(
+            root,
+            hours=args.hours,
+            host=args.host,
+            module=args.module,
+            failed_only=args.failed_only,
+        )
+        if args.raw:
+            shown = events[: args.limit] if args.limit > 0 else events
+            if args.json:
+                print(json.dumps({"events": shown}, ensure_ascii=False, indent=2))
+            else:
+                print(format_network_raw_table(shown))
+            return 0
+        summary = summarize_network_events(events)
+        if args.json:
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+        else:
+            print(format_network_summary_table(summary))
+            if args.by_hour:
+                print("")
+                print(format_network_hourly_table(summary))
+        return 0
+
     entries = load_history(root, source=args.source)
     if args.failed_only:
         entries = [e for e in entries if e.get("exitCode", 0) != 0]

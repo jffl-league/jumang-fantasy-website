@@ -9,10 +9,17 @@ import threading
 import time
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 from src.common.io import atomic_write, sha256_file
+from src.common.network import (
+    classify_network_exception,
+    detect_effective_route,
+    network_log_context,
+    record_network_event,
+)
 from src.common.protocol import redact, say
 
 GITHUB_API = "https://api.github.com/repos/nflverse/nflverse-data"
@@ -588,6 +595,11 @@ def _probe_via_direct_head(
     headers: dict[str, str] = {"User-Agent": "jffl-fantasy-web/1.0"}
     if prev_etag and not prev_etag.startswith("|") and "|" not in prev_etag:
         headers["If-None-Match"] = prev_etag
+    configured_mode, actual_route = detect_effective_route(url)
+    t0 = time.monotonic()
+    http_status: int | None = None
+    outcome = "ok"
+    err_text: str | None = None
     try:
         if session is None:
             import requests as _requests
@@ -596,9 +608,40 @@ def _probe_via_direct_head(
         else:
             resp = session.head(url, headers=headers, timeout=timeout, allow_redirects=True)
     except Exception as exc:
+        outcome = classify_network_exception(exc)
+        err_text = f"{type(exc).__name__}: {exc}"
+        record_network_event(
+            module="pbp.probe_head",
+            url=url,
+            method="HEAD",
+            purpose=f"{tag}/{name}",
+            configured_mode=configured_mode,
+            final_route=actual_route,
+            outcome=outcome,
+            duration_sec=time.monotonic() - t0,
+            error=err_text,
+        )
         return {"status": "error", "error": str(exc), "httpStatus": None, "etag": prev_etag}
 
     code = int(resp.status_code)
+    http_status = code
+    if code == 304:
+        outcome = "not_modified"
+    elif code >= 400:
+        outcome = "http_error"
+        err_text = f"HTTP {code}"
+    record_network_event(
+        module="pbp.probe_head",
+        url=url,
+        method="HEAD",
+        purpose=f"{tag}/{name}",
+        configured_mode=configured_mode,
+        final_route=actual_route,
+        outcome=outcome,
+        duration_sec=time.monotonic() - t0,
+        http_status=http_status,
+        error=err_text,
+    )
     if code == 304:
         return {"status": "not_modified", "etag": prev_etag, "httpStatus": 304}
     if code == 404:
@@ -642,11 +685,42 @@ def _probe_via_github_api(
         import requests as _requests
 
         active_session = _requests.Session()
+    configured_mode, actual_route = detect_effective_route(url)
+    t0 = time.monotonic()
+    http_status: int | None = None
+    byte_count: int | None = None
+    outcome = "ok"
+    err_text: str | None = None
     try:
         resp = active_session.get(url, headers=headers, timeout=timeout)
-    except Exception:
+        http_status = int(resp.status_code)
+        raw_content = getattr(resp, "content", None)
+        if isinstance(raw_content, (bytes, bytearray)):
+            byte_count = len(raw_content)
+        if http_status == 304:
+            outcome = "not_modified"
+        elif http_status >= 400:
+            outcome = "http_error"
+            err_text = f"HTTP {http_status}"
+    except Exception as exc:
+        outcome = classify_network_exception(exc)
+        err_text = f"{type(exc).__name__}: {exc}"
         return None
     finally:
+        record_network_event(
+            module="pbp.probe_api",
+            url=url,
+            method="GET",
+            purpose=f"{tag}/{name}",
+            configured_mode=configured_mode,
+            final_route=actual_route,
+            outcome=outcome,
+            duration_sec=time.monotonic() - t0,
+            bytes_count=byte_count,
+            http_status=http_status,
+            error=err_text,
+            extra_secrets=(token,) if token else (),
+        )
         if owns_session:
             close_fn = getattr(active_session, "close", None)
             if callable(close_fn):
@@ -690,18 +764,22 @@ def probe_release_etag(
     prev_etag: str | None = None,
     timeout: float = 15.0,
     session: Any = None,
+    log_root: Path | None = None,
 ) -> dict[str, Any]:
     """优先走 api.github.com 探测 asset 指纹；限流/异常时自动回退直链 HEAD。"""
-    if session is not None and not hasattr(session, "get"):
+    with network_log_context(log_root) if log_root is not None else nullcontext():
+        if session is not None and not hasattr(session, "get"):
+            return _probe_via_direct_head(
+                tag, name, prev_etag=prev_etag, timeout=timeout, session=session
+            )
+        api_result = _probe_via_github_api(
+            tag, name, prev_etag=prev_etag, timeout=timeout, session=session
+        )
+        if api_result is not None:
+            return api_result
         return _probe_via_direct_head(
             tag, name, prev_etag=prev_etag, timeout=timeout, session=session
         )
-    api_result = _probe_via_github_api(
-        tag, name, prev_etag=prev_etag, timeout=timeout, session=session
-    )
-    if api_result is not None:
-        return api_result
-    return _probe_via_direct_head(tag, name, prev_etag=prev_etag, timeout=timeout, session=session)
 
 
 def _download_via_mirror(
@@ -718,6 +796,12 @@ def _download_via_mirror(
     """经由可选公开镜像下载（绝不发送 Authorization），可选校验 SHA-256。"""
     headers = {"User-Agent": "jffl-fantasy-web/1.0"}
     _progress(f"[PBP] 尝试通过镜像拉取 {label}...")
+    configured_mode, actual_route = detect_effective_route(mirror_url, is_mirror=True)
+    t0 = time.monotonic()
+    outcome = "ok"
+    byte_count: int | None = None
+    http_status: int | None = None
+    err_text: str | None = None
     try:
         not_mod, resp_headers = _download_url_to_tmp(
             session,
@@ -731,18 +815,44 @@ def _download_via_mirror(
             sleep_fn=sleep_fn,
         )
         if not_mod:
+            outcome = "not_modified"
+            byte_count = 0
+            http_status = 304
             return False, resp_headers
         if hasattr(resp_headers, "status_code"):
+            http_status = int(resp_headers.status_code)
             raise OSError(f"镜像返回 HTTP {resp_headers.status_code}")
         if expected_sha and sha256_file(tmp) != expected_sha:
             tmp.unlink(missing_ok=True)
             raise OSError(f"镜像 SHA-256 校验失败: {label}")
+        byte_count = tmp.stat().st_size if tmp.is_file() else None
+        http_status = 200
         return True, resp_headers
     except Exception as exc:
+        outcome = (
+            "http_error"
+            if http_status is not None and http_status >= 400
+            else classify_network_exception(exc)
+        )
+        err_text = f"{type(exc).__name__}: {exc}"
         tmp.unlink(missing_ok=True)
         _progress(f"[PBP] {label} 镜像拉取失败 ({type(exc).__name__}: {exc})，回退 GitHub 直链")
         say(f"[PBP] {label} 镜像不可用（{type(exc).__name__}），回退 {raw_url}")
         return False, None
+    finally:
+        record_network_event(
+            module="pbp.download",
+            url=mirror_url,
+            method="GET",
+            purpose=label,
+            configured_mode=configured_mode,
+            final_route=actual_route,
+            outcome=outcome,
+            duration_sec=time.monotonic() - t0,
+            bytes_count=byte_count,
+            http_status=http_status,
+            error=err_text,
+        )
 
 
 def download_direct(
@@ -842,20 +952,55 @@ def download_direct(
         if isinstance(cached_etag, str) and cached_etag:
             get_headers["If-None-Match"] = cached_etag
 
-    not_mod, resp_headers = _download_url_to_tmp(
-        session,
-        url,
-        tmp,
-        headers=get_headers,
-        label=name,
-        allow_range=True,
-        range_headers=base_headers,
-        sleep_fn=sleep_fn,
-    )
-    if not_mod and dest.exists():
-        return False
-    if hasattr(resp_headers, "status_code"):
-        resp_headers.raise_for_status()
+    configured_mode, actual_route = detect_effective_route(url)
+    t0 = time.monotonic()
+    dl_outcome = "ok"
+    dl_bytes: int | None = None
+    dl_status: int | None = None
+    dl_error: str | None = None
+    try:
+        not_mod, resp_headers = _download_url_to_tmp(
+            session,
+            url,
+            tmp,
+            headers=get_headers,
+            label=name,
+            allow_range=True,
+            range_headers=base_headers,
+            sleep_fn=sleep_fn,
+        )
+        if not_mod and dest.exists():
+            dl_outcome = "not_modified"
+            dl_bytes = 0
+            dl_status = 304
+            return False
+        if hasattr(resp_headers, "status_code"):
+            dl_status = int(resp_headers.status_code)
+            resp_headers.raise_for_status()
+        dl_status = 200
+        dl_bytes = tmp.stat().st_size if tmp.is_file() else None
+    except Exception as exc:
+        dl_outcome = (
+            "http_error"
+            if dl_status is not None and dl_status >= 400
+            else classify_network_exception(exc)
+        )
+        dl_error = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        record_network_event(
+            module="pbp.download",
+            url=url,
+            method="GET",
+            purpose=name,
+            configured_mode=configured_mode,
+            final_route=actual_route,
+            outcome=dl_outcome,
+            duration_sec=time.monotonic() - t0,
+            bytes_count=dl_bytes,
+            http_status=dl_status,
+            error=dl_error,
+        )
     resp_fp = _http_fingerprint(resp_headers)
     resp_etag = _extract_etag(resp_headers)
     tmp_sha = sha256_file(tmp)
@@ -886,11 +1031,45 @@ def download_asset(
         return download_direct(session, tag, name, dest, cache_entry=cache_entry, sleep_fn=sleep_fn)
 
     token = _github_token()
-    rel = session.get(
-        GITHUB_API + "/releases/tags/" + tag,
-        timeout=30,
-        headers=_api_headers("application/vnd.github+json", token),
-    )
+    api_url = GITHUB_API + "/releases/tags/" + tag
+    configured_mode, actual_route = detect_effective_route(api_url)
+    t_api = time.monotonic()
+    api_outcome = "ok"
+    api_status: int | None = None
+    api_bytes: int | None = None
+    api_err: str | None = None
+    try:
+        rel = session.get(
+            api_url,
+            timeout=30,
+            headers=_api_headers("application/vnd.github+json", token),
+        )
+        api_status = int(rel.status_code)
+        raw_c = getattr(rel, "content", None)
+        if isinstance(raw_c, (bytes, bytearray)):
+            api_bytes = len(raw_c)
+        if api_status >= 400:
+            api_outcome = "http_error"
+            api_err = f"HTTP {api_status}"
+    except Exception as exc:
+        api_outcome = classify_network_exception(exc)
+        api_err = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        record_network_event(
+            module="pbp.probe_api",
+            url=api_url,
+            method="GET",
+            purpose=f"{tag}/{name}",
+            configured_mode=configured_mode,
+            final_route=actual_route,
+            outcome=api_outcome,
+            duration_sec=time.monotonic() - t_api,
+            bytes_count=api_bytes,
+            http_status=api_status,
+            error=api_err,
+            extra_secrets=(token,) if token else (),
+        )
     if rel.status_code in RATE_LIMIT_CODES:
         if rate_limit_state is not None:
             rate_limit_state["apiRateLimited"] = True
@@ -944,18 +1123,59 @@ def download_asset(
                 _update_file_meta(cache_entry, dest, tmp_sha, api_fp=api_fp)
             return True
 
-    not_mod, resp_headers = _download_url_to_tmp(
-        session,
-        GITHUB_API + "/releases/assets/%d" % asset["id"],
-        tmp,
-        headers=_api_headers("application/octet-stream", token),
-        label=name,
-        expected_size=expected,
-        allow_range=True,
-        range_headers={"User-Agent": "jffl-fantasy-web/1.0"},
-        range_host_exclude="api.github.com",
-        sleep_fn=sleep_fn,
-    )
+    asset_url = GITHUB_API + "/releases/assets/%d" % asset["id"]
+    a_mode, a_route = detect_effective_route(asset_url)
+    t_asset = time.monotonic()
+    a_outcome = "ok"
+    a_bytes: int | None = None
+    a_status: int | None = None
+    a_err: str | None = None
+    try:
+        not_mod, resp_headers = _download_url_to_tmp(
+            session,
+            asset_url,
+            tmp,
+            headers=_api_headers("application/octet-stream", token),
+            label=name,
+            expected_size=expected,
+            allow_range=True,
+            range_headers={"User-Agent": "jffl-fantasy-web/1.0"},
+            range_host_exclude="api.github.com",
+            sleep_fn=sleep_fn,
+        )
+        if (
+            hasattr(resp_headers, "status_code")
+            and int(resp_headers.status_code) in RATE_LIMIT_CODES
+        ):
+            a_status = int(resp_headers.status_code)
+            a_outcome = "http_error"
+            a_err = f"HTTP {a_status}"
+        elif not_mod and dest.exists():
+            a_outcome = "not_modified"
+            a_bytes = 0
+            a_status = 304
+        else:
+            a_status = 200
+            a_bytes = tmp.stat().st_size if tmp.is_file() else None
+    except Exception as exc:
+        a_outcome = classify_network_exception(exc)
+        a_err = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        record_network_event(
+            module="pbp.download",
+            url=asset_url,
+            method="GET",
+            purpose=name,
+            configured_mode=a_mode,
+            final_route=a_route,
+            outcome=a_outcome,
+            duration_sec=time.monotonic() - t_asset,
+            bytes_count=a_bytes,
+            http_status=a_status,
+            error=a_err,
+            extra_secrets=(token,) if token else (),
+        )
     if hasattr(resp_headers, "status_code") and int(resp_headers.status_code) in RATE_LIMIT_CODES:
         if rate_limit_state is not None:
             rate_limit_state["apiRateLimited"] = True
@@ -1050,101 +1270,106 @@ def ensure_parquet(
     last_err: Exception | None = None
     total = len(selected)
     try:
-        for idx, key in enumerate(selected, start=1):
-            name = ASSET_NAME[key].format(season=season)
-            dest = cache / name
-            rel_path = _rel_display_path(root, dest)
-            entry = dict(meta_cache.get(name) or {})
+        with network_log_context(root):
+            for idx, key in enumerate(selected, start=1):
+                name = ASSET_NAME[key].format(season=season)
+                dest = cache / name
+                rel_path = _rel_display_path(root, dest)
+                entry = dict(meta_cache.get(name) or {})
 
-            if not force and key in optional_set and not dest.exists():
-                missing_at = entry.get("missingAt")
-                if isinstance(missing_at, (int, float)) and not isinstance(missing_at, bool):
-                    age_sec = now_fn() - float(missing_at)
-                    if 0 <= age_sec < missing_cooldown_sec:
+                if not force and key in optional_set and not dest.exists():
+                    missing_at = entry.get("missingAt")
+                    if isinstance(missing_at, (int, float)) and not isinstance(missing_at, bool):
+                        age_sec = now_fn() - float(missing_at)
+                        if 0 <= age_sec < missing_cooldown_sec:
+                            changed[key] = False
+                            meta[key] = {
+                                "file": rel_path,
+                                "status": str(entry.get("missingStatus") or "missing_upstream"),
+                                "optional": True,
+                                "reason": "cooldown_cached_404",
+                            }
+                            _progress(
+                                f"[PBP] [{idx}/{total}] {key} 命中 404 冷却缓存，跳过远端探测"
+                            )
+                            continue
+
+                t0 = time.monotonic()
+                _progress(f"[PBP] [{idx}/{total}] 检查/拉取 {key} ({name})...")
+                try:
+                    was_new = _run_with_retry(
+                        lambda k=key, n=name, d=dest, ce=entry: download_asset(
+                            active_session,
+                            RELEASE_TAG[k],
+                            n,
+                            d,
+                            cache_entry=ce,
+                            rate_limit_state=rl_state,
+                        ),
+                        label=name,
+                        retries=retries,
+                        sleep_fn=sleep_fn,
+                        secrets=(token,),
+                    )
+                    status = "downloaded" if was_new else "cached"
+                except Exception as e:
+                    if dest.exists():
+                        last_err = e
+                        was_new = False
+                        status = "cached_fallback"
+                        say("[PBP] %s 下载失败(%s)，回退本地缓存" % (key, type(e).__name__))
+                    elif key in optional_set:
                         changed[key] = False
+                        status = (
+                            "missing_upstream"
+                            if isinstance(e, AssetNotFoundError)
+                            else "unavailable"
+                        )
+                        if isinstance(e, AssetNotFoundError):
+                            entry["missingAt"] = now_fn()
+                            entry["missingStatus"] = status
+                            meta_cache[name] = entry
+                            meta_dirty = True
+                        reason = redact(f"{type(e).__name__}: {e}", token)
                         meta[key] = {
                             "file": rel_path,
-                            "status": str(entry.get("missingStatus") or "missing_upstream"),
+                            "status": status,
                             "optional": True,
-                            "reason": "cooldown_cached_404",
+                            "reason": reason,
                         }
-                        _progress(f"[PBP] [{idx}/{total}] {key} 命中 404 冷却缓存，跳过远端探测")
+                        _progress(
+                            f"[PBP] [{idx}/{total}] {key} 暂不可用 ({status}, {time.monotonic() - t0:.1f}s)，已优雅降级"
+                        )
+                        say(f"[ATLAS] 可选表 {key} ({name}) 暂不可用（{status}），已启用优雅降级")
                         continue
-
-            t0 = time.monotonic()
-            _progress(f"[PBP] [{idx}/{total}] 检查/拉取 {key} ({name})...")
-            try:
-                was_new = _run_with_retry(
-                    lambda k=key, n=name, d=dest, ce=entry: download_asset(
-                        active_session,
-                        RELEASE_TAG[k],
-                        n,
-                        d,
-                        cache_entry=ce,
-                        rate_limit_state=rl_state,
-                    ),
-                    label=name,
-                    retries=retries,
-                    sleep_fn=sleep_fn,
-                    secrets=(token,),
+                    else:
+                        raise
+                size_bytes = dest.stat().st_size
+                digest = _cached_sha256(dest, entry)
+                _update_file_meta(entry, dest, digest)
+                meta_cache[name] = entry
+                meta_dirty = True
+                elapsed = time.monotonic() - t0
+                changed[key] = was_new
+                paths[key] = dest
+                meta[key] = {
+                    "file": rel_path,
+                    "sha256": digest,
+                    "bytes": size_bytes,
+                    "status": status,
+                }
+                _progress(
+                    f"[PBP] [{idx}/{total}] {key} 就绪 ({_format_bytes(size_bytes)}, {status}, {elapsed:.1f}s)"
                 )
-                status = "downloaded" if was_new else "cached"
-            except Exception as e:
-                if dest.exists():
-                    last_err = e
-                    was_new = False
-                    status = "cached_fallback"
-                    say("[PBP] %s 下载失败(%s)，回退本地缓存" % (key, type(e).__name__))
-                elif key in optional_set:
-                    changed[key] = False
-                    status = (
-                        "missing_upstream" if isinstance(e, AssetNotFoundError) else "unavailable"
+                say(
+                    "[PBP] %s %s sha=%s%s"
+                    % (
+                        key,
+                        meta[key]["bytes"],
+                        meta[key]["sha256"][:12],
+                        " (新)" if was_new else " (缓存)",
                     )
-                    if isinstance(e, AssetNotFoundError):
-                        entry["missingAt"] = now_fn()
-                        entry["missingStatus"] = status
-                        meta_cache[name] = entry
-                        meta_dirty = True
-                    reason = redact(f"{type(e).__name__}: {e}", token)
-                    meta[key] = {
-                        "file": rel_path,
-                        "status": status,
-                        "optional": True,
-                        "reason": reason,
-                    }
-                    _progress(
-                        f"[PBP] [{idx}/{total}] {key} 暂不可用 ({status}, {time.monotonic() - t0:.1f}s)，已优雅降级"
-                    )
-                    say(f"[ATLAS] 可选表 {key} ({name}) 暂不可用（{status}），已启用优雅降级")
-                    continue
-                else:
-                    raise
-            size_bytes = dest.stat().st_size
-            digest = _cached_sha256(dest, entry)
-            _update_file_meta(entry, dest, digest)
-            meta_cache[name] = entry
-            meta_dirty = True
-            elapsed = time.monotonic() - t0
-            changed[key] = was_new
-            paths[key] = dest
-            meta[key] = {
-                "file": rel_path,
-                "sha256": digest,
-                "bytes": size_bytes,
-                "status": status,
-            }
-            _progress(
-                f"[PBP] [{idx}/{total}] {key} 就绪 ({_format_bytes(size_bytes)}, {status}, {elapsed:.1f}s)"
-            )
-            say(
-                "[PBP] %s %s sha=%s%s"
-                % (
-                    key,
-                    meta[key]["bytes"],
-                    meta[key]["sha256"][:12],
-                    " (新)" if was_new else " (缓存)",
                 )
-            )
     finally:
         if meta_dirty:
             _save_meta_cache(cache, meta_cache)

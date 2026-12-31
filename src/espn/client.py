@@ -14,9 +14,15 @@ import urllib.request
 import zlib
 from collections.abc import Mapping
 from datetime import datetime
+from pathlib import Path
 from typing import Any, cast
 
 from src.common.constants import BJT
+from src.common.network import (
+    classify_network_exception,
+    detect_effective_route,
+    record_network_event,
+)
 
 try:  # 优先用 requests：自动处理 gzip/分块/重试，大响应比 urllib 稳得多
     import requests
@@ -107,17 +113,62 @@ COMPACT_LEAGUE_VIEWS: tuple[tuple[str, str], ...] = (
 )
 
 
-def _fetch_public_json(url: str) -> dict[str, Any]:
+def _fetch_public_json(
+    url: str,
+    *,
+    module: str = "espn.public",
+    purpose: str = "",
+    log_root: Path | None = None,
+) -> dict[str, Any]:
     headers = dict(ESPN_BROWSER_HEADERS)
-    if requests is not None:
-        resp = requests.get(url, headers=headers, timeout=(10, 25))
-        resp.raise_for_status()
-        data = resp.json()
-    else:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.load(resp)
-    return data if isinstance(data, dict) else {}
+    configured_mode, actual_route = detect_effective_route(url)
+    t0 = time.monotonic()
+    http_status: int | None = None
+    byte_count: int | None = None
+    outcome = "ok"
+    err_text: str | None = None
+    try:
+        if requests is not None:
+            resp = requests.get(url, headers=headers, timeout=(10, 25))
+            http_status = int(resp.status_code)
+            byte_count = len(resp.content)
+            resp.raise_for_status()
+            data = resp.json()
+        else:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                http_status = int(getattr(resp, "status", 200))
+                raw = resp.read()
+                byte_count = len(raw)
+                data = json.loads(raw.decode("utf-8"))
+        return data if isinstance(data, dict) else {}
+    except urllib.error.HTTPError as exc:
+        http_status = int(exc.code)
+        outcome = "http_error"
+        err_text = f"HTTPError: HTTP {exc.code}"
+        raise
+    except Exception as exc:
+        if http_status is not None and http_status >= 400:
+            outcome = "http_error"
+        else:
+            outcome = classify_network_exception(exc)
+        err_text = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        record_network_event(
+            log_root,
+            module=module,
+            url=url,
+            method="GET",
+            purpose=purpose,
+            configured_mode=configured_mode,
+            final_route=actual_route,
+            outcome=outcome,
+            duration_sec=time.monotonic() - t0,
+            bytes_count=byte_count,
+            http_status=http_status,
+            error=err_text,
+        )
 
 
 def fetch_scoreboard(season: int, week: int) -> tuple[int, list[str]]:
@@ -126,7 +177,7 @@ def fetch_scoreboard(season: int, week: int) -> tuple[int, list[str]]:
         "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
         f"?dates={season}&seasons={season}&week={week}"
     )
-    data = _fetch_public_json(url)
+    data = _fetch_public_json(url, module="espn.scoreboard", purpose=f"{season}w{week}")
     events = data.get("events") or []
     pending = [
         ev.get("shortName") or ev.get("name") or str(ev.get("id"))
@@ -172,7 +223,7 @@ def parse_nfl_injuries(data: Mapping[str, Any]) -> dict[int, str]:
 def fetch_nfl_injuries() -> dict[int, str]:
     """拉取公开 NFL 全联盟伤病状态表（可跨联盟共享复用）。"""
     url = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries"
-    return parse_nfl_injuries(_fetch_public_json(url))
+    return parse_nfl_injuries(_fetch_public_json(url, module="espn.injuries", purpose="nfl"))
 
 
 def hydrate_boxscore_payload(

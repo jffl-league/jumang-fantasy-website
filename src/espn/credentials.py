@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 from src.common.config import load_league_config
 from src.common.constants import BJT
+from src.common.network import (
+    classify_network_exception,
+    detect_effective_route,
+    record_network_event,
+)
 from src.common.protocol import emit_sync, redact, say
 from src.espn.client import ESPN_BROWSER_HEADERS
 
@@ -69,6 +76,7 @@ def check_credentials(
     expected_teams: int | None = None,
     expected_scoring_items_min: int | None = None,
     env_prefix: str = "",
+    log_root: Path | None = None,
 ) -> int:
     """凭据体检：只报告「已读取/缺失/格式错/失效」，不写文件、不输出 Cookie 值。"""
     min_teams = EXPECTED_TEAMS if expected_teams is None else int(expected_teams)
@@ -109,6 +117,10 @@ def check_credentials(
     params = [("view", "mSettings"), ("view", "mTeam")]
     headers = dict(ESPN_BROWSER_HEADERS)
     status, raw = None, b""
+    configured_mode, actual_route = detect_effective_route(url)
+    t0 = time.monotonic()
+    net_outcome = "ok"
+    net_error: str | None = None
     try:
         if requests is not None:
             resp = requests.get(
@@ -127,9 +139,16 @@ def check_credentials(
             )
             with urllib.request.urlopen(req, timeout=30) as resp:
                 status, raw = resp.status, resp.read()
+        if status >= 400:
+            net_outcome = "http_error"
+            net_error = f"HTTP {status}"
     except urllib.error.HTTPError as e:
         status = e.code
+        net_outcome = "http_error"
+        net_error = f"HTTPError: HTTP {e.code}"
     except Exception as e:
+        net_outcome = classify_network_exception(e)
+        net_error = f"{type(e).__name__}: {e}"
         return _fail(
             6,
             "NETWORK_ERROR",
@@ -138,6 +157,22 @@ def check_credentials(
             credentialStatus="UNVERIFIED",
             present=present,
             swidUrlDecoded=True,
+        )
+    finally:
+        record_network_event(
+            log_root,
+            module="espn.credentials",
+            url=url,
+            method="GET",
+            purpose=f"league:{league_id}",
+            configured_mode=configured_mode,
+            final_route=actual_route,
+            outcome=net_outcome,
+            duration_sec=time.monotonic() - t0,
+            bytes_count=len(raw) if raw else None,
+            http_status=int(status) if status is not None else None,
+            error=net_error,
+            extra_secrets=(swid, espn_s2),
         )
 
     if status in (401, 403):
