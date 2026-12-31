@@ -1214,8 +1214,6 @@
       ctx.reason = ctx.doc.reason;
     }
     if (field.decision) return decisionValue(field.id, ctx, profile, options);
-    if (ctx.record?.pos === 'DST' && field.id === 'wGames')
-      return { text: '13', value: 13, blocked: false, hint: 'W1–W14' };
     if (field.analysis) return analysisValue(field.id, ctx.doc?.ok === false ? null : ctx.record);
     if (field.spark) {
       let html = '';
