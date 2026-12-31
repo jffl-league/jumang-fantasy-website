@@ -83,24 +83,28 @@
     return 0;
   }
 
-  function scorePlayerCounts(counts, rules, position = '') {
+  function scorePlayerCounts(counts, rules, position = '', observe = null) {
     if (!counts || !rules) return 0;
     let total = 0;
+    function add(key, value) {
+      total += value;
+      if (value && typeof observe === 'function') observe(key, value);
+    }
     for (let i = 0; i < SIMPLE_COUNT_TO_RULE.length; i += 1) {
       const [fieldKey, ruleKey] = SIMPLE_COUNT_TO_RULE[i];
       if (hasKey(rules, ruleKey)) {
-        total += num(counts[fieldKey]) * num(rules[ruleKey]);
+        add(fieldKey, num(counts[fieldKey]) * num(rules[ruleKey]));
       }
     }
     const rushYds = num(counts.rush_yards);
-    if (rushYds) total += rushYds * rushYardWeight(rules, position);
+    if (rushYds) add('rush_yards', rushYds * rushYardWeight(rules, position));
 
     if (hasKey(rules, 'Total Tackles')) {
       const totTackles =
         counts.total_tackles != null
           ? num(counts.total_tackles)
           : num(counts.solo_tackles) + num(counts.assisted_tackles);
-      total += totTackles * num(rules['Total Tackles']);
+      add('total_tackles', totTackles * num(rules['Total Tackles']));
     }
     if (hasKey(rules, 'Pass 400+ Bonus')) {
       const b400 =
@@ -109,7 +113,7 @@
           : num(counts.pass_yards) >= 400
             ? 1
             : 0;
-      total += b400 * num(rules['Pass 400+ Bonus']);
+      add('pass_400_bonus', b400 * num(rules['Pass 400+ Bonus']));
     }
     if (hasKey(rules, 'Rec 200+ Bonus')) {
       const b200 =
@@ -118,7 +122,7 @@
           : num(counts.rec_yards) >= 200
             ? 1
             : 0;
-      total += b200 * num(rules['Rec 200+ Bonus']);
+      add('rec_200_bonus', b200 * num(rules['Rec 200+ Bonus']));
     }
     return Math.round(total * 10000) / 10000;
   }

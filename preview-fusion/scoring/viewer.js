@@ -134,6 +134,12 @@
     const userscriptLink = dialog.querySelector('#sr-userscript-link');
     if (dialog.dataset.mounted) {
       dialog._jfflRuleViewerContext?.(initialCurrent, initialSeason, initialBase);
+      // 首页切换联盟会重建 #league-switch，旧按钮被替换；需把现有实例重新绑定到新按钮。
+      const fresh = document.querySelector('#sr-open');
+      if (fresh) {
+        fresh.disabled = false;
+        fresh.onclick = () => dialog._jfflRuleViewerOpen?.();
+      }
       return;
     }
     dialog.dataset.mounted = 'true';
@@ -339,8 +345,7 @@
       seedStatus.textContent = '';
       void refresh(true);
     };
-    open.disabled = false;
-    open.onclick = () => {
+    dialog._jfflRuleViewerOpen = () => {
       search.value = '';
       seedStatus.hidden = true;
       seedStatus.textContent = '';
@@ -350,6 +355,8 @@
       search.focus();
       void refresh();
     };
+    open.disabled = false;
+    open.onclick = () => dialog._jfflRuleViewerOpen();
     if (!dialog.dataset.refreshBound) {
       root.addEventListener('focus', () => {
         if (dialog.open) void dialog.refreshRules(true);
