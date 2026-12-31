@@ -1,6 +1,7 @@
 -- WB-04B.3 / 20261227 追加式迁移：2027 选秀快照两张新表。
 -- 兼容性：仅 CREATE TABLE/INDEX IF NOT EXISTS，不修改既有表，schema_version 保持 1。
--- 使用：sqlite3 data/jffl.db < scripts/migrations/20261227_draft_snapshots.up.sql
+-- ingest 通过 src/db/schema.py 的 SCHEMA_SQL 自动建表，无需重复执行。
+-- 副本演练：sqlite3 data/jffl.db < scripts/migrations/20261227_draft_snapshots.up.sql
 -- 演练要求：仅在临时库执行；生产/Dev 迁移由后续发布流程单独授权。
 
 -- WB-04B.3：2027 选秀快照（追加式；仅新增表，不改既有表结构，向后兼容 schema_version=1）
