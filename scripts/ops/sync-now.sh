@@ -22,7 +22,15 @@ run_with_heartbeat() {
       sleep "$interval"
       local now_ts
       now_ts="$(date +%s)"
-      echo "[ALIVE $(date +%H:%M:%S)] ${label} 仍在运行中...（已耗时 $((now_ts - start_ts))s）" >&2
+      local extra=""
+      if [ -n "${JFFL_ACTIVE_JOB_FILE:-}" ] && [ -f "$JFFL_ACTIVE_JOB_FILE" ] && [ -x "${JFFL_PYTHON:-}" ]; then
+        extra="$("$JFFL_PYTHON" -m src.common.job_status --file "$JFFL_ACTIVE_JOB_FILE" 2>/dev/null | head -c 140 || true)"
+      fi
+      if [ -n "$extra" ]; then
+        echo "[ALIVE $(date +%H:%M:%S)] ${label} 仍在运行中...（已耗时 $((now_ts - start_ts))s）| ${extra}" >&2
+      else
+        echo "[ALIVE $(date +%H:%M:%S)] ${label} 仍在运行中...（已耗时 $((now_ts - start_ts))s）" >&2
+      fi
     done
   ) 9>&- &
   hb_pid=$!
@@ -55,11 +63,16 @@ run_inner() {
   cd "$live_root"
   export PYTHONPATH="$live_root"
   export JFFL_STREAM_PROGRESS=1
-
-  echo "==> [1/4] 执行全盟核心限速同步（每完一盟立即入库 prod.db/dev.db；盟间错峰 + 硬超时重试 + 401/403/429 熔断）"
+  export JFFL_ACTIVE_JOB_FILE="$root/data/active-job.json"
   local sync_out
   sync_out="$(mktemp)"
-  trap 'rm -f "$sync_out"' RETURN
+  cleanup_inner() {
+    rm -f "$sync_out"
+    "$py" -c 'import os, pathlib; from src.common.job_status import clear_active_job; clear_active_job(pathlib.Path(os.environ["JFFL_ACTIVE_JOB_FILE"]), last_status="finished")' 2>/dev/null || true
+  }
+  trap cleanup_inner RETURN
+
+  echo "==> [1/4] 执行全盟核心限速同步（每完一盟立即入库 prod.db/dev.db；盟间错峰 + 硬超时重试 + 401/403/429 熔断）"
   local sync_rc=0
   "$py" -m src.cli sync --root "$live_root" --all-leagues --allow-delayed --ignore-window --write-status --skip-long \
     --ingest-db "$prod_db" --ingest-db "$dev_db" "$@" | tee "$sync_out" || sync_rc=$?
@@ -82,12 +95,12 @@ print("true")
 
   echo "==> [2/4] 数据库最终一致性校验与调度器状态刷新（已完赛联盟在 [1/4] 已即时入库）"
   if [ "$sync_rc" -eq 0 ] && [ "$sync_changed" = "true" ] || [ ! -f "$prod_db" ]; then
-    "$py" -m src.cli db ingest --root "$live_root" --db "$prod_db"
+    run_with_heartbeat "[db] prod.db 入库校验" "$py" -m src.cli db ingest --root "$live_root" --db "$prod_db"
   else
     echo "    [SKIP] prod.db 已存在且逐盟同步已完成（sync_rc=${sync_rc}, changed=${sync_changed}），跳过全量重复入库"
   fi
   if [ "$sync_rc" -eq 0 ] && [ "$sync_changed" = "true" ] || [ ! -f "$dev_db" ]; then
-    "$py" -m src.cli db ingest --root "$live_root" --db "$dev_db"
+    run_with_heartbeat "[db] dev.db 入库校验" "$py" -m src.cli db ingest --root "$live_root" --db "$dev_db"
   else
     echo "    [SKIP] dev.db 已存在且逐盟同步已完成（sync_rc=${sync_rc}, changed=${sync_changed}），跳过全量重复入库"
   fi
@@ -142,6 +155,8 @@ print(f"    [STATE] 已刷新调度器状态: status={status} ({state_file})")
   "$py" -m src.cli db status --db "$prod_db"
   echo "--- dev.db status ---"
   "$py" -m src.cli db status --db "$dev_db"
+  echo "--- 近 1h 网络路由摘要 ---"
+  "$py" -m src.cli logs --root "$live_root" --network --hours 1 || true
   if [ "$sync_rc" -ne 0 ]; then
     echo "[WARN] 主同步存在失败（exitCode=${sync_rc}），已完成的联盟均已入库并保留。" >&2
     return "$sync_rc"

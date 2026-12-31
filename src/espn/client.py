@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from src.common.constants import BJT
+from src.common.job_status import update_active_job
 from src.common.network import (
     classify_network_exception,
     detect_effective_route,
@@ -61,15 +62,32 @@ def _should_stream_progress() -> bool:
     return sys.stderr.isatty() or os.environ.get("JFFL_STREAM_PROGRESS") == "1"
 
 
-def _emit_espn_progress(total_bytes: int, elapsed: float) -> None:
+def _emit_espn_progress(
+    total_bytes: int,
+    elapsed: float,
+    *,
+    route_label: str = "",
+    attempt_label: str = "",
+) -> None:
     ts = datetime.now(BJT).strftime("%H:%M:%S")
     kb = total_bytes / 1024.0
     rate = (kb / elapsed) if elapsed > 0 else 0.0
-    sys.stderr.write(
-        f"[PROGRESS {ts}] [espn] 正在接收数据... "
-        f"已收 {kb:.1f} KB | 耗时 {elapsed:.0f}s | 速率 {rate:.1f} KB/s\n"
+    tag_parts = [p for p in (route_label, attempt_label) if p]
+    tag = f" [{' '.join(tag_parts)}]" if tag_parts else ""
+    msg = (
+        f"[PROGRESS {ts}] [espn]{tag} 正在接收数据... "
+        f"已收 {kb:.1f} KB | 耗时 {elapsed:.0f}s | 速率 {rate:.1f} KB/s"
     )
+    sys.stderr.write(msg + "\n")
     sys.stderr.flush()
+    update_active_job(
+        stage="espn.fetch",
+        route=route_label,
+        bytes_done=total_bytes,
+        speed_kbps=rate,
+        message=msg,
+        min_interval_sec=2.0,
+    )
 
 
 ESPN_BROWSER_HEADERS: dict[str, str] = {
@@ -335,6 +353,8 @@ def _http_get_bytes(
     proxy: str | None = None,
     disable_env_proxy: bool = False,
     total_timeout_override: float | None = None,
+    route_label: str = "",
+    attempt_label: str = "",
 ) -> bytes:
     connect_timeout = _read_env_float("JFFL_ESPN_CONNECT_TIMEOUT", DEFAULT_CONNECT_TIMEOUT)
     read_timeout = _read_env_float("JFFL_ESPN_READ_TIMEOUT", DEFAULT_READ_TIMEOUT)
@@ -385,7 +405,12 @@ def _http_get_bytes(
                         f"（已接收 {total_bytes / 1024:.1f} KB），主动断开连接以重试"
                     )
                 if stream_progress and now - last_progress >= progress_interval:
-                    _emit_espn_progress(total_bytes, elapsed)
+                    _emit_espn_progress(
+                        total_bytes,
+                        elapsed,
+                        route_label=route_label,
+                        attempt_label=attempt_label,
+                    )
                     last_progress = now
             return b"".join(chunks)
 
@@ -427,7 +452,12 @@ def _http_get_bytes(
                     f"（已接收 {total_bytes / 1024:.1f} KB），主动断开连接以重试"
                 )
             if stream_progress and now - last_progress >= progress_interval:
-                _emit_espn_progress(total_bytes, elapsed)
+                _emit_espn_progress(
+                    total_bytes,
+                    elapsed,
+                    route_label=route_label,
+                    attempt_label=attempt_label,
+                )
                 last_progress = now
         declared = resp.headers.get("Content-Length")
         encoding = (resp.headers.get("Content-Encoding") or "").lower()
@@ -453,6 +483,8 @@ def fetch_league_payload(
     proxy: str | None = None,
     disable_env_proxy: bool = False,
     total_timeout_override: float | None = None,
+    route_label: str = "",
+    attempt_label: str = "",
 ) -> bytes:
     url = (
         "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/"
@@ -466,6 +498,10 @@ def fetch_league_payload(
         extra_kwargs["disable_env_proxy"] = True
     if total_timeout_override is not None:
         extra_kwargs["total_timeout_override"] = total_timeout_override
+    if route_label:
+        extra_kwargs["route_label"] = route_label
+    if attempt_label:
+        extra_kwargs["attempt_label"] = attempt_label
 
     if compact:
         compact_params = list(COMPACT_LEAGUE_VIEWS)

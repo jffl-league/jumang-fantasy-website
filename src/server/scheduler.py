@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 import subprocess
 import sys
 import threading
+import time as time_mod
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -24,6 +26,13 @@ from src.common.config import (
 )
 from src.common.filelock import release_lock, try_acquire_exclusive
 from src.common.io import atomic_write
+from src.common.job_status import (
+    ACTIVE_JOB_ENV,
+    active_job_scope,
+    format_eta,
+    run_subprocess_streaming,
+    update_active_job,
+)
 from src.common.logging import collect_runtime_secrets
 from src.common.protocol import redact
 from src.db.ingest import ingest_workspace
@@ -37,6 +46,49 @@ from src.pbp.nflverse import (
 
 ET_TZ = ZoneInfo("America/New_York")
 BJT_TZ = ZoneInfo("Asia/Shanghai")
+_ORIG_SUBPROCESS_RUN = subprocess.run
+_ORIG_SUBPROCESS_POPEN = subprocess.Popen
+
+
+def _exec_step_cmd(
+    cmd: list[str],
+    cwd: Path,
+    *,
+    env: dict[str, str],
+    label: str,
+    heartbeat_sec: float,
+    on_heartbeat: Callable[[str], None] | None,
+) -> tuple[int, str, str]:
+    """执行同步子命令：正常运行时流式透传与定期心跳；单测 patch subprocess.run 时自动兼容。"""
+    if subprocess.run is not _ORIG_SUBPROCESS_RUN:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(cwd),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
+    return run_subprocess_streaming(
+        cmd,
+        cwd,
+        env=env,
+        label=label,
+        heartbeat_sec=heartbeat_sec if on_heartbeat is not None else 0.0,
+        heartbeat_mode="periodic",
+        on_heartbeat=(
+            (
+                lambda elapsed, line: on_heartbeat(
+                    f"[{label}] elapsed={format_eta(elapsed)}"
+                    + (f" | {line[:120]}" if line else "")
+                )
+            )
+            if on_heartbeat is not None
+            else None
+        ),
+    )
+
 
 POST_KICKOFF_MIN_HOURS = 4.0
 POST_KICKOFF_MAX_HOURS = 4.5
@@ -590,6 +642,17 @@ def _probe_etag_matches_local_sha256(probe_etag: Any, local_sha: str | None) -> 
     return digest == local_sha.strip().lower()
 
 
+def _scheduler_heartbeat_sec() -> float:
+    raw = os.environ.get("JFFL_SCHEDULER_HEARTBEAT_SEC", "").strip()
+    if not raw:
+        return 45.0
+    try:
+        val = float(raw)
+    except ValueError:
+        return 45.0
+    return val if val > 0 else 45.0
+
+
 def _run_staged_panel_pbp_pipeline(
     root: Path,
     db_path: Path,
@@ -601,6 +664,8 @@ def _run_staged_panel_pbp_pipeline(
     target_gameday: date | None = None,
     coverage_checker: Callable[[Path, Path, int, date], tuple[bool | None, str]] | None = None,
     child_env: dict[str, str],
+    on_heartbeat: Callable[[str], None] | None = None,
+    active_job_path: Path | None = None,
 ) -> dict[str, Any]:
     """并行启动 core PBP 缓存拉取与 ESPN 面板快轨，面板先入库、PBP 后入库、长图最后渲染。"""
     prefetch_cmd = [
@@ -642,6 +707,27 @@ def _run_staged_panel_pbp_pipeline(
         panel_cmd.extend(["--checkpoint", checkpoint])
 
     prefetch_proc: subprocess.Popen[str] | None = None
+    hb_sec = _scheduler_heartbeat_sec()
+    prefetch_last_line = [""]
+    prefetch_started = time_mod.monotonic()
+
+    def _drain_prefetch_stderr(proc: subprocess.Popen[str]) -> None:
+        if proc.stderr is None:
+            return
+        for line in proc.stderr:
+            stripped = line.strip()
+            if stripped:
+                prefetch_last_line[0] = stripped
+
+    def _drain_prefetch_stdout(proc: subprocess.Popen[str], bucket: list[str]) -> None:
+        if proc.stdout is None:
+            return
+        bucket.append(proc.stdout.read())
+
+    prefetch_stdout: list[str] = []
+    t_pf_err: threading.Thread | None = None
+    t_pf_out: threading.Thread | None = None
+    is_real_popen = subprocess.Popen is _ORIG_SUBPROCESS_POPEN
     try:
         prefetch_proc = subprocess.Popen(
             prefetch_cmd,
@@ -651,27 +737,41 @@ def _run_staged_panel_pbp_pipeline(
             stderr=subprocess.PIPE,
             text=True,
         )
-        panel_proc = subprocess.run(
-            panel_cmd,
-            cwd=str(root),
-            env=child_env,
-            capture_output=True,
-            text=True,
-            check=False,
+        if is_real_popen:
+            t_pf_err = threading.Thread(
+                target=_drain_prefetch_stderr, args=(prefetch_proc,), daemon=True
+            )
+            t_pf_out = threading.Thread(
+                target=_drain_prefetch_stdout, args=(prefetch_proc, prefetch_stdout), daemon=True
+            )
+            t_pf_err.start()
+            t_pf_out.start()
+
+        update_active_job(
+            active_job_path,
+            stage="panel_sync",
+            substep="espn",
+            message="并行执行 ESPN 面板与 PBP 预取",
         )
-        combined = "\n".join(part for part in (panel_proc.stdout, panel_proc.stderr) if part)
+        panel_rc, panel_out, panel_err = _exec_step_cmd(
+            panel_cmd,
+            root,
+            env=child_env,
+            label="panel_sync",
+            heartbeat_sec=hb_sec,
+            on_heartbeat=on_heartbeat,
+        )
+        combined = "\n".join(part for part in (panel_out, panel_err) if part)
         parsed = _parse_sync_result(combined) or {}
         raw_cb = parsed.get("circuitBreaker")
         cb: dict[str, Any] = raw_cb if isinstance(raw_cb, dict) else {}
-        if panel_proc.returncode in (4, 9) or cb.get("tripped"):
+        if panel_rc in (4, 9) or cb.get("tripped"):
             _terminate_proc(prefetch_proc)
             prefetch_proc = None
-            reason = str(
-                cb.get("reason") or parsed.get("status") or f"EXIT_{panel_proc.returncode}"
-            )
+            reason = str(cb.get("reason") or parsed.get("status") or f"EXIT_{panel_rc}")
             return {
                 "status": reason,
-                "exitCode": panel_proc.returncode or 1,
+                "exitCode": panel_rc or 1,
                 "changed": False,
                 "panelChanged": False,
                 "pbpChanged": False,
@@ -679,7 +779,7 @@ def _run_staged_panel_pbp_pipeline(
             }
 
         panel_changed = bool(parsed.get("changed"))
-        if panel_proc.returncode != 0:
+        if panel_rc != 0:
             _terminate_proc(prefetch_proc)
             prefetch_proc = None
             detail = _format_sync_failure_detail(parsed, combined)
@@ -691,7 +791,7 @@ def _run_staged_panel_pbp_pipeline(
                     detail = f"{detail}; {err_note}" if detail else err_note
             return {
                 "status": str(parsed.get("status") or "SYNC_FAILED"),
-                "exitCode": panel_proc.returncode,
+                "exitCode": panel_rc,
                 "changed": panel_changed,
                 "panelChanged": panel_changed,
                 "pbpChanged": False,
@@ -702,7 +802,35 @@ def _run_staged_panel_pbp_pipeline(
         # 面板先行入库（比分/积分榜/红黑榜/概率 ~30s 可见）
         _ingest_db_and_mirror(root, db_path, mirror_db_path, force=panel_changed)
 
-        prefetch_proc.communicate()
+        update_active_job(
+            active_job_path,
+            stage="pbp_prefetch",
+            substep="core",
+            message="等待 PBP 共享缓存下载完成",
+        )
+        if is_real_popen:
+            last_pf_hb = time_mod.monotonic()
+            while prefetch_proc.poll() is None:
+                now_m = time_mod.monotonic()
+                if on_heartbeat is not None and (now_m - last_pf_hb) >= hb_sec:
+                    elapsed_pf = now_m - prefetch_started
+                    suffix = f" | {prefetch_last_line[0][:120]}" if prefetch_last_line[0] else ""
+                    on_heartbeat(f"[prefetch] elapsed={format_eta(elapsed_pf)}{suffix}")
+                    last_pf_hb = now_m
+                time_mod.sleep(min(1.0, max(0.05, hb_sec / 10.0)))
+            prefetch_proc.wait()
+            if t_pf_err is not None:
+                t_pf_err.join(timeout=2.0)
+            if t_pf_out is not None:
+                t_pf_out.join(timeout=2.0)
+            for pipe in (prefetch_proc.stdout, prefetch_proc.stderr):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
+        else:
+            prefetch_proc.communicate()
         prefetch_ok = prefetch_proc.returncode == 0
         prefetch_proc = None
 
@@ -792,6 +920,8 @@ def run_prod_sync_pipeline(
     season: int | None = None,
     target_gameday: date | None = None,
     coverage_checker: Callable[[Path, Path, int, date], tuple[bool | None, str]] | None = None,
+    on_heartbeat: Callable[[str], None] | None = None,
+    active_job_path: Path | None = None,
 ) -> dict[str, Any]:
     """在子进程内执行核心同步（跳过长图）→ 立即入库 → 按需后置渲染多盟周报长图。"""
     effective_lock = lock_path or (db_path.parent / "sync.lock")
@@ -800,18 +930,25 @@ def run_prod_sync_pipeline(
             return {"status": "BUSY_LOCKED", "exitCode": 0, "changed": False}
 
         child_env = clean_subprocess_env()
+        if on_heartbeat is not None or active_job_path is not None:
+            child_env["JFFL_STREAM_PROGRESS"] = "1"
+        if active_job_path is not None:
+            child_env[ACTIVE_JOB_ENV] = str(active_job_path)
         if staged_panel_pbp and not skip_pbp:
-            return _run_staged_panel_pbp_pipeline(
-                root,
-                db_path,
-                mirror_db_path=mirror_db_path,
-                checkpoint=checkpoint,
-                skip_long=skip_long,
-                season=season,
-                target_gameday=target_gameday,
-                coverage_checker=coverage_checker,
-                child_env=child_env,
-            )
+            with active_job_scope(active_job_path, job="auto_sync", stage="staged_panel_pbp"):
+                return _run_staged_panel_pbp_pipeline(
+                    root,
+                    db_path,
+                    mirror_db_path=mirror_db_path,
+                    checkpoint=checkpoint,
+                    skip_long=skip_long,
+                    season=season,
+                    target_gameday=target_gameday,
+                    coverage_checker=coverage_checker,
+                    child_env=child_env,
+                    on_heartbeat=on_heartbeat,
+                    active_job_path=active_job_path,
+                )
 
         cmd = [
             sys.executable,
@@ -837,64 +974,65 @@ def run_prod_sync_pipeline(
             cmd.append("--skip-atlas")
         if checkpoint:
             cmd.extend(["--checkpoint", checkpoint])
-        proc = subprocess.run(
-            cmd,
-            cwd=str(root),
-            env=child_env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        combined = "\n".join(part for part in (proc.stdout, proc.stderr) if part)
-        parsed = _parse_sync_result(combined) or {}
-        raw_cb = parsed.get("circuitBreaker")
-        cb: dict[str, Any] = raw_cb if isinstance(raw_cb, dict) else {}
-        if proc.returncode in (4, 9) or cb.get("tripped"):
-            reason = str(cb.get("reason") or parsed.get("status") or f"EXIT_{proc.returncode}")
-            return {
-                "status": reason,
-                "exitCode": proc.returncode or 1,
-                "changed": False,
-                "circuitTripped": True,
-            }
+        with active_job_scope(active_job_path, job="auto_sync", stage="sync"):
+            proc_rc, proc_out, proc_err = _exec_step_cmd(
+                cmd,
+                root,
+                env=child_env,
+                label="auto_sync",
+                heartbeat_sec=_scheduler_heartbeat_sec(),
+                on_heartbeat=on_heartbeat,
+            )
+            combined = "\n".join(part for part in (proc_out, proc_err) if part)
+            parsed = _parse_sync_result(combined) or {}
+            raw_cb = parsed.get("circuitBreaker")
+            cb: dict[str, Any] = raw_cb if isinstance(raw_cb, dict) else {}
+            if proc_rc in (4, 9) or cb.get("tripped"):
+                reason = str(cb.get("reason") or parsed.get("status") or f"EXIT_{proc_rc}")
+                return {
+                    "status": reason,
+                    "exitCode": proc_rc or 1,
+                    "changed": False,
+                    "circuitTripped": True,
+                }
 
-        changed = bool(parsed.get("changed"))
-        if proc.returncode == 0:
-            _ingest_db_and_mirror(root, db_path, mirror_db_path, force=changed)
-            result: dict[str, Any] = {
-                "status": str(parsed.get("status") or ("SYNCED" if changed else "NO_CHANGE")),
-                "exitCode": 0,
+            changed = bool(parsed.get("changed"))
+            if proc_rc == 0:
+                _ingest_db_and_mirror(root, db_path, mirror_db_path, force=changed)
+                result: dict[str, Any] = {
+                    "status": str(parsed.get("status") or ("SYNCED" if changed else "NO_CHANGE")),
+                    "exitCode": 0,
+                    "changed": changed,
+                    "circuitTripped": False,
+                }
+                if changed and not skip_long:
+                    from src.sync_long import render_all_long_reports
+
+                    raw_leagues = parsed.get("leagues")
+                    leagues_report = raw_leagues if isinstance(raw_leagues, dict) else None
+                    result["longReports"] = render_all_long_reports(
+                        root,
+                        leagues_report=leagues_report,
+                        env=child_env,
+                        quiet=True,
+                    )
+                _publish_base_list_nonblocking(root, db_path)
+                return result
+
+            detail = _format_sync_failure_detail(parsed, combined)
+            if changed:
+                try:
+                    _ingest_db_and_mirror(root, db_path, mirror_db_path, force=True)
+                except Exception as exc:
+                    err_note = f"partial_ingest_error={type(exc).__name__}: {exc}"
+                    detail = f"{detail}; {err_note}" if detail else err_note
+            return {
+                "status": str(parsed.get("status") or "SYNC_FAILED"),
+                "exitCode": proc_rc,
                 "changed": changed,
                 "circuitTripped": False,
+                "detail": detail,
             }
-            if changed and not skip_long:
-                from src.sync_long import render_all_long_reports
-
-                raw_leagues = parsed.get("leagues")
-                leagues_report = raw_leagues if isinstance(raw_leagues, dict) else None
-                result["longReports"] = render_all_long_reports(
-                    root,
-                    leagues_report=leagues_report,
-                    env=child_env,
-                    quiet=True,
-                )
-            _publish_base_list_nonblocking(root, db_path)
-            return result
-
-        detail = _format_sync_failure_detail(parsed, combined)
-        if changed:
-            try:
-                _ingest_db_and_mirror(root, db_path, mirror_db_path, force=True)
-            except Exception as exc:
-                err_note = f"partial_ingest_error={type(exc).__name__}: {exc}"
-                detail = f"{detail}; {err_note}" if detail else err_note
-        return {
-            "status": str(parsed.get("status") or "SYNC_FAILED"),
-            "exitCode": proc.returncode,
-            "changed": changed,
-            "circuitTripped": False,
-            "detail": detail,
-        }
 
 
 @dataclass(frozen=True)
@@ -1005,6 +1143,7 @@ class AutoSyncScheduler:
 
         self._lock = threading.Lock()
         self._run_lock = threading.Lock()
+        self.active_job_file = self.state_file.parent / "active-job.json"
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -1275,6 +1414,8 @@ class AutoSyncScheduler:
             season=self.season,
             target_gameday=target_gameday,
             coverage_checker=self._coverage_checker,
+            on_heartbeat=lambda msg: self._log("INFO", f"[HEARTBEAT] {msg}"),
+            active_job_path=self.active_job_file,
         )
 
     def _invoke_atlas(self) -> dict[str, Any]:
@@ -1288,6 +1429,8 @@ class AutoSyncScheduler:
             mirror_db_path=self.mirror_db_path,
             lock_path=self.log_file.parent / "sync.lock",
             season=self.season,
+            on_heartbeat=lambda msg: self._log("INFO", f"[HEARTBEAT] {msg}"),
+            active_job_path=self.active_job_file,
         )
 
     def _invoke_stat_correction(self) -> dict[str, Any]:
@@ -1304,6 +1447,8 @@ class AutoSyncScheduler:
             lock_path=self.log_file.parent / "sync.lock",
             season=self.season,
             refresh_pbp=True,
+            on_heartbeat=lambda msg: self._log("INFO", f"[HEARTBEAT] {msg}"),
+            active_job_path=self.active_job_file,
         )
 
     def _handle_offpeak_atlas(

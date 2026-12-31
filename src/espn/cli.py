@@ -519,6 +519,7 @@ def _run_main_inner(args: argparse.Namespace, root: Path) -> int:
                 json_only=args.json_only,
             )
             t_attempt = time.monotonic()
+            attempt_tag = f"try {attempt + 1}/{max_attempts}"
             try:
                 if fallback_proxy:
                     if use_fallback_this_try:
@@ -530,6 +531,8 @@ def _run_main_inner(args: argparse.Namespace, root: Path) -> int:
                             espn_s2,
                             shared_injuries=shared_injuries,
                             proxy=fallback_proxy,
+                            route_label=route,
+                            attempt_label=attempt_tag,
                         )
                     else:
                         raw = fetch_league_payload(
@@ -541,6 +544,8 @@ def _run_main_inner(args: argparse.Namespace, root: Path) -> int:
                             shared_injuries=shared_injuries,
                             disable_env_proxy=True,
                             total_timeout_override=direct_timeout,
+                            route_label=route,
+                            attempt_label=attempt_tag,
                         )
                 else:
                     raw = fetch_league_payload(
@@ -550,6 +555,8 @@ def _run_main_inner(args: argparse.Namespace, root: Path) -> int:
                         swid,
                         espn_s2,
                         shared_injuries=shared_injuries,
+                        route_label=route,
+                        attempt_label=attempt_tag,
                     )
                 dur = round(time.monotonic() - t_attempt, 2)
                 attempts_log.append(

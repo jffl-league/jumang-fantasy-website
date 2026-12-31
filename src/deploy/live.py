@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from src.common.config import REPO_ROOT, clean_subprocess_env
+from src.common.job_status import run_subprocess_streaming, update_active_job
 from src.db.ingest import ingest_workspace
 from src.db.schema import default_db_path
 
@@ -78,22 +79,23 @@ def _resolve_target_defaults(root: Path, target: str) -> ReleaseTarget:
 
 
 def _default_runner(cmd: Sequence[str], cwd: Path) -> tuple[int, str]:
-    cmd_list = list(cmd)
+    cmd_list = [str(c) for c in cmd]
     timeout = FETCH_TIMEOUT_SECONDS if cmd_list[:2] == ["git", "fetch"] else None
-    try:
-        proc = subprocess.run(
-            cmd_list,
-            cwd=str(cwd),
-            env=clean_subprocess_env(),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        return 124, f"{' '.join(cmd_list[:2])} timed out after {timeout:.0f}s"
-    output = ((proc.stdout or "") + (proc.stderr or "")).strip()
-    return proc.returncode, output
+    label = " ".join(cmd_list[:2]) if cmd_list else "release"
+    stream_stderr = sys.stderr.isatty() or os.environ.get("JFFL_STREAM_PROGRESS") == "1"
+    update_active_job(stage="release", substep=label, message=f"执行 {label}")
+    rc, stdout, stderr = run_subprocess_streaming(
+        cmd_list,
+        cwd,
+        env=clean_subprocess_env(),
+        label=label,
+        timeout=timeout,
+        stream_stderr=stream_stderr,
+        heartbeat_sec=15.0 if stream_stderr else 0.0,
+        heartbeat_mode="idle",
+    )
+    output = (stdout + stderr).strip()
+    return rc, output
 
 
 def _git_fetch_with_retry(

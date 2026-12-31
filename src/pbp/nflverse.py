@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from src.common.io import atomic_write, sha256_file
+from src.common.job_status import format_eta, update_active_job
 from src.common.network import (
     classify_network_exception,
     detect_effective_route,
@@ -129,6 +130,7 @@ def _download_range_chunked(
     headers: dict[str, str] | None = None,
     session: Any = None,
     label: str = "",
+    route_label: str = "",
     workers: int | None = None,
     chunk_bytes: int = RANGE_CHUNK_BYTES,
     chunk_retries: int = RANGE_CHUNK_RETRIES,
@@ -136,7 +138,7 @@ def _download_range_chunked(
     sleep_fn: Callable[[float], None] = time.sleep,
     progress_interval: float = PROGRESS_INTERVAL_SECONDS,
 ) -> int:
-    """对支持 Accept-Ranges 的大文件执行并发分片下载，单分片失败独立重试。"""
+    """对支持 Accept-Ranges 的大文件执行并发分片下载，单分片失败独立重试并实时输出字节进度。"""
     eff_workers = max(1, range_workers() if workers is None else int(workers))
     eff_chunk = max(1, int(chunk_bytes))
     ranges: list[tuple[int, int]] = [
@@ -146,14 +148,58 @@ def _download_range_chunked(
     use_per_thread_session = session is None or _is_real_requests_session(session)
     base_headers = dict(headers or {"User-Agent": "jffl-fantasy-web/1.0"})
     tag = label or tmp.stem
+    route_tag = f" [{route_label}]" if route_label else ""
 
     tmp.parent.mkdir(parents=True, exist_ok=True)
     with tmp.open("wb") as init_f:
         init_f.truncate(total_size)
 
     file_lock = threading.Lock()
-    state = {"written": 0, "last_report": time.monotonic()}
-    started = state["last_report"]
+    started = time.monotonic()
+    state: dict[str, float | int] = {
+        "written": 0,
+        "received": 0,
+        "active": 0,
+        "last_report": started,
+        "last_bytes": 0,
+    }
+
+    def _maybe_report_unlocked(now: float) -> None:
+        if now - float(state["last_report"]) < progress_interval:
+            return
+        elapsed = max(0.001, now - started)
+        dt = max(0.001, now - float(state["last_report"]))
+        rec = int(state["received"])
+        delta = max(0, rec - int(state["last_bytes"]))
+        inst_kbps = (delta / 1024.0) / dt
+        avg_kbps = (rec / 1024.0) / elapsed
+        pct = min(100.0, rec * 100.0 / total_size) if total_size > 0 else 0.0
+        eff_rate_bps = (inst_kbps if inst_kbps > 0 else avg_kbps) * 1024.0
+        eta_sec = (
+            max(0.0, (total_size - rec) / eff_rate_bps)
+            if eff_rate_bps > 0 and total_size > rec
+            else None
+        )
+        msg = (
+            f"[PBP] 分片下载 {tag}{route_tag}: {rec / (1024 * 1024):.2f}/"
+            f"{total_size / (1024 * 1024):.2f} MB ({pct:.0f}%) | "
+            f"inst {inst_kbps:.0f} KB/s avg {avg_kbps:.0f} KB/s | "
+            f"ETA {format_eta(eta_sec)} | active {int(state['active'])}/{eff_workers}"
+        )
+        _progress(msg)
+        update_active_job(
+            stage="pbp.download",
+            substep=tag,
+            route=route_label,
+            bytes_done=rec,
+            bytes_total=total_size,
+            speed_kbps=avg_kbps,
+            inst_speed_kbps=inst_kbps,
+            eta_sec=eta_sec,
+            message=msg,
+        )
+        state["last_report"] = now
+        state["last_bytes"] = rec
 
     def _fetch_one(start: int, end: int) -> int:
         expected_len = end - start + 1
@@ -171,7 +217,12 @@ def _download_range_chunked(
         try:
             for attempt in range(1, attempts + 1):
                 resp = None
+                got = 0
+                entered = False
                 try:
+                    with file_lock:
+                        state["active"] = int(state["active"]) + 1
+                    entered = True
                     resp = worker_session.get(
                         url,
                         headers=req_headers,
@@ -189,11 +240,14 @@ def _download_range_chunked(
                         raise _RangeUnsupportedError(f"非预期的分片状态码 HTTP {code}: {tag}")
 
                     chunks: list[bytes] = []
-                    got = 0
                     for part in resp.iter_content(65536):
                         if part:
                             chunks.append(part)
-                            got += len(part)
+                            plen = len(part)
+                            got += plen
+                            with file_lock:
+                                state["received"] = min(total_size, int(state["received"]) + plen)
+                                _maybe_report_unlocked(time.monotonic())
                     if got != expected_len:
                         raise OSError(f"分片长度不符 ({start}-{end}): {got} vs {expected_len}")
                     data = b"".join(chunks)
@@ -201,31 +255,36 @@ def _download_range_chunked(
                         with tmp.open("r+b") as out_f:
                             out_f.seek(start)
                             out_f.write(data)
-                        state["written"] += got
-                        now = time.monotonic()
-                        if now - state["last_report"] >= progress_interval:
-                            elapsed = max(0.001, now - started)
-                            kbps = (state["written"] / 1024.0) / elapsed
-                            pct = min(100.0, state["written"] * 100.0 / total_size)
-                            _progress(
-                                f"[PBP] 分片下载 {tag}: {state['written'] / (1024 * 1024):.2f}/"
-                                f"{total_size / (1024 * 1024):.2f} MB ({pct:.0f}%, {kbps:.0f} KB/s)"
-                            )
-                            state["last_report"] = now
+                        state["written"] = int(state["written"]) + got
+                        state["received"] = max(int(state["received"]), int(state["written"]))
+                        _maybe_report_unlocked(time.monotonic())
                     return got
                 except (_RangeUnsupportedError, AssetNotFoundError):
+                    if got > 0:
+                        with file_lock:
+                            state["received"] = max(
+                                int(state["written"]), int(state["received"]) - got
+                            )
                     raise
                 except Exception as exc:
+                    if got > 0:
+                        with file_lock:
+                            state["received"] = max(
+                                int(state["written"]), int(state["received"]) - got
+                            )
                     if attempt >= attempts:
                         raise
                     wait_sec = backoffs[min(attempt - 1, len(backoffs) - 1)] if backoffs else 0.0
                     _progress(
-                        f"[PBP] 分片 {tag} [{start}-{end}] 第 {attempt}/{attempts} 次失败 "
+                        f"[PBP] 分片 {tag}{route_tag} [{start}-{end}] 第 {attempt}/{attempts} 次失败 "
                         f"({type(exc).__name__})，{wait_sec:.0f}s 后重试..."
                     )
                     if wait_sec > 0:
                         sleep_fn(wait_sec)
                 finally:
+                    if entered:
+                        with file_lock:
+                            state["active"] = max(0, int(state["active"]) - 1)
                     if resp is not None:
                         close_fn = getattr(resp, "close", None)
                         if callable(close_fn):
@@ -264,6 +323,7 @@ def _download_url_to_tmp(
     *,
     headers: dict[str, str],
     label: str,
+    route_label: str = "",
     expected_size: int | None = None,
     allow_range: bool = True,
     range_headers: dict[str, str] | None = None,
@@ -315,6 +375,7 @@ def _download_url_to_tmp(
                     headers=eff_range_headers,
                     session=session,
                     label=label,
+                    route_label=route_label,
                     sleep_fn=sleep_fn,
                 )
                 return False, resp_headers
@@ -329,7 +390,9 @@ def _download_url_to_tmp(
                 )
                 try:
                     fallback_resp.raise_for_status()
-                    _stream_to_file(fallback_resp, tmp, resolved_size, label=label)
+                    _stream_to_file(
+                        fallback_resp, tmp, resolved_size, label=label, route_label=route_label
+                    )
                     return False, fallback_resp.headers or resp_headers
                 finally:
                     _close_quietly(fallback_resp)
@@ -344,12 +407,14 @@ def _download_url_to_tmp(
                 )
                 try:
                     fallback_resp.raise_for_status()
-                    _stream_to_file(fallback_resp, tmp, resolved_size, label=label)
+                    _stream_to_file(
+                        fallback_resp, tmp, resolved_size, label=label, route_label=route_label
+                    )
                     return False, fallback_resp.headers or resp_headers
                 finally:
                     _close_quietly(fallback_resp)
 
-        _stream_to_file(resp, tmp, resolved_size, label=label)
+        _stream_to_file(resp, tmp, resolved_size, label=label, route_label=route_label)
         return False, resp_headers
     finally:
         if resp is not None:
@@ -450,12 +515,15 @@ def _stream_to_file(
     expected_size: int | None = None,
     *,
     label: str = "",
+    route_label: str = "",
     progress_interval: float = PROGRESS_INTERVAL_SECONDS,
 ) -> int:
     n = 0
     started = time.monotonic()
     last_report = started
+    last_bytes = 0
     tag = label or tmp.stem
+    route_tag = f" [{route_label}]" if route_label else ""
     with tmp.open("wb") as f:
         for chunk in resp.iter_content(65536):
             if chunk:
@@ -464,16 +532,41 @@ def _stream_to_file(
                 now = time.monotonic()
                 if now - last_report >= progress_interval:
                     elapsed = max(0.001, now - started)
-                    kbps = (n / 1024.0) / elapsed
+                    dt = max(0.001, now - last_report)
+                    inst_kbps = ((n - last_bytes) / 1024.0) / dt
+                    avg_kbps = (n / 1024.0) / elapsed
+                    eff_rate_bps = (inst_kbps if inst_kbps > 0 else avg_kbps) * 1024.0
+                    eta_sec = (
+                        max(0.0, (expected_size - n) / eff_rate_bps)
+                        if expected_size and expected_size > n and eff_rate_bps > 0
+                        else None
+                    )
                     if expected_size and expected_size > 0:
                         pct = min(100.0, n * 100.0 / expected_size)
-                        _progress(
-                            f"[PBP] 下载 {tag}: {n / (1024 * 1024):.2f}/"
-                            f"{expected_size / (1024 * 1024):.2f} MB ({pct:.0f}%, {kbps:.0f} KB/s)"
+                        msg = (
+                            f"[PBP] 下载 {tag}{route_tag}: {n / (1024 * 1024):.2f}/"
+                            f"{expected_size / (1024 * 1024):.2f} MB ({pct:.0f}%) | "
+                            f"inst {inst_kbps:.0f} KB/s avg {avg_kbps:.0f} KB/s | ETA {format_eta(eta_sec)}"
                         )
                     else:
-                        _progress(f"[PBP] 下载 {tag}: {n / (1024 * 1024):.2f} MB ({kbps:.0f} KB/s)")
+                        msg = (
+                            f"[PBP] 下载 {tag}{route_tag}: {n / (1024 * 1024):.2f} MB | "
+                            f"inst {inst_kbps:.0f} KB/s avg {avg_kbps:.0f} KB/s"
+                        )
+                    _progress(msg)
+                    update_active_job(
+                        stage="pbp.download",
+                        substep=tag,
+                        route=route_label,
+                        bytes_done=n,
+                        bytes_total=expected_size,
+                        speed_kbps=avg_kbps,
+                        inst_speed_kbps=inst_kbps,
+                        eta_sec=eta_sec,
+                        message=msg,
+                    )
                     last_report = now
+                    last_bytes = n
     if expected_size is not None and n != expected_size:
         tmp.unlink(missing_ok=True)
         raise OSError("下载长度不符: %d vs %d" % (n, expected_size))
@@ -809,6 +902,7 @@ def _download_via_mirror(
             tmp,
             headers=headers,
             label=label,
+            route_label=actual_route,
             expected_size=expected_size,
             allow_range=True,
             range_headers=headers,
@@ -965,6 +1059,7 @@ def download_direct(
             tmp,
             headers=get_headers,
             label=name,
+            route_label=actual_route,
             allow_range=True,
             range_headers=base_headers,
             sleep_fn=sleep_fn,
@@ -1137,6 +1232,7 @@ def download_asset(
             tmp,
             headers=_api_headers("application/octet-stream", token),
             label=name,
+            route_label=a_route,
             expected_size=expected,
             allow_range=True,
             range_headers={"User-Agent": "jffl-fantasy-web/1.0"},
