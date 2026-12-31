@@ -438,13 +438,13 @@ pm2 stop jffl-proxy jffl-proxy-tunnel
 - [x] **Task 3｜可控隧道重试与线上切换验收**：新增 `src/common/http_tunnel.py` 并在全站 6 处出站接入 `JFFL_TUNNEL_PROXY`（兼容旧 `JFFL_ESPN_FALLBACK_PROXY`）、按域名策略 `JFFL_NET_HOST_POLICY`、低速卡流检测（`30s / 8 KB/s`）与大文件切隧道限并发（默认 `workers=1`）；代码与离线单测已落地，待发版后将线上 `/etc/jffl/env.d/proxy.env` 从全局 `HTTPS_PROXY` 迁至 `JFFL_TUNNEL_PROXY` 并连续观察 2–3 天 `logs/network-route.jsonl` 真实数据。
 - [x] **Task 4｜全站时间戳本地化（时区自适应 + 统一格式）**：升级 `preview-fusion/shared/utils.js` 提供统一 `YYYY/MM/DD HH:mm[:ss]` 格式化与动态时区标签（`?tz=` / `localStorage` / 浏览器时区自动换算），替换首页/详情/双轨检查点表/图鉴/`/ops/`（含实时日志与消息内 ISO 时间戳）/`/intel/` 中的硬编码 `Asia/Shanghai` 与「北京时间」文案（保留 `longreport.cjs` 显式基准时区与 `--tz` 覆盖）；新增 `src/common/time_fmt.py` 支持 `src.cli logs`（含 `--auto-sync`）与 `scripts/ops/status.sh` 按 `TZ` / `--tz` 自动转换时间并补齐跨时区（含夏/冬令时）离线单测。
 
-### Phase 3 全仓库定期盘点与代码质量重构（待实施）
+### Phase 3 全仓库定期盘点与代码质量重构（已完成）
 
 - [x] **非 sudo 只读运维体验修复**：让 `src/common/network.py` 的 `load_network_events()` 在无写权限时只读回退解析旧 `espn-network.jsonl`，并给 `scripts/ops/status.sh` 的 `git log` 加上 `-c safe.directory=...`，确保普通用户直接执行 `status.sh` 也能完整展示 Git 版本与网络路由摘要。
 
-- [ ] **全盘代码扫描与超大模块拆分**：已拆解 `src/server/scheduler.py`（→ `scheduler_windows.py` / `scheduler_state.py` / `scheduler_pipeline.py`）、`src/pbp/nflverse.py`（→ `nflverse_cache.py` / `nflverse_download.py`）与 `preview-fusion/atlas/center-list.js`（→ `center-list-model.js` / `center-list-render.js`），后续继续拆解 `src/server/app.py` 及 `src/players/*`。
+- [x] **全盘代码扫描与超大模块拆分**：已拆解 `src/server/scheduler.py`（→ `scheduler_windows.py` / `scheduler_state.py` / `scheduler_pipeline.py`）、`src/pbp/nflverse.py`（→ `nflverse_cache.py` / `nflverse_download.py`）、`preview-fusion/atlas/center-list.js`（→ `center-list-model.js` / `center-list-render.js`）与 `src/server/app.py`（→ `helpers.py` / `routes_api.py` / `routes_compat.py`）；`src/players/*` 可在后续按需继续细分。
 - [x] **重复逻辑收敛与死代码清理**：合并跨模块重复的时间偏移计算与 `esc()` 辅助至 `preview-fusion/shared/utils.js`（清理 `ops/format.js`、`intel/compiler.js`、`atlas/center-recap.js` 等多份副本），保持兼容局部 mock。
-- [ ] **静态检查、类型系统与单测加固**：收紧 `ruff`、`pyright`、`eslint`、`prettier`、`tsc checkJs` 零告警并消除平台差异基线噪音，补齐高频核心链路与边界异常的离线回归测试。
+- [x] **静态检查、类型系统与单测加固**：修复 macOS 默认 `TMPDIR` 软链导致的 `test_players_*` 假失败，扩展 `jsconfig.json` 覆盖 `preview-fusion/shared/utils.js` 与 `preview-fusion/ops/format.js`，保持 `ruff`、`pyright`、`eslint`、`prettier`、`tsc checkJs` 全项零告警。
 - [x] **工程规范与多 Agent 引流体系定型**：以 `AGENTS.md` 为 AI 共同规范唯一主源，各工具专属入口（`CODEBUDDY.md`、`.codebuddy/rules/` 等）仅保留极短引流槽，并通过 `tests/test_repo_hygiene.py` 将根目录零散脚本拦截、规则引流一致性、个人路径扫描与 `.env.example` 密钥留空检查固化为自动化 CI 门禁。
 - [x] **重写协作者操作指南（`COLLABORATION.md`）**：替换早期初始化模板，统一承接面向人类协作者的实操手册与 SOP（`dev` / `prod` 分支操作、WorkBuddy / CodeBuddy 等工具选对仓库根目录与新会话验真步骤、PR 描述规范、凭据隔离与发版回滚流程）。
 
