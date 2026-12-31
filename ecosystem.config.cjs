@@ -52,7 +52,7 @@ module.exports = {
         JFFL_AUTO_SYNC: '0',
         JFFL_BASE_LIST_DIR: path.join(BASE_LIST_ROOT, 'dev'),
         JFFL_CORE_ROSTER_ENABLED: '1',
-        JFFL_CORE_RECAP_DIR: '/var/lib/jffl/base-list/dev/recap',
+        JFFL_CORE_RECAP_DIR: path.join(BASE_LIST_ROOT, 'dev', 'recap'),
         JFFL_DRAFT_DATA_DIR: path.join(BASE_LIST_ROOT, 'dev', 'draft'),
         PYTHONUNBUFFERED: '1',
       },
