@@ -8,19 +8,122 @@
     return Number.isFinite(ms) ? ms : NaN;
   }
 
-  function formatBjt(isoStr) {
-    const ms = parseTimestampMs(isoStr);
-    if (!Number.isFinite(ms)) return '—';
-    return new Intl.DateTimeFormat('zh-CN', {
-      timeZone: 'Asia/Shanghai',
+  function formatInZone(ms, timeZone, includeTz = false) {
+    if (root.JFFLUtils?.formatLocalStamp) {
+      return root.JFFLUtils.formatLocalStamp(ms, {
+        timeZone,
+        seconds: true,
+        includeTz,
+        fallback: '—',
+      });
+    }
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '—';
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
-      hour12: false,
-    }).format(new Date(ms));
+      hourCycle: 'h23',
+    }).formatToParts(d);
+    const map = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') map[part.type] = part.value;
+    }
+    const hh = map.hour === '24' ? '00' : (map.hour || '00').padStart(2, '0');
+    const base = `${map.year}/${(map.month || '01').padStart(2, '0')}/${(map.day || '01').padStart(2, '0')} ${hh}:${(map.minute || '00').padStart(2, '0')}:${(map.second || '00').padStart(2, '0')}`;
+    if (!includeTz) return base;
+    const asUtc = Date.UTC(
+      Number(map.year),
+      Number(map.month) - 1,
+      Number(map.day),
+      Number(hh),
+      Number(map.minute),
+      Number(map.second)
+    );
+    const realUtc = Date.UTC(
+      d.getUTCFullYear(),
+      d.getUTCMonth(),
+      d.getUTCDate(),
+      d.getUTCHours(),
+      d.getUTCMinutes(),
+      d.getUTCSeconds()
+    );
+    const diffMin = Math.round((asUtc - realUtc) / 60000);
+    if (diffMin === 0) return `${base} UTC`;
+    const sign = diffMin > 0 ? '+' : '-';
+    const absMin = Math.abs(diffMin);
+    const oh = Math.floor(absMin / 60);
+    const om = absMin % 60;
+    return `${base} UTC${sign}${oh}${om ? ':' + String(om).padStart(2, '0') : ''}`;
+  }
+
+  function resolveOpsTimeZone(explicitTz) {
+    if (root.JFFLUtils?.resolveTimeZone) return root.JFFLUtils.resolveTimeZone(explicitTz);
+    try {
+      return explicitTz || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
+    } catch {
+      return 'Asia/Shanghai';
+    }
+  }
+
+  function getTimeZoneLabel(opts = {}) {
+    if (root.JFFLUtils?.tzLabel) return root.JFFLUtils.tzLabel(opts.date, opts.timeZone);
+    const tz = resolveOpsTimeZone(opts.timeZone);
+    const ms = opts.date ? parseTimestampMs(opts.date) : Date.now();
+    const formatted = formatInZone(Number.isFinite(ms) ? ms : Date.now(), tz, true);
+    const parts = formatted.split(' ');
+    return parts.length >= 3 ? parts[2] : '本地时间';
+  }
+
+  function getTimeZoneDisplay(opts = {}) {
+    if (root.JFFLUtils?.tzDisplay) return root.JFFLUtils.tzDisplay(opts.date, opts.timeZone);
+    const tz = resolveOpsTimeZone(opts.timeZone);
+    const label = getTimeZoneLabel(opts);
+    return tz === 'UTC' || tz === 'Etc/UTC' ? 'UTC' : `${tz} (${label})`;
+  }
+
+  function formatBjt(isoStr) {
+    const ms = parseTimestampMs(isoStr);
+    if (!Number.isFinite(ms)) return '—';
+    return formatInZone(ms, 'Asia/Shanghai', false);
+  }
+
+  function formatLocal(isoStr, opts = {}) {
+    const ms = parseTimestampMs(isoStr);
+    if (!Number.isFinite(ms)) return '—';
+    const tz = resolveOpsTimeZone(opts.timeZone);
+    return formatInZone(ms, tz, Boolean(opts.includeTz));
+  }
+
+  function formatLogEntryTime(entry, opts = {}) {
+    if (!entry || typeof entry !== 'object') return '';
+    if (entry.utc && Number.isFinite(parseTimestampMs(entry.utc))) {
+      return formatLocal(entry.utc, opts);
+    }
+    if (entry.bjt && typeof entry.bjt === 'string') {
+      const m = entry.bjt.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2}:\d{2})/);
+      if (m) {
+        return formatLocal(`${m[1]}-${m[2]}-${m[3]}T${m[4]}+08:00`, opts);
+      }
+      return entry.bjt;
+    }
+    return '';
+  }
+
+  const ISO_UTC_RE = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\b/g;
+
+  function localizeLogMessage(text, opts = {}) {
+    if (typeof text !== 'string' || !text) return '';
+    const tz = resolveOpsTimeZone(opts.timeZone);
+    return text.replace(ISO_UTC_RE, (match) => {
+      const ms = parseTimestampMs(match);
+      if (!Number.isFinite(ms)) return match;
+      return formatInZone(ms, tz, true);
+    });
   }
 
   function formatRelativeTime(isoStr, nowMs = Date.now()) {
@@ -247,6 +350,11 @@
   const api = {
     parseTimestampMs,
     formatBjt,
+    formatLocal,
+    getTimeZoneLabel,
+    getTimeZoneDisplay,
+    formatLogEntryTime,
+    localizeLogMessage,
     formatRelativeTime,
     formatCountdown,
     formatBytes,

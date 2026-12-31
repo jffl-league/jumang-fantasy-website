@@ -8,9 +8,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 from src.common.config import load_league_config
 from src.common.constants import BJT
+from src.common.http_tunnel import execute_http_with_tunnel, requests_call, urllib_open
 from src.common.protocol import emit_sync, redact, say
 from src.espn.client import ESPN_BROWSER_HEADERS
 
@@ -69,6 +71,7 @@ def check_credentials(
     expected_teams: int | None = None,
     expected_scoring_items_min: int | None = None,
     env_prefix: str = "",
+    log_root: Path | None = None,
 ) -> int:
     """凭据体检：只报告「已读取/缺失/格式错/失效」，不写文件、不输出 Cookie 值。"""
     min_teams = EXPECTED_TEAMS if expected_teams is None else int(expected_teams)
@@ -109,24 +112,40 @@ def check_credentials(
     params = [("view", "mSettings"), ("view", "mTeam")]
     headers = dict(ESPN_BROWSER_HEADERS)
     status, raw = None, b""
-    try:
+
+    def _do_req(proxy: str | None, disable_env: bool, timeout: float) -> tuple[int, bytes, None]:
         if requests is not None:
-            resp = requests.get(
+            resp = requests_call(
+                requests,
+                "GET",
                 url,
+                proxy=proxy,
+                disable_env_proxy=disable_env,
                 params=params,
                 headers=headers,
                 cookies={"SWID": swid, "espn_s2": espn_s2},
-                timeout=(10, 30),
+                timeout=(min(10.0, timeout), timeout),
             )
-            status, raw = resp.status_code, resp.content
-        else:
-            body = urllib.parse.urlencode(params)
-            req = urllib.request.Request(
-                url + "?" + body,
-                headers=dict(headers, **{"Cookie": "SWID=%s; espn_s2=%s" % (swid, espn_s2)}),
-            )
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                status, raw = resp.status, resp.read()
+            return int(resp.status_code), resp.content, None
+        body = urllib.parse.urlencode(params)
+        req = urllib.request.Request(
+            url + "?" + body,
+            headers=dict(headers, **{"Cookie": "SWID=%s; espn_s2=%s" % (swid, espn_s2)}),
+        )
+        with urllib_open(req, timeout=timeout, proxy=proxy, disable_env_proxy=disable_env) as resp:
+            return int(getattr(resp, "status", 200)), resp.read(), None
+
+    try:
+        status, raw, _ = execute_http_with_tunnel(
+            url=url,
+            method="GET",
+            module="espn.credentials",
+            purpose=f"league:{league_id}",
+            request_fn=_do_req,
+            base_timeout=30.0,
+            log_root=log_root,
+            extra_secrets=(swid, espn_s2),
+        )
     except urllib.error.HTTPError as e:
         status = e.code
     except Exception as e:

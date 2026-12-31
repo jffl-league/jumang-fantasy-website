@@ -11,7 +11,9 @@ from pathlib import Path
 from typing import Any
 
 from src.common.config import LeagueContext, get_default_league_slug, load_dotenv_if_present
+from src.common.http_tunnel import execute_http_with_tunnel, requests_call, urllib_open
 from src.common.io import atomic_write
+from src.common.network import network_log_context
 from src.espn.credentials import read_cookies
 
 try:
@@ -69,24 +71,47 @@ def _default_fetch(
     send_cookies = host in COOKIE_ALLOWED_HOSTS and bool(swid and espn_s2)
     headers = {"User-Agent": "Mozilla/5.0", "Accept": "image/*,*/*;q=0.8"}
 
-    if requests is not None:
-        cookies = {"SWID": swid, "espn_s2": espn_s2} if send_cookies else None
-        resp = requests.get(url, headers=headers, cookies=cookies, timeout=(6.0, timeout))
-        return int(resp.status_code), str(resp.headers.get("Content-Type") or ""), resp.content
-
-    req_headers = dict(headers)
-    if send_cookies:
-        req_headers["Cookie"] = f"SWID={swid}; espn_s2={espn_s2}"
-    req = urllib.request.Request(url, headers=req_headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return (
-                int(getattr(resp, "status", 200)),
-                str(resp.headers.get("Content-Type") or ""),
-                resp.read(MAX_AVATAR_BYTES + 1),
+    def _do_req(proxy: str | None, disable_env: bool, eff_timeout: float) -> tuple[int, bytes, str]:
+        if requests is not None:
+            cookies = {"SWID": swid, "espn_s2": espn_s2} if send_cookies else None
+            resp = requests_call(
+                requests,
+                "GET",
+                url,
+                proxy=proxy,
+                disable_env_proxy=disable_env,
+                headers=headers,
+                cookies=cookies,
+                timeout=(min(6.0, eff_timeout), eff_timeout),
             )
-    except urllib.error.HTTPError as exc:
-        return int(exc.code), "", b""
+            return int(resp.status_code), resp.content, str(resp.headers.get("Content-Type") or "")
+
+        req_headers = dict(headers)
+        if send_cookies:
+            req_headers["Cookie"] = f"SWID={swid}; espn_s2={espn_s2}"
+        req = urllib.request.Request(url, headers=req_headers)
+        try:
+            with urllib_open(
+                req, timeout=eff_timeout, proxy=proxy, disable_env_proxy=disable_env
+            ) as resp:
+                return (
+                    int(getattr(resp, "status", 200)),
+                    resp.read(MAX_AVATAR_BYTES + 1),
+                    str(resp.headers.get("Content-Type") or ""),
+                )
+        except urllib.error.HTTPError as exc:
+            return int(exc.code), b"", ""
+
+    status, raw, ctype = execute_http_with_tunnel(
+        url=url,
+        method="GET",
+        module="league.avatars",
+        purpose=host,
+        request_fn=_do_req,
+        base_timeout=timeout,
+        extra_secrets=(swid, espn_s2) if send_cookies else (),
+    )
+    return status, ctype, raw
 
 
 def find_existing_avatar(site_dir: Path, rel_dir: str, team_id: int) -> str | None:
@@ -130,55 +155,56 @@ def localize_team_avatars(
     failed = 0
     network_down = False
 
-    for team in league.get("teams") or []:
-        if not isinstance(team, dict):
-            continue
-        tid = team.get("id")
-        if not isinstance(tid, int) or isinstance(tid, bool):
-            continue
+    with network_log_context(ctx.root):
+        for team in league.get("teams") or []:
+            if not isinstance(team, dict):
+                continue
+            tid = team.get("id")
+            if not isinstance(tid, int) or isinstance(tid, bool):
+                continue
 
-        logo = str(team.get("logo") or "").strip()
-        if logo.startswith("assets/") and (site_dir / logo).is_file():
-            local += 1
-            continue
+            logo = str(team.get("logo") or "").strip()
+            if logo.startswith("assets/") and (site_dir / logo).is_file():
+                local += 1
+                continue
 
-        existing = find_existing_avatar(site_dir, rel_dir, tid)
-        if existing:
-            team["logo"] = existing
-            reused += 1
-            continue
+            existing = find_existing_avatar(site_dir, rel_dir, tid)
+            if existing:
+                team["logo"] = existing
+                reused += 1
+                continue
 
-        if not download or dry_run or network_down or not logo.startswith("https://"):
-            skipped += 1
-            continue
-
-        try:
-            status, ctype, raw = fetch_fn(logo, swid=swid, espn_s2=espn_s2)
-        except Exception as exc:
-            if _is_network_exception(exc) and fetcher is None:
-                network_down = True
+            if not download or dry_run or network_down or not logo.startswith("https://"):
                 skipped += 1
-            else:
+                continue
+
+            try:
+                status, ctype, raw = fetch_fn(logo, swid=swid, espn_s2=espn_s2)
+            except Exception as exc:
+                if _is_network_exception(exc) and fetcher is None:
+                    network_down = True
+                    skipped += 1
+                else:
+                    failed += 1
+                continue
+
+            if status != 200:
                 failed += 1
-            continue
+                continue
+            ext = _detect_extension(raw, ctype, logo)
+            if not ext:
+                failed += 1
+                continue
 
-        if status != 200:
-            failed += 1
-            continue
-        ext = _detect_extension(raw, ctype, logo)
-        if not ext:
-            failed += 1
-            continue
-
-        target_dir = site_dir / rel_dir
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target_file = target_dir / f"{tid}{ext}"
-        tmp_file = target_dir / f"{tid}{ext}.tmp"
-        atomic_write(tmp_file, "")  # ensure parent exists; replace below with raw bytes
-        tmp_file.write_bytes(raw)
-        os.replace(tmp_file, target_file)
-        team["logo"] = f"{rel_dir}/{tid}{ext}"
-        downloaded += 1
+            target_dir = site_dir / rel_dir
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target_file = target_dir / f"{tid}{ext}"
+            tmp_file = target_dir / f"{tid}{ext}.tmp"
+            atomic_write(tmp_file, "")  # ensure parent exists; replace below with raw bytes
+            tmp_file.write_bytes(raw)
+            os.replace(tmp_file, target_file)
+            team["logo"] = f"{rel_dir}/{tid}{ext}"
+            downloaded += 1
 
     return {
         "local": local,

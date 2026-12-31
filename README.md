@@ -289,13 +289,14 @@ npm run check:all
 
 **2. 云服务器侧启用（二选一）**
 
-- **方案 A（默认推荐）：直连优先 + 超时切换备用代理 + 落盘统计**
-  仅配置 `JFFL_ESPN_FALLBACK_PROXY`：第 1 次尝试强制直连（忽略系统代理，硬超时默认 `20s`，可用 `JFFL_ESPN_DIRECT_TIMEOUT` 调整）；仅在超时 / 断流 / `5xx` 重试时自动切换至备用代理（`401/403/404/429` 仍立即熔断不切代理），并将每次路由、耗时与脱敏错误写入 `logs/espn-network.jsonl`（滚动保留最近 500 条），用于长期分析云服务器直连 ESPN 的异常时段。
+- **方案 A（默认推荐）：直连优先 + 超时/卡流切换备用隧道 + 落盘统计**
+  仅配置 `JFFL_TUNNEL_PROXY`（兼容旧 `JFFL_ESPN_FALLBACK_PROXY`）：全站默认首轮强制直连（忽略系统代理，硬超时默认 `20s`，可用 `JFFL_NET_DIRECT_TIMEOUT` 调整）；仅在超时 / 断流 / 低速卡流（`JFFL_NET_STALL_TIMEOUT=30` / `JFFL_NET_MIN_SPEED_KBS=8`） / `5xx` 重试时自动切换至备用隧道（`401/403/404/429` 仍立即熔断不切代理），大文件 Parquet 切隧道时自动限并发为 `JFFL_NET_TUNNEL_RANGE_WORKERS=1` 避免拖垮单条 SSH 隧道；并支持 `JFFL_NET_HOST_POLICY` 按域名覆写策略（`direct_first` / `tunnel_first` / `direct_only`）。全站出站路由、耗时、流量与脱敏错误统一写入 `logs/network-route.jsonl`（默认保留最近 7 天 TTL，可用 `JFFL_NETWORK_LOG_TTL_DAYS` 覆盖；启动或查询时自动迁移旧 `logs/espn-network.jsonl`）。
 
   ```bash
   sudo tee /etc/jffl/env.d/proxy.env >/dev/null <<'EOF'
-  JFFL_ESPN_FALLBACK_PROXY=http://127.0.0.1:18080
-  JFFL_ESPN_DIRECT_TIMEOUT=20
+  JFFL_TUNNEL_PROXY=http://127.0.0.1:18080
+  JFFL_NET_DIRECT_TIMEOUT=20
+  JFFL_NET_TUNNEL_RANGE_WORKERS=1
   EOF
   sudo chown --reference=/etc/jffl/env.d /etc/jffl/env.d/proxy.env
   sudo chmod 640 /etc/jffl/env.d/proxy.env
@@ -342,27 +343,14 @@ curl --compressed --max-time 20 -x http://127.0.0.1:18080 -o /dev/null -sS \
   "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026"
 ```
 
-启用方案 A 后，可用以下命令查看最近记录及按北京时间小时统计的直连失败率：
+启用方案 A 或接入全站网络观测后，可用统一 CLI 查看按域名 / 路由 / 时段聚合的统计（默认读取 `logs/network-route.jsonl`，自动迁移旧 `logs/espn-network.jsonl`）：
 
 ```bash
-# 查看最近 10 条直连/代理路由日志
-tail -n 10 /srv/jffl/.live-release/logs/espn-network.jsonl
+# 按 host × route 查看近 24 小时汇总（含成功率、P50/P95、流量与均速 KB/s）
+.venv/bin/python -m src.cli logs --root /srv/jffl/.live-release --network --hours 24 --by-hour
 
-# 按北京时间小时统计直连失败次数与代理兜底次数
-python3 -c '
-import collections, json
-path = "/srv/jffl/.live-release/logs/espn-network.jsonl"
-stats = collections.defaultdict(lambda: [0, 0, 0])
-for line in open(path, encoding="utf-8"):
-    r = json.loads(line)
-    h = stats[r["hourBjt"]]
-    h[0] += 1
-    h[1] += int(bool(r.get("directFailed")))
-    h[2] += int(bool(r.get("usedFallbackProxy")))
-for hour in sorted(stats):
-    total, df, fb = stats[hour]
-    print(f"{hour:02d}:00 BJT  total={total}  direct_failed={df}  fallback={fb}")
-'
+# 查看最近 20 条原始明细
+.venv/bin/python -m src.cli logs --root /srv/jffl/.live-release --network --raw --limit 20
 ```
 
 **5. 随时回退直连**
@@ -445,10 +433,10 @@ pm2 stop jffl-proxy jffl-proxy-tunnel
 
 #### 分步实施计划（次日按单任务闭环推进）
 
-- [ ] **Task 1｜全站观测先行（零路由行为变更）**：新增 `src/common/network.py` 统一日志记录器与 `src.cli logs --network` 聚合统计，修正全局代理下 `route` 误报，为全站 6 处出站请求接入 `logs/network-route.jsonl` 打点并补齐离线单测。
-- [ ] **Task 2｜实时进度、下载速度与运维心跳**：改造 `nflverse.py` 实时字节进度、新增 `data/active-job.json` 运行态心跳、打通 `scheduler.py` / `sync_atlas.py` / `sync_pbp.py` / `deploy/live.py` 子进程节流心跳透传，并升级 `scripts/ops/status.sh`、`sync-now.sh`、`deploy-*.sh`（及可选 `watch-sync.sh`）。
-- [ ] **Task 3｜可控隧道重试与线上切换验收**：在全站统一网络层上线 `JFFL_TUNNEL_PROXY`（直连优先 + 超时/低速切隧道重试 + 隧道大文件限并发），发版后将线上 `/etc/jffl/env.d/proxy.env` 从全局 `HTTPS_PROXY` 迁至 `JFFL_TUNNEL_PROXY`，连续观察 2–3 天 `logs/network-route.jsonl` 真实数据后再按域名微调直连/隧道优先级。
-- [ ] **Task 4｜全站时间戳本地化（Locale / 时区自适应）**：升级 `preview-fusion/shared/utils.js` 统一本地化时间格式化与动态时区标签，替换首页/详情/图鉴/`/ops/`/`/intel/` 中的硬编码 `Asia/Shanghai` 与「北京时间」文案（保留 `longreport.cjs` 显式基准时区与 `--tz` 覆盖），同步支持 `src.cli logs` / `status.sh` 按 `TZ` 本地化展示并补充跨时区（含夏/冬令时）离线单测。
+- [x] **Task 1｜全站观测先行（零路由行为变更）**：新增 `src/common/network.py` 统一日志记录器（7 天 TTL、自动迁移旧 `logs/espn-network.jsonl` 并清理）与 `src.cli logs --network` 聚合统计，修正全局代理下 `route` 误报，为全站 6 处出站请求（含 `scheduler.py` 后台探针）接入 `logs/network-route.jsonl` 打点并补齐离线单测。
+- [x] **Task 2｜实时进度、下载速度与运维心跳**：改造 `nflverse.py` 实时字节进度（读块累加、瞬时/平均速率、ETA、活跃分片与路由标签）与 `espn/client.py` 路由进度、新增 `src/common/job_status.py` 与 `data/active-job.json` 运行态心跳、打通 `scheduler.py` / `sync_atlas.py` / `sync_pbp.py` / `deploy/live.py` 流式子进程心跳透传，并升级 `scripts/ops/status.sh`（支持 `--watch [秒]` 一键盯盘）、`sync-now.sh`、`deploy-*.sh`。
+- [x] **Task 3｜可控隧道重试与线上切换验收**：新增 `src/common/http_tunnel.py` 并在全站 6 处出站接入 `JFFL_TUNNEL_PROXY`（兼容旧 `JFFL_ESPN_FALLBACK_PROXY`）、按域名策略 `JFFL_NET_HOST_POLICY`、低速卡流检测（`30s / 8 KB/s`）与大文件切隧道限并发（默认 `workers=1`）；代码与离线单测已落地，待发版后将线上 `/etc/jffl/env.d/proxy.env` 从全局 `HTTPS_PROXY` 迁至 `JFFL_TUNNEL_PROXY` 并连续观察 2–3 天 `logs/network-route.jsonl` 真实数据。
+- [x] **Task 4｜全站时间戳本地化（时区自适应 + 统一格式）**：升级 `preview-fusion/shared/utils.js` 提供统一 `YYYY/MM/DD HH:mm[:ss]` 格式化与动态时区标签（`?tz=` / `localStorage` / 浏览器时区自动换算），替换首页/详情/双轨检查点表/图鉴/`/ops/`（含实时日志与消息内 ISO 时间戳）/`/intel/` 中的硬编码 `Asia/Shanghai` 与「北京时间」文案（保留 `longreport.cjs` 显式基准时区与 `--tz` 覆盖）；新增 `src/common/time_fmt.py` 支持 `src.cli logs`（含 `--auto-sync`）与 `scripts/ops/status.sh` 按 `TZ` / `--tz` 自动转换时间并补齐跨时区（含夏/冬令时）离线单测。
 
 ### Phase 3 全仓库定期盘点与代码质量重构（待实施）
 

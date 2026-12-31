@@ -10,7 +10,7 @@
  *   - 不需要 canvas（无 16384/32767 高度上限）
  *   - 每块是浏览器原生渲染的真实像素，精度由 deviceScaleFactor 保证
  *
- * 用法： node longreport.cjs [--out=输出路径] [--url=页面地址] [--width=1020] [--ratio=2]
+ * 用法： node longreport.cjs [--out=输出路径] [--url=页面地址] [--width=1020] [--ratio=2] [--tz=Asia/Shanghai]
  */
 const puppeteer = require('puppeteer-core');
 const sharp = require('sharp');
@@ -26,6 +26,7 @@ const OUT =
 const URL = process.argv.find((a) => a.startsWith('--url='))?.slice(6) || 'http://localhost:8088/';
 const CAPTURE_W = Number(process.argv.find((a) => a.startsWith('--width='))?.slice(8)) || 1020; // CSS 宽
 const SCALE = Number(process.argv.find((a) => a.startsWith('--ratio='))?.slice(8)) || 2; // devicePixelRatio
+const TZ = process.argv.find((a) => a.startsWith('--tz='))?.slice(5) || 'Asia/Shanghai';
 const CHUNK_CSS = 3000; // 每块截图最大 CSS 高（浏览器原生截图无上限，但分块更稳）
 const MARGIN = 36; // 整图四周留白（CSS px），内容等比缩小让出空间
 
@@ -78,7 +79,18 @@ async function main() {
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: CAPTURE_W, height: 900, deviceScaleFactor: SCALE });
-    await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    if (typeof page.emulateTimezone === 'function') {
+      await page.emulateTimezone(TZ).catch(() => {});
+    }
+    let targetUrl = URL;
+    try {
+      const parsed = new globalThis.URL(URL);
+      if (!parsed.searchParams.has('tz')) parsed.searchParams.set('tz', TZ);
+      targetUrl = parsed.toString();
+    } catch {
+      /* keep raw URL if unparseable */
+    }
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page
       .waitForFunction(
         () =>

@@ -380,7 +380,8 @@
           scoringRules: scoring.rules,
           scoringSource: scoring.source,
         });
-        if (els.syncTime) els.syncTime.textContent = state.facts.syncedAtBjt;
+        if (els.syncTime)
+          els.syncTime.textContent = state.facts.syncedAtLocal || state.facts.syncedAtBjt;
         if (els.weekBadge) {
           els.weekBadge.textContent = `（${state.facts.season} 第 ${state.facts.week} 周 · 非实时自由池）`;
         }

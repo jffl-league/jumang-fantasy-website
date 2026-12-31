@@ -18,4 +18,4 @@ run_as_service_user() {
 }
 
 cd "$JFFL_ROOT"
-run_as_service_user env PYTHONPATH="$JFFL_ROOT" "$JFFL_PYTHON" -m src.cli release --root "$JFFL_ROOT" --target prod "$@"
+run_as_service_user env PYTHONPATH="$JFFL_ROOT" JFFL_STREAM_PROGRESS=1 JFFL_ACTIVE_JOB_FILE="$JFFL_ROOT/data/active-job.json" "$JFFL_PYTHON" -m src.cli release --root "$JFFL_ROOT" --target prod "$@"

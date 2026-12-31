@@ -1601,7 +1601,14 @@ test('frontend performance optimizations: static-first fetch, cache policy, defe
 test('shared/utils and shared/site-nav expose reusable helpers for MPA pages', () => {
   assert.equal(Utils.esc('<a&"b">'), '&lt;a&amp;&quot;b&quot;&gt;');
   assert.equal(Utils.fixed(12.345, 2), '12.35');
-  assert.equal(Utils.stamp('2026-12-16T01:30:00Z'), '2026/12/16 09:30');
+  assert.equal(
+    Utils.stamp('2026-12-16T01:30:00Z', { timeZone: 'Asia/Shanghai' }),
+    '2026/12/16 09:30'
+  );
+  assert.equal(
+    Utils.stamp('2026-12-16T01:30:00Z', { timeZone: 'America/Los_Angeles' }),
+    '2026/12/15 17:30'
+  );
   assert.equal(Utils.stamp(''), '未提供');
   assert.equal(SiteNav.resolveSkin('?skin=classic'), 'classic');
   assert.equal(SiteNav.resolveSkin(''), 'glory');

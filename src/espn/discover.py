@@ -18,7 +18,9 @@ from src.common.config import (
     load_league_config,
 )
 from src.common.constants import NON_SCORING_SLOTS, SLOT_MAP
+from src.common.http_tunnel import execute_http_with_tunnel, requests_call, urllib_open
 from src.common.io import configure_utf8_stdout
+from src.common.network import network_log_context
 from src.common.protocol import emit_sync, redact, say
 from src.espn.client import ESPN_BROWSER_HEADERS
 from src.espn.credentials import cookie_problem, read_cookies
@@ -228,35 +230,65 @@ def _http_get_json(
     swid: str = "",
     espn_s2: str = "",
     timeout: float = 20.0,
+    module: str = "espn.discover",
+    purpose: str = "",
+    log_root: Path | None = None,
 ) -> dict[str, Any]:
     headers = dict(ESPN_BROWSER_HEADERS)
-    if requests is not None:
-        resp = requests.get(
-            url,
-            params=params,
-            headers=headers,
-            cookies={"SWID": swid, "espn_s2": espn_s2},
-            timeout=(10.0, timeout),
-        )
-        if resp.status_code >= 400:
-            raise urllib.error.HTTPError(
-                url, resp.status_code, resp.reason or "", cast(Any, resp.headers), None
-            )
-        return cast(dict[str, Any], resp.json())
 
-    full_url = url + ("?" + urllib.parse.urlencode(params) if params else "")
-    req = urllib.request.Request(
-        full_url,
-        headers={**headers, "Cookie": f"SWID={swid}; espn_s2={espn_s2}"},
+    def _do_req(proxy: str | None, disable_env: bool, eff_timeout: float) -> tuple[int, bytes, Any]:
+        if requests is not None:
+            resp = requests_call(
+                requests,
+                "GET",
+                url,
+                proxy=proxy,
+                disable_env_proxy=disable_env,
+                params=params,
+                headers=headers,
+                cookies={"SWID": swid, "espn_s2": espn_s2},
+                timeout=(min(10.0, eff_timeout), eff_timeout),
+            )
+            return int(resp.status_code), resp.content, resp
+        full_url = url + ("?" + urllib.parse.urlencode(params) if params else "")
+        req = urllib.request.Request(
+            full_url,
+            headers={**headers, "Cookie": f"SWID={swid}; espn_s2={espn_s2}"},
+        )
+        with urllib_open(
+            req, timeout=eff_timeout, proxy=proxy, disable_env_proxy=disable_env
+        ) as resp:
+            return int(getattr(resp, "status", 200)), resp.read(), None
+
+    status, raw, resp_obj = execute_http_with_tunnel(
+        url=url,
+        method="GET",
+        module=module,
+        purpose=purpose,
+        request_fn=_do_req,
+        base_timeout=timeout,
+        log_root=log_root,
+        extra_secrets=(swid, espn_s2),
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return cast(dict[str, Any], json.load(resp))
+    if status >= 400:
+        reason = getattr(resp_obj, "reason", "") or ""
+        hdrs = getattr(resp_obj, "headers", None)
+        raise urllib.error.HTTPError(url, status, reason, cast(Any, hdrs), None)
+    if resp_obj is not None:
+        return cast(dict[str, Any], resp_obj.json())
+    return cast(dict[str, Any], json.loads(raw.decode("utf-8")))
 
 
 def fetch_fan_leagues(swid: str, espn_s2: str) -> dict[str, Any]:
     """查询 ESPN Fan API 获取当前账号名下全部联赛列表。"""
     url = "https://fan.api.espn.com/apis/v2/fans/" + urllib.parse.quote(swid, safe="")
-    return _http_get_json(url, swid=swid, espn_s2=espn_s2)
+    return _http_get_json(
+        url,
+        swid=swid,
+        espn_s2=espn_s2,
+        module="espn.discover.fan",
+        purpose="fan",
+    )
 
 
 def fetch_league_settings(
@@ -272,6 +304,8 @@ def fetch_league_settings(
         params=[("view", "mSettings"), ("view", "mTeam"), ("view", "mStatus")],
         swid=swid,
         espn_s2=espn_s2,
+        module="espn.discover.settings",
+        purpose=f"{game}:{season}:{league_id}",
     )
 
 
@@ -300,6 +334,21 @@ def run_discover(
     no_details = bool(getattr(args, "no_details", False))
 
     load_dotenv_if_present(root)
+    with network_log_context(root):
+        return _run_discover_inner(
+            args, root, json_only, game, no_details, fan_fetcher, settings_fetcher
+        )
+
+
+def _run_discover_inner(
+    args: argparse.Namespace,
+    root: Path,
+    json_only: bool,
+    game: str,
+    no_details: bool,
+    fan_fetcher: Any,
+    settings_fetcher: Any,
+) -> int:
     swid, espn_s2 = read_cookies()
     if not swid or not espn_s2:
         emit_sync({"status": "CREDENTIAL_MISSING", "exitCode": 3})

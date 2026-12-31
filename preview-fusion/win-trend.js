@@ -16,17 +16,38 @@ const JFFLWinTrend = (() => {
   const valid = (p) => typeof p === 'number' && Number.isFinite(p) && p >= 0 && p <= 1;
   const pct = (p) => (valid(p) ? `${(p * 100).toFixed(0)}%` : '—');
   const score = (p) => (typeof p === 'number' && Number.isFinite(p) ? p.toFixed(1) : '—');
-  const date = (s) =>
-    s
-      ? new Intl.DateTimeFormat('zh-CN', {
-          timeZone: 'Asia/Shanghai',
-          month: '2-digit',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        }).format(new Date(s))
-      : '待记录';
+  const tzLabel = (v) =>
+    typeof globalThis !== 'undefined' && globalThis.JFFLUtils?.tzLabel
+      ? globalThis.JFFLUtils.tzLabel(v)
+      : '本地时间';
+  const tzDisplay = (v) =>
+    typeof globalThis !== 'undefined' && globalThis.JFFLUtils?.tzDisplay
+      ? globalThis.JFFLUtils.tzDisplay(v)
+      : '本地时间';
+  const date = (s) => {
+    if (!s) return '待记录';
+    if (typeof globalThis !== 'undefined' && globalThis.JFFLUtils?.formatLocalStamp) {
+      return globalThis.JFFLUtils.formatLocalStamp(s, {
+        includeYear: false,
+        fallback: '待记录',
+      });
+    }
+    const d = new Date(s);
+    if (Number.isNaN(d.getTime())) return '待记录';
+    const parts = new Intl.DateTimeFormat('en-US', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(d);
+    const map = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') map[part.type] = part.value;
+    }
+    const hh = map.hour === '24' ? '00' : (map.hour || '00').padStart(2, '0');
+    return `${(map.month || '01').padStart(2, '0')}/${(map.day || '01').padStart(2, '0')} ${hh}:${(map.minute || '00').padStart(2, '0')}`;
+  };
   function slots(trend) {
     const nodes = Array.isArray(trend?.nodes) ? trend.nodes : [];
     const list = stages.map(([stage, label]) => ({
@@ -75,7 +96,7 @@ const JFFLWinTrend = (() => {
   function detail(node, h, a) {
     if (!node) return '<span>该节点尚未记录。后续同步后显示胜率、比分与变化。</span>';
     const dp = node.deltaHomeProbability;
-    return `<b>${esc(node.label)} · ${esc(date(node.at))} 北京时间</b><span>主 ${esc(h.name)} ${pct(node.homeProbability)} / 客 ${esc(a.name)} ${pct(node.awayProbability)} · 比分（主 : 客）${score(node.homeScore)} : ${score(node.awayScore)}</span><span>${typeof dp === 'number' ? `较上一已记录节点，主队胜率 ${dp > 0 ? '+' : ''}${dp.toFixed(1)} 个百分点。` : '首个已记录节点。'} ${esc(node.source)}</span>`;
+    return `<b>${esc(node.label)} · ${esc(date(node.at))} ${esc(tzLabel(node.at))}</b><span>主 ${esc(h.name)} ${pct(node.homeProbability)} / 客 ${esc(a.name)} ${pct(node.awayProbability)} · 比分（主 : 客）${score(node.homeScore)} : ${score(node.awayScore)}</span><span>${typeof dp === 'number' ? `较上一已记录节点，主队胜率 ${dp > 0 ? '+' : ''}${dp.toFixed(1)} 个百分点。` : '首个已记录节点。'} ${esc(node.source)}</span>`;
   }
   function chartTime(at, windows) {
     const t = Date.parse(at);
@@ -105,7 +126,7 @@ const JFFLWinTrend = (() => {
           : own.every((p) => p.teamId === h.id)
             ? 'home'
             : 'both';
-        return `<article class="wt-event-${side}"><span class="wt-event-number">${i + 1 + offset}</span><div><b>Q${esc(e.quarter)} ${esc(e.clock)} · ${esc(e.label)}</b><p>${own.map((p) => `${esc(p.name)}（${p.teamId === h.id ? '主' : '客'}）`).join(' / ')}</p><small>${esc(date(e.at))} 北京时间 · 胜率影响未量化</small><details><summary>查看 ESPN 事件原文</summary><p>${esc(e.text)}</p></details></div></article>`;
+        return `<article class="wt-event-${side}"><span class="wt-event-number">${i + 1 + offset}</span><div><b>Q${esc(e.quarter)} ${esc(e.clock)} · ${esc(e.label)}</b><p>${own.map((p) => `${esc(p.name)}（${p.teamId === h.id ? '主' : '客'}）`).join(' / ')}</p><small>${esc(date(e.at))} ${esc(tzLabel(e.at))} · 胜率影响未量化</small><details><summary>查看 ESPN 事件原文</summary><p>${esc(e.text)}</p></details></div></article>`;
       })
       .join('');
   }
@@ -168,7 +189,7 @@ const JFFLWinTrend = (() => {
       first && last
         ? `赛前/首录 客 ${pct(first.awayProbability)} → 当前 客 ${pct(last.awayProbability)}（${score(last.awayScore)}–${score(last.homeScore)}）`
         : '等待胜率记录';
-    return `<section class="win-trend wt-compact" aria-labelledby="${id}-title"><div class="wt-heading"><h4 id="${id}-title">第 ${week} 周胜率走势 <span>客 ${esc(a.name)} vs 主 ${esc(h.name)}</span></h4><span class="wt-source">${summary}</span></div><div class="wt-legend"><span class="wt-away">客 ${esc(a.name)}</span><span class="wt-home">主 ${esc(h.name)}</span></div><div class="wt-chart-scroll" tabindex="0" role="region" aria-label="胜率与比赛事件，可横向滑动">${svg}</div><p class="wt-help">ESPN 实测 ${observations.length} 个胜率节点 · 逐档胜率历史尚未接通；虚线为采样连线，非比赛过程回放。${events.length ? '底部编号标记真实比赛事件的时间，不代表该时刻胜率。' : ''}</p><div class="wt-events"><h5>关键比赛事件 <small>ESPN 逐档记录 · 胜率影响未量化</small></h5>${events.length ? eventList(events.slice(0, 6), h, a) : '<p>暂无与双方当前首发球员匹配的达阵、抄截、射门或擒杀记录。</p>'}${events.length > 6 ? `<details class="wt-more-events"><summary>其余 ${events.length - 6} 条比赛事件</summary>${eventList(events.slice(6), h, a, 6)}</details>` : ''}</div><details class="wt-observations"><summary>查看同步记录 · 已记录 ${items.filter((s) => s.node).length}/${items.length} 个节点</summary><div class="wt-nodes">${items.map((s, i) => `<button type="button" data-trend-index="${i}" aria-pressed="${i === latest}" class="${s.node ? '' : 'wt-pending'}"><b>${esc(s.label)}</b><small>${s.node ? `客 ${pct(s.node.awayProbability)} · 主 ${pct(s.node.homeProbability)}` : '待记录'}</small></button>`).join('')}</div><div class="wt-selected" aria-live="polite">${detail(last, h, a)}</div></details><p class="wt-disclaimer">橙色表示客队占优，蓝色表示主队占优。事件按 ESPN NFL 比赛原文匹配当前首发球员，不将球员得分或 NFL 球队胜率冒充 Fantasy 胜率变化。时间统一为北京时间。</p></section>`;
+    return `<section class="win-trend wt-compact" aria-labelledby="${id}-title"><div class="wt-heading"><h4 id="${id}-title">第 ${week} 周胜率走势 <span>客 ${esc(a.name)} vs 主 ${esc(h.name)}</span></h4><span class="wt-source">${summary}</span></div><div class="wt-legend"><span class="wt-away">客 ${esc(a.name)}</span><span class="wt-home">主 ${esc(h.name)}</span></div><div class="wt-chart-scroll" tabindex="0" role="region" aria-label="胜率与比赛事件，可横向滑动">${svg}</div><p class="wt-help">ESPN 实测 ${observations.length} 个胜率节点 · 逐档胜率历史尚未接通；虚线为采样连线，非比赛过程回放。${events.length ? '底部编号标记真实比赛事件的时间，不代表该时刻胜率。' : ''}</p><div class="wt-events"><h5>关键比赛事件 <small>ESPN 逐档记录 · 胜率影响未量化</small></h5>${events.length ? eventList(events.slice(0, 6), h, a) : '<p>暂无与双方当前首发球员匹配的达阵、抄截、射门或擒杀记录。</p>'}${events.length > 6 ? `<details class="wt-more-events"><summary>其余 ${events.length - 6} 条比赛事件</summary>${eventList(events.slice(6), h, a, 6)}</details>` : ''}</div><details class="wt-observations"><summary>查看同步记录 · 已记录 ${items.filter((s) => s.node).length}/${items.length} 个节点</summary><div class="wt-nodes">${items.map((s, i) => `<button type="button" data-trend-index="${i}" aria-pressed="${i === latest}" class="${s.node ? '' : 'wt-pending'}"><b>${esc(s.label)}</b><small>${s.node ? `客 ${pct(s.node.awayProbability)} · 主 ${pct(s.node.homeProbability)}` : '待记录'}</small></button>`).join('')}</div><div class="wt-selected" aria-live="polite">${detail(last, h, a)}</div></details><p class="wt-disclaimer">橙色表示客队占优，蓝色表示主队占优。事件按 ESPN NFL 比赛原文匹配当前首发球员，不将球员得分或 NFL 球队胜率冒充 Fantasy 胜率变化。时间已按本地时区换算（${esc(tzDisplay())}）。</p></section>`;
   }
   function bind(root, match, h, a) {
     const items = slots(match.winTrend);

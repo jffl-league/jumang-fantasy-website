@@ -26,6 +26,10 @@ const CREDENTIAL_PATTERNS = [
 test('Ops formatters handle timestamps, countdowns, sizes, and durations cleanly', () => {
   assert.equal(OpsFmt.formatBjt(null), '—');
   assert.match(OpsFmt.formatBjt('2026-12-21T02:00:05Z'), /2026\/12\/21\s+10:00:05/);
+  assert.equal(
+    OpsFmt.formatLocal('2026-12-21T02:00:05Z', { timeZone: 'America/Los_Angeles' }),
+    '2026/12/20 18:00:05'
+  );
 
   const base = Date.parse('2026-12-21T02:00:00Z');
   assert.equal(OpsFmt.formatRelativeTime('2026-12-21T01:59:45Z', base), '刚刚');

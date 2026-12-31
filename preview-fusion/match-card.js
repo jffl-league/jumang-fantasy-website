@@ -5,6 +5,10 @@ const JFFLMatchCard = (() => {
       /[&<>"']/g,
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
     );
+  const tzLabel = (v) =>
+    typeof globalThis !== 'undefined' && globalThis.JFFLUtils?.tzLabel
+      ? globalThis.JFFLUtils.tzLabel(v)
+      : '本地时间';
   const finite = (n) => typeof n === 'number' && Number.isFinite(n);
   const cents = (n) => Math.round(Number(n.toFixed(2)) * 100);
   const fixed = (n) => (finite(n) ? n.toFixed(2) : '—');
@@ -64,7 +68,7 @@ const JFFLMatchCard = (() => {
       const s = match.sides[name],
         delta = movement(s),
         won = match.winner === name.toUpperCase();
-      return `<div class="matrix-team">${avatar(t.logo, t.name)}<div class="matrix-name"><b>${esc(t.name)}</b><small><span class="matrix-side">${name === 'home' ? '主' : '客'}</span> ${esc(t.abbrev || manager(t) || nickname(t))}</small></div><div class="matrix-actual ${won ? 'winner' : ''}"><small>${final ? '最终' : '当前'}得分</small><strong>${fixed(s.points)}</strong></div><div class="matrix-projection"><span>${final ? '最近预计' : '预计终局'} <b class="projection-${delta.tone}">${fixed(s.projected)}</b></span><span class="projection-movement projection-${delta.tone}" title="${finite(s.projectionChange?.previous) ? (s.projectionChange?.baselineAt ? '对比 ' + esc(stamp(s.projectionChange.baselineAt)) + ' 北京时间；基准预计 ' + fixed(s.projectionChange.previous) : '对比本周赛前预计 ' + fixed(s.projectionChange.previous)) : '暂无可比较的赛前预计分'}">${esc(delta.label)}</span></div></div>`;
+      return `<div class="matrix-team">${avatar(t.logo, t.name)}<div class="matrix-name"><b>${esc(t.name)}</b><small><span class="matrix-side">${name === 'home' ? '主' : '客'}</span> ${esc(t.abbrev || manager(t) || nickname(t))}</small></div><div class="matrix-actual ${won ? 'winner' : ''}"><small>${final ? '最终' : '当前'}得分</small><strong>${fixed(s.points)}</strong></div><div class="matrix-projection"><span>${final ? '最近预计' : '预计终局'} <b class="projection-${delta.tone}">${fixed(s.projected)}</b></span><span class="projection-movement projection-${delta.tone}" title="${finite(s.projectionChange?.previous) ? (s.projectionChange?.baselineAt ? '对比 ' + esc(stamp(s.projectionChange.baselineAt)) + ' ' + esc(tzLabel(s.projectionChange.baselineAt)) + '；基准预计 ' + fixed(s.projectionChange.previous) : '对比本周赛前预计 ' + fixed(s.projectionChange.previous)) : '暂无可比较的赛前预计分'}">${esc(delta.label)}</span></div></div>`;
     };
     const decided = match.winner === 'HOME' ? h : match.winner === 'AWAY' ? a : null;
     const finalMargin =

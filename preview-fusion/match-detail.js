@@ -13,6 +13,7 @@
   const fixed =
     u.fixed || ((n) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(2) : '—'));
   const stamp = u.stamp || ((v) => String(v || ''));
+  const tzLabel = u.tzLabel || (() => '本地时间');
   const avatar =
     u.avatar || ((_url, name) => `<span>${esc(String(name || '').slice(0, 1))}</span>`);
   const images = u.images || (() => {});
@@ -321,7 +322,7 @@
       a = m.sides.away && byIdFn(m.sides.away.teamId),
       winner = m.winner === 'HOME' ? h : m.winner === 'AWAY' ? a : null;
     show(
-      `<div class="detail-score">${side(m.sides.away)}<span>WEEK ${leagueData.week}<br>${states[m.status]}</span>${side(m.sides.home)}</div>${m.status === 'final' ? `<p class="result-line">${winner ? esc(winner.name) + ' 获胜' : '平局'}</p>` : ''}<p class="section-note">快照：${stamp(leagueData.syncedAt)}（北京时间）。点击球员查看得分明细；“—”表示 ESPN 尚未提供数据。</p>${slotDuel(h, a)}<div class="detail-rosters">${a ? roster(a) : ''}${h ? roster(h) : ''}</div>${root.JFFLFusion.dstHtml(m)}`,
+      `<div class="detail-score">${side(m.sides.away)}<span>WEEK ${leagueData.week}<br>${states[m.status]}</span>${side(m.sides.home)}</div>${m.status === 'final' ? `<p class="result-line">${winner ? esc(winner.name) + ' 获胜' : '平局'}</p>` : ''}<p class="section-note">快照：${stamp(leagueData.syncedAt)}（${tzLabel(leagueData.syncedAt)}）。点击球员查看得分明细；“—”表示 ESPN 尚未提供数据。</p>${slotDuel(h, a)}<div class="detail-rosters">${a ? roster(a) : ''}${h ? roster(h) : ''}</div>${root.JFFLFusion.dstHtml(m)}`,
       'MATCHUP DETAIL · ESPN'
     );
     root.JFFLFusion.decorate(
@@ -352,7 +353,7 @@
       ? `常规赛已结束，以上为最终席位结果（${stamp(leagueData.oddsModel?.sourceAsOf)}）。`
       : `基于 ${stamp(leagueData.oddsModel?.sourceAsOf)} 的快照；不代表锁定或出局。`;
     show(
-      `<div class="team-profile"><h2>${esc(t.name)}</h2><p>经理：${esc(managerFn(t))}</p><p>ESPN 昵称：${esc(nicknameFn(t) || '未提供')}</p><p>排名 ${t.rank ?? '—'} · ${t.wins} 胜 ${t.losses} 负 ${t.ties} 平</p><p>总得分 ${fixed(t.pointsFor)} · 总失分 ${fixed(t.pointsAgainst)}</p>${leagueData.oddsModel?.status === 'ready' ? `<div class="team-model-summary"><b>JFFL 模型估计</b><p>晋级概率 ${esc(st.oddsLabel(t.playoffOdds, { locked: playoffLocked }))} · 分区冠军 ${esc(st.oddsLabel(t.divisionTitleOdds, { locked: divisionLocked }))}</p><p>最可能战绩 ${st.recordText(t.projectedRecord)} · 平均预期胜场 ${fixed(t.expectedWins)}</p><small>${modelNote}</small></div>` : ''}</div><p class="section-note">第 ${leagueData.week} 周 · ${stamp(leagueData.syncedAt)}（北京时间）</p>${roster(t)}`,
+      `<div class="team-profile"><h2>${esc(t.name)}</h2><p>经理：${esc(managerFn(t))}</p><p>ESPN 昵称：${esc(nicknameFn(t) || '未提供')}</p><p>排名 ${t.rank ?? '—'} · ${t.wins} 胜 ${t.losses} 负 ${t.ties} 平</p><p>总得分 ${fixed(t.pointsFor)} · 总失分 ${fixed(t.pointsAgainst)}</p>${leagueData.oddsModel?.status === 'ready' ? `<div class="team-model-summary"><b>JFFL 模型估计</b><p>晋级概率 ${esc(st.oddsLabel(t.playoffOdds, { locked: playoffLocked }))} · 分区冠军 ${esc(st.oddsLabel(t.divisionTitleOdds, { locked: divisionLocked }))}</p><p>最可能战绩 ${st.recordText(t.projectedRecord)} · 平均预期胜场 ${fixed(t.expectedWins)}</p><small>${modelNote}</small></div>` : ''}</div><p class="section-note">第 ${leagueData.week} 周 · ${stamp(leagueData.syncedAt)}（${tzLabel(leagueData.syncedAt)}）</p>${roster(t)}`,
       'TEAM & ROSTER · ESPN'
     );
   }

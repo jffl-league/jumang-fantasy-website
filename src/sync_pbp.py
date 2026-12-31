@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -10,21 +9,23 @@ from pathlib import Path
 from typing import Any
 
 from src.common.config import clean_subprocess_env, list_configured_leagues
+from src.common.job_status import run_subprocess_streaming
 from src.sync import parse_protocol_line, step_info
 
 PbpRunner = Callable[[list[str], Path, dict[str, str]], tuple[int, str, str]]
 
 
 def _default_pbp_runner(cmd: list[str], cwd: Path, env: dict[str, str]) -> tuple[int, str, str]:
-    proc = subprocess.run(
+    stream_stderr = sys.stderr.isatty() or env.get("JFFL_STREAM_PROGRESS") == "1"
+    return run_subprocess_streaming(
         cmd,
-        cwd=str(cwd),
+        cwd,
         env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+        label="pbp_refresh",
+        stream_stderr=stream_stderr,
+        heartbeat_sec=15.0 if stream_stderr else 0.0,
+        heartbeat_mode="idle",
     )
-    return proc.returncode, proc.stdout or "", proc.stderr or ""
 
 
 def _log_stderr(msg: str, *, quiet: bool) -> None:

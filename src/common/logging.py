@@ -375,16 +375,24 @@ def load_history(
     return records
 
 
-def format_history_table(entries: list[dict[str, Any]]) -> str:
-    """将同步历史记录格式化为易读终端表格。"""
+def format_history_table(
+    entries: list[dict[str, Any]],
+    *,
+    tz: Any = None,
+    tz_label: str | None = None,
+) -> str:
+    """将同步历史记录格式化为易读终端表格（默认按当前 shell TZ/系统时区转换）。"""
     if not entries:
         return "暂无同步日志记录。"
-    header = (
-        f"{'时间(BJT)':<20} {'触发':<17} {'点':<4} {'漂移':<8} {'状态':<20} {'耗时':<7} {'详情'}"
-    )
-    rows = [header, "-" * 92]
+    from src.common.time_fmt import format_local_timestamp, resolve_display_tz
+
+    resolved_tz, resolved_label, _ = resolve_display_tz()
+    target_tz = tz if tz is not None else resolved_tz
+    label = tz_label or resolved_label
+    header = f"{f'时间({label})':<22} {'触发':<17} {'点':<4} {'漂移':<8} {'状态':<20} {'耗时':<7} {'详情'}"
+    rows = [header, "-" * 94]
     for e in entries:
-        ts = str(e.get("startedAt") or "-")[:19]
+        ts = format_local_timestamp(e.get("startedAt"), tz=target_tz, include_seconds=True)
         trig = str(e.get("trigger") or "-")[:16]
         cp = str(e.get("checkpoint") or "-")
         drift = e.get("scheduleDriftMin")
@@ -397,12 +405,12 @@ def format_history_table(entries: list[dict[str, Any]]) -> str:
             or e.get("deployUrl")
             or (f"fail={e['failedStage']}" if e.get("failedStage") else "-")
         )
-        rows.append(f"{ts:<20} {trig:<17} {cp:<4} {drift_s:<8} {st:<20} {dur_s:<7} {detail}")
+        rows.append(f"{ts:<22} {trig:<17} {cp:<4} {drift_s:<8} {st:<20} {dur_s:<7} {detail}")
     return "\n".join(rows)
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="查看本地 JSONL 或线上 sync-status.json 同步日志")
+    ap = argparse.ArgumentParser(description="查看本地 JSONL、sync-status.json 或全站网络路由日志")
     ap.add_argument("--root", help="项目根目录（默认仓库根目录）")
     ap.add_argument(
         "--source",
@@ -411,12 +419,111 @@ def main(argv: list[str] | None = None) -> int:
         help="日志来源（默认 logs/sync-history.jsonl；status 读取 preview-fusion/data/sync-status.json）",
     )
     ap.add_argument("--limit", type=int, default=20, help="最多显示条数（默认 20）")
-    ap.add_argument("--failed-only", action="store_true", help="仅显示非零退出码的失败记录")
-    ap.add_argument("--json", action="store_true", help="以 JSON 数组输出日志")
+    ap.add_argument("--failed-only", action="store_true", help="仅显示非零退出码或失败记录")
+    ap.add_argument("--json", action="store_true", help="以 JSON 输出日志")
+    ap.add_argument(
+        "--tz",
+        default=None,
+        help="展示时区（IANA 名称，如 America/Los_Angeles；默认跟随 TZ 环境变量或系统时区）",
+    )
+    ap.add_argument(
+        "--auto-sync",
+        action="store_true",
+        help="读取并自动转换 logs/auto-sync.log 中的时间戳",
+    )
+    ap.add_argument(
+        "--file",
+        default=None,
+        help="配合 --auto-sync 指定日志文件路径（默认 <root>/logs/auto-sync.log）",
+    )
+    ap.add_argument(
+        "--network",
+        action="store_true",
+        help="查看全站出站网络路由日志（logs/network-route.jsonl，自动迁移旧 espn-network.jsonl）",
+    )
+    ap.add_argument("--hours", type=float, default=None, help="仅统计最近 N 小时（配合 --network）")
+    ap.add_argument("--host", default=None, help="按目标域名过滤（配合 --network）")
+    ap.add_argument("--module", default=None, help="按模块前缀过滤（配合 --network）")
+    ap.add_argument(
+        "--by-hour", action="store_true", help="按展示时区小时输出故障/切隧道分布（配合 --network）"
+    )
+    ap.add_argument("--raw", action="store_true", help="输出逐条明细（配合 --network）")
     args = ap.parse_args(argv)
+
+    from src.common.time_fmt import localize_log_lines, resolve_display_tz
 
     configure_utf8_stdout()
     root = Path(args.root).resolve() if args.root else REPO_ROOT
+    display_tz, display_tz_label, display_tz_full = resolve_display_tz(args.tz)
+
+    if args.auto_sync:
+        log_file = Path(args.file) if args.file else (root / "logs" / "auto-sync.log")
+        if not log_file.is_file():
+            if args.json:
+                print(
+                    json.dumps(
+                        {"file": str(log_file), "displayTz": display_tz_full, "lines": []},
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
+            else:
+                print(f"暂无日志文件：{log_file}")
+            return 0
+        raw_lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+        if args.limit > 0:
+            raw_lines = raw_lines[-args.limit :]
+        converted = localize_log_lines(raw_lines, tz=display_tz)
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "file": str(log_file),
+                        "displayTz": display_tz_full,
+                        "lines": converted,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            for line in converted:
+                print(line)
+        return 0
+
+    if args.network:
+        from src.common.network import (
+            format_network_hourly_table,
+            format_network_raw_table,
+            format_network_summary_table,
+            load_network_events,
+            summarize_network_events,
+        )
+
+        events = load_network_events(
+            root,
+            hours=args.hours,
+            host=args.host,
+            module=args.module,
+            failed_only=args.failed_only,
+        )
+        if args.raw:
+            shown = events[: args.limit] if args.limit > 0 else events
+            if args.json:
+                print(json.dumps({"events": shown}, ensure_ascii=False, indent=2))
+            else:
+                print(format_network_raw_table(shown, tz=display_tz, tz_label=display_tz_label))
+            return 0
+        summary = summarize_network_events(events, tz=display_tz, tz_label=display_tz_label)
+        if args.json:
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+        else:
+            print(format_network_summary_table(summary))
+            if args.by_hour:
+                print("")
+                print(format_network_hourly_table(summary, tz_label=display_tz_label))
+        return 0
+
     entries = load_history(root, source=args.source)
     if args.failed_only:
         entries = [e for e in entries if e.get("exitCode", 0) != 0]
@@ -426,5 +533,5 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(entries, ensure_ascii=False, indent=2))
     else:
-        print(format_history_table(entries))
+        print(format_history_table(entries, tz=display_tz, tz_label=display_tz_label))
     return 0

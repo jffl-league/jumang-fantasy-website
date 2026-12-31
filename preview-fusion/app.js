@@ -11,6 +11,8 @@
         (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
       ));
   const stamp = u.stamp || ((v) => String(v || ''));
+  const tzLabel = u.tzLabel || (() => '本地时间');
+  const tzDisplay = u.tzDisplay || (() => '本地时间');
   const avatar =
     u.avatar || ((_url, name) => `<span>${esc(String(name || '').slice(0, 1))}</span>`);
   const images = u.images || (() => {});
@@ -300,9 +302,9 @@
     $('#week-stats').innerHTML =
       `<div><strong>${matches.length}</strong><span>组对阵</span></div><div><strong>${teams.length}</strong><span>支球队</span></div><div><strong>${matches.filter((m) => m.status === 'final').length}</strong><span>组已结束</span></div>`;
     $('#sync-note').innerHTML =
-      `<span>最近同步：${stamp(league.syncedAt)}${league.lastSync?.checkpoint ? ' · 检查点 ' + esc(league.lastSync.checkpoint) : ''}</span><span>${esc(scheduleNote())}</span><small>页面时间：北京时间 UTC+8</small>`;
+      `<span>最近同步：${stamp(league.syncedAt)}${league.lastSync?.checkpoint ? ' · 检查点 ' + esc(league.lastSync.checkpoint) : ''}</span><span>${esc(scheduleNote())}</span><small>页面时间：本地时间 · ${esc(tzDisplay(league.syncedAt))}</small>`;
     $('#ranking-note').textContent =
-      `按 ESPN 当前排位；累计战绩和总得分直接取自 ESPN。排名来源更新时间：${stamp(league.standingsUpdatedAt)}（北京时间）。点击球队查看经理昵称和完整阵容。`;
+      `按 ESPN 当前排位；累计战绩和总得分直接取自 ESPN。排名来源更新时间：${stamp(league.standingsUpdatedAt)}（${tzLabel(league.standingsUpdatedAt)}）。点击球队查看经理昵称和完整阵容。`;
     renderMatches();
     root.JFFLStandings.renderRanks(ranksCtx());
     root.renderPlayoffs();

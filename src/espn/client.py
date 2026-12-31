@@ -14,9 +14,12 @@ import urllib.request
 import zlib
 from collections.abc import Mapping
 from datetime import datetime
+from pathlib import Path
 from typing import Any, cast
 
 from src.common.constants import BJT
+from src.common.http_tunnel import execute_http_with_tunnel, requests_call, urllib_open
+from src.common.job_status import update_active_job
 
 try:  # 优先用 requests：自动处理 gzip/分块/重试，大响应比 urllib 稳得多
     import requests
@@ -55,15 +58,32 @@ def _should_stream_progress() -> bool:
     return sys.stderr.isatty() or os.environ.get("JFFL_STREAM_PROGRESS") == "1"
 
 
-def _emit_espn_progress(total_bytes: int, elapsed: float) -> None:
+def _emit_espn_progress(
+    total_bytes: int,
+    elapsed: float,
+    *,
+    route_label: str = "",
+    attempt_label: str = "",
+) -> None:
     ts = datetime.now(BJT).strftime("%H:%M:%S")
     kb = total_bytes / 1024.0
     rate = (kb / elapsed) if elapsed > 0 else 0.0
-    sys.stderr.write(
-        f"[PROGRESS {ts}] [espn] 正在接收数据... "
-        f"已收 {kb:.1f} KB | 耗时 {elapsed:.0f}s | 速率 {rate:.1f} KB/s\n"
+    tag_parts = [p for p in (route_label, attempt_label) if p]
+    tag = f" [{' '.join(tag_parts)}]" if tag_parts else ""
+    msg = (
+        f"[PROGRESS {ts}] [espn]{tag} 正在接收数据... "
+        f"已收 {kb:.1f} KB | 耗时 {elapsed:.0f}s | 速率 {rate:.1f} KB/s"
     )
+    sys.stderr.write(msg + "\n")
     sys.stderr.flush()
+    update_active_job(
+        stage="espn.fetch",
+        route=route_label,
+        bytes_done=total_bytes,
+        speed_kbps=rate,
+        message=msg,
+        min_interval_sec=2.0,
+    )
 
 
 ESPN_BROWSER_HEADERS: dict[str, str] = {
@@ -107,16 +127,48 @@ COMPACT_LEAGUE_VIEWS: tuple[tuple[str, str], ...] = (
 )
 
 
-def _fetch_public_json(url: str) -> dict[str, Any]:
+def _fetch_public_json(
+    url: str,
+    *,
+    module: str = "espn.public",
+    purpose: str = "",
+    log_root: Path | None = None,
+) -> dict[str, Any]:
     headers = dict(ESPN_BROWSER_HEADERS)
-    if requests is not None:
-        resp = requests.get(url, headers=headers, timeout=(10, 25))
-        resp.raise_for_status()
-        data = resp.json()
-    else:
+
+    def _do_req(proxy: str | None, disable_env: bool, timeout: float) -> tuple[int, bytes, Any]:
+        if requests is not None:
+            resp = requests_call(
+                requests,
+                "GET",
+                url,
+                proxy=proxy,
+                disable_env_proxy=disable_env,
+                headers=headers,
+                timeout=(min(10.0, timeout), timeout),
+            )
+            return int(resp.status_code), resp.content, resp
         req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.load(resp)
+        with urllib_open(req, timeout=timeout, proxy=proxy, disable_env_proxy=disable_env) as resp:
+            return int(getattr(resp, "status", 200)), resp.read(), None
+
+    status, raw, resp_obj = execute_http_with_tunnel(
+        url=url,
+        method="GET",
+        module=module,
+        purpose=purpose,
+        request_fn=_do_req,
+        base_timeout=25.0,
+        log_root=log_root,
+    )
+    if status >= 400:
+        if resp_obj is not None and hasattr(resp_obj, "raise_for_status"):
+            resp_obj.raise_for_status()
+        raise urllib.error.HTTPError(url, status, f"HTTP {status}", None, None)  # type: ignore[arg-type]
+    if resp_obj is not None:
+        data = resp_obj.json()
+    else:
+        data = json.loads(raw.decode("utf-8"))
     return data if isinstance(data, dict) else {}
 
 
@@ -126,7 +178,7 @@ def fetch_scoreboard(season: int, week: int) -> tuple[int, list[str]]:
         "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
         f"?dates={season}&seasons={season}&week={week}"
     )
-    data = _fetch_public_json(url)
+    data = _fetch_public_json(url, module="espn.scoreboard", purpose=f"{season}w{week}")
     events = data.get("events") or []
     pending = [
         ev.get("shortName") or ev.get("name") or str(ev.get("id"))
@@ -172,7 +224,7 @@ def parse_nfl_injuries(data: Mapping[str, Any]) -> dict[int, str]:
 def fetch_nfl_injuries() -> dict[int, str]:
     """拉取公开 NFL 全联盟伤病状态表（可跨联盟共享复用）。"""
     url = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries"
-    return parse_nfl_injuries(_fetch_public_json(url))
+    return parse_nfl_injuries(_fetch_public_json(url, module="espn.injuries", purpose="nfl"))
 
 
 def hydrate_boxscore_payload(
@@ -284,6 +336,8 @@ def _http_get_bytes(
     proxy: str | None = None,
     disable_env_proxy: bool = False,
     total_timeout_override: float | None = None,
+    route_label: str = "",
+    attempt_label: str = "",
 ) -> bytes:
     connect_timeout = _read_env_float("JFFL_ESPN_CONNECT_TIMEOUT", DEFAULT_CONNECT_TIMEOUT)
     read_timeout = _read_env_float("JFFL_ESPN_READ_TIMEOUT", DEFAULT_READ_TIMEOUT)
@@ -334,7 +388,12 @@ def _http_get_bytes(
                         f"（已接收 {total_bytes / 1024:.1f} KB），主动断开连接以重试"
                     )
                 if stream_progress and now - last_progress >= progress_interval:
-                    _emit_espn_progress(total_bytes, elapsed)
+                    _emit_espn_progress(
+                        total_bytes,
+                        elapsed,
+                        route_label=route_label,
+                        attempt_label=attempt_label,
+                    )
                     last_progress = now
             return b"".join(chunks)
 
@@ -376,7 +435,12 @@ def _http_get_bytes(
                     f"（已接收 {total_bytes / 1024:.1f} KB），主动断开连接以重试"
                 )
             if stream_progress and now - last_progress >= progress_interval:
-                _emit_espn_progress(total_bytes, elapsed)
+                _emit_espn_progress(
+                    total_bytes,
+                    elapsed,
+                    route_label=route_label,
+                    attempt_label=attempt_label,
+                )
                 last_progress = now
         declared = resp.headers.get("Content-Length")
         encoding = (resp.headers.get("Content-Encoding") or "").lower()
@@ -402,6 +466,8 @@ def fetch_league_payload(
     proxy: str | None = None,
     disable_env_proxy: bool = False,
     total_timeout_override: float | None = None,
+    route_label: str = "",
+    attempt_label: str = "",
 ) -> bytes:
     url = (
         "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/"
@@ -415,6 +481,10 @@ def fetch_league_payload(
         extra_kwargs["disable_env_proxy"] = True
     if total_timeout_override is not None:
         extra_kwargs["total_timeout_override"] = total_timeout_override
+    if route_label:
+        extra_kwargs["route_label"] = route_label
+    if attempt_label:
+        extra_kwargs["attempt_label"] = attempt_label
 
     if compact:
         compact_params = list(COMPACT_LEAGUE_VIEWS)
