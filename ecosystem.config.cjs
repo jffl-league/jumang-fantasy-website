@@ -29,6 +29,8 @@ module.exports = {
         JFFL_MIRROR_DB_PATH: path.join(DATA_DIR, 'dev.db'),
         JFFL_SYNC_PAUSE_FILE: '/etc/jffl/sync.paused',
         JFFL_BASE_LIST_DIR: path.join(BASE_LIST_ROOT, 'prod'),
+        JFFL_CORE_ROSTER_ENABLED: '1',
+        JFFL_CORE_RECAP_DIR: path.join(BASE_LIST_ROOT, 'prod', 'recap'),
         JFFL_DRAFT_DATA_DIR: path.join(BASE_LIST_ROOT, 'prod', 'draft'),
         PYTHONUNBUFFERED: '1',
       },
