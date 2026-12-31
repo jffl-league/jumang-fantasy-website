@@ -524,6 +524,10 @@ class PublishValidationHelperTests(_FixtureCase):
         self.assertIn("size_exceeded", self._errors(self.doc, max_bytes=10))
         self.assertIn("sensitive_name_leak", self._errors(self.doc, forbidden_names=["Alpha QB"]))
 
+    def test_short_names_do_not_match_metadata_or_player_tokens(self) -> None:
+        names = ["DOG", "KC", "QB", "Allen", "Lions", "ESPN", "NFL"]
+        self.assertNotIn("sensitive_name_leak", self._errors(self.doc, forbidden_names=names))
+
     def test_row_whitelist_evidence_and_entity_contracts(self) -> None:
         def tampered(mutator: Any) -> list[str]:
             doc = json.loads(json.dumps(self.doc))
@@ -778,7 +782,7 @@ class PublishLogAndCliTests(_FixtureCase):
         self.assertEqual(log_path.stat().st_size > 0, True)
         self.assertEqual(len(self._log_records()), 1)
 
-    def test_cli_prints_result_and_never_breaks_on_failure(self) -> None:
+    def test_cli_prints_result_and_signals_failure(self) -> None:
         os.environ[publish.RUNTIME_ENV] = str(self.runtime)
         import contextlib
         import io
@@ -799,7 +803,7 @@ class PublishLogAndCliTests(_FixtureCase):
             code2 = publish.main(
                 ["--root", str(self.repo), "--env-name", "dev", "--parquet", str(self.parquet)]
             )
-        self.assertEqual(code2, 0)
+        self.assertEqual(code2, 1)
         payload2 = json.loads(output2.getvalue().strip().splitlines()[-1])
         self.assertEqual(payload2["status"], "failed")
         self.assertEqual(payload2["reason"], "runtime_dir_inside_repo")

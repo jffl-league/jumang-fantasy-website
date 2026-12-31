@@ -1014,6 +1014,10 @@ class ArchiveReferenceTests(unittest.TestCase):
         etag = r_ok.headers.get("etag")
         self.assertIsNotNone(etag)
         self.assertEqual(call(app, {"if-none-match": str(etag)}).status_code, 304)
+        self._write_public_approval(digest, approvalBasis="Updated review record")
+        renewed = call(app, {"if-none-match": str(etag)})
+        self.assertEqual(renewed.status_code, 200)
+        self.assertNotEqual(renewed.headers.get("etag"), etag)
         # 撤销批准文件：携带旧 If-None-Match 不得返回 304 或旧行
         approval_path.unlink()
         r_revoked = call(app, {"if-none-match": str(etag)})
