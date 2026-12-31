@@ -268,7 +268,7 @@ npm run check:all
 
 - **对比实测参考**：开启 gzip 后，云服务器直连 `lm-api-reads.fantasy.espn.com` 约 `9.1s`（偶发卡死），经海外主机反向隧道约 `1.3s–1.6s`；而 `site.api.espn.com` 直连仅约 `0.24s`。
 
-> **待演进（2026-12-31 现场复盘）**：当前方案 A 仅覆盖 ESPN 联赛主接口，方案 B 会将大文件 Parquet 强行拖进单条 SSH 隧道引发队头阻塞；全站统一网络路由日志、可控隧道重试及日常运维脚本进度/速度/心跳改造方案已记录于 [Phase 2.5 网络路由日志、可控隧道重试与运维可观测性改造方案](#phase-25-网络路由日志可控隧道重试与运维可观测性改造方案待实施)。
+> **已上线观察中（2026-12-31 现场复盘）**：全站统一网络路由日志、可控隧道重试及日常运维脚本进度/速度/心跳改造方案已实施上线并记录于 [Phase 2.5 网络路由日志、可控隧道重试与运维可观测性改造方案](#phase-25-网络路由日志可控隧道重试与运维可观测性改造方案已上线观察中)。
 
 **1. 出口节点部署（海外常驻主机 + PM2 + SSH 反向隧道）**
 
@@ -386,7 +386,7 @@ pm2 stop jffl-proxy jffl-proxy-tunnel
 - [ ] **服务器安全与内存瘦身**：确认全员 SSH 公钥免密稳定后关闭 `PermitRootLogin` 与 `PasswordAuthentication`；确认无其他业务依赖后停用闲置 PostgreSQL 服务。
 - [ ] **通知与可选自动发版**：新增 `src/common/notify.py` 接入企业微信 / 飞书群机器人推送同步与告警结果（读取 `sync_runs`）；按需新增 `push prod` SSH 自动触发 `src.cli release` 工作流。
 
-### Phase 2.5 网络路由日志、可控隧道重试与运维可观测性改造方案（待实施）
+### Phase 2.5 网络路由日志、可控隧道重试与运维可观测性改造方案（已上线观察中）
 
 #### 背景与实测依据（2026-12-31 线上排查）
 
@@ -439,6 +439,8 @@ pm2 stop jffl-proxy jffl-proxy-tunnel
 - [x] **Task 4｜全站时间戳本地化（时区自适应 + 统一格式）**：升级 `preview-fusion/shared/utils.js` 提供统一 `YYYY/MM/DD HH:mm[:ss]` 格式化与动态时区标签（`?tz=` / `localStorage` / 浏览器时区自动换算），替换首页/详情/双轨检查点表/图鉴/`/ops/`（含实时日志与消息内 ISO 时间戳）/`/intel/` 中的硬编码 `Asia/Shanghai` 与「北京时间」文案（保留 `longreport.cjs` 显式基准时区与 `--tz` 覆盖）；新增 `src/common/time_fmt.py` 支持 `src.cli logs`（含 `--auto-sync`）与 `scripts/ops/status.sh` 按 `TZ` / `--tz` 自动转换时间并补齐跨时区（含夏/冬令时）离线单测。
 
 ### Phase 3 全仓库定期盘点与代码质量重构（待实施）
+
+- [ ] **非 sudo 只读运维体验修复**：让 `src/common/network.py` 的 `load_network_events()` 在无写权限时只读回退解析旧 `espn-network.jsonl`，并给 `scripts/ops/status.sh` 的 `git log` 加上 `-c safe.directory=*`，确保普通用户直接执行 `status.sh` 也能完整展示 Git 版本与网络路由摘要。
 
 - [ ] **全盘代码扫描与超大模块拆分**：系统扫描 `src/` 与 `preview-fusion/` 中超过单文件合理规模的巨型模块（如 `src/server/scheduler.py`、`src/pbp/nflverse.py`、`src/players/*`、`preview-fusion/atlas/center-list.js` 等），对照 `AGENTS.md` 单一职责原则拆解为最小可测试单元。
 - [ ] **重复逻辑收敛与死代码清理**：合并跨模块重复的时间、网络、配置、IO 与校验实现至 `src/common/` 和 `preview-fusion/shared/`，清理历史兼容遗留分支、无用文件与过时注释。
