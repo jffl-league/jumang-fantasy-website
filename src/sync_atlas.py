@@ -11,13 +11,9 @@ from pathlib import Path
 from typing import Any
 
 from src.common.config import clean_subprocess_env
+from src.common.filelock import release_lock, try_acquire_exclusive
 from src.db.ingest import ingest_workspace
 from src.sync import _parse_atlas_output, parse_protocol_line, step_info
-
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None  # type: ignore[assignment]
 
 AtlasSubprocessRunner = Callable[[list[str], Path, dict[str, str]], tuple[int, str, str]]
 
@@ -28,21 +24,11 @@ def _acquire_sync_lock(lock_path: Path):
     fh = lock_path.open("a+", encoding="utf-8")
     acquired = False
     try:
-        if fcntl is not None:
-            try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                acquired = True
-            except BlockingIOError:
-                acquired = False
-        else:
-            acquired = True
+        acquired = try_acquire_exclusive(fh)
         yield acquired
     finally:
-        if acquired and fcntl is not None:
-            try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
+        if acquired:
+            release_lock(fh)
         fh.close()
 
 
@@ -180,6 +166,13 @@ def run_offpeak_atlas_pipeline(
             and (any_changed or not mirror_db_path.is_file())
         ):
             ingest_workspace(work_root, db_path=mirror_db_path)
+
+        try:
+            from src.players.publish import publish_after_sync
+
+            publish_after_sync(work_root, db_path=db_path)
+        except Exception:  # noqa: BLE001 - 基础名单发布不阻断图鉴管线
+            pass
 
         result: dict[str, Any] = {
             "status": atlas_status,

@@ -22,6 +22,7 @@ from src.common.config import (
     load_league_config,
     resolve_league_context,
 )
+from src.common.filelock import release_lock, try_acquire_exclusive
 from src.common.io import atomic_write
 from src.common.logging import collect_runtime_secrets
 from src.common.protocol import redact
@@ -33,11 +34,6 @@ from src.pbp.nflverse import (
     probe_release_etag,
     resolve_pbp_cache_dir,
 )
-
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None  # type: ignore[assignment]
 
 ET_TZ = ZoneInfo("America/New_York")
 BJT_TZ = ZoneInfo("Asia/Shanghai")
@@ -482,21 +478,11 @@ def _file_lock(lock_path: Path):
     fh = lock_path.open("a+", encoding="utf-8")
     acquired = False
     try:
-        if fcntl is not None:
-            try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                acquired = True
-            except BlockingIOError:
-                acquired = False
-        else:
-            acquired = True
+        acquired = try_acquire_exclusive(fh)
         yield acquired
     finally:
-        if acquired and fcntl is not None:
-            try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
+        if acquired:
+            release_lock(fh)
         fh.close()
 
 
@@ -579,6 +565,16 @@ def _ingest_db_and_mirror(
         and (force or not mirror_db_path.is_file())
     ):
         ingest_workspace(root, db_path=mirror_db_path)
+
+
+def _publish_base_list_nonblocking(root: Path, db_path: Path | None = None) -> dict[str, Any]:
+    """同步成功收尾的基础名单发布步骤：异常只记录状态，不影响主同步结果。"""
+    try:
+        from src.players.publish import publish_after_sync
+
+        return publish_after_sync(root, db_path=db_path)
+    except Exception as err:  # noqa: BLE001 - 发布步骤永不阻断同步
+        return {"status": "failed", "reason": f"hook_exception:{type(err).__name__}"}
 
 
 def _probe_etag_matches_local_sha256(probe_etag: Any, local_sha: str | None) -> bool:
@@ -775,6 +771,7 @@ def _run_staged_panel_pbp_pipeline(
                 env=child_env,
                 quiet=True,
             )
+        _publish_base_list_nonblocking(root, db_path)
         return result
     finally:
         if prefetch_proc is not None:
@@ -881,6 +878,7 @@ def run_prod_sync_pipeline(
                     env=child_env,
                     quiet=True,
                 )
+            _publish_base_list_nonblocking(root, db_path)
             return result
 
         detail = _format_sync_failure_detail(parsed, combined)

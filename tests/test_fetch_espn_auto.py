@@ -751,6 +751,221 @@ class TestCompactEspnClientAndSharedPublic(unittest.TestCase):
                 self.assertEqual(sleeps, [])
                 self.assertIn(f'"status": "{expected_status}"', out_buf.getvalue())
 
+    def test_http_get_bytes_proxy_and_direct_override(self) -> None:
+        from src.espn import client
+
+        class _FakeResp:
+            def __init__(self, body: bytes = b"ok") -> None:
+                self._body = body
+                self.status_code = 200
+                self.reason = "OK"
+                self.headers: dict[str, str] = {}
+
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *_args) -> None:
+                return None
+
+            def iter_content(self, chunk_size: int = 16384):
+                _ = chunk_size
+                yield self._body
+
+        # 1) Explicit proxy passes proxies dict to requests.get
+        fake_requests = mock.Mock()
+        fake_requests.get.return_value = _FakeResp(b"proxied")
+        with (
+            mock.patch.object(client, "requests", fake_requests),
+            mock.patch.dict(os.environ, {"JFFL_JSON_ONLY": "1"}, clear=False),
+        ):
+            data = client._http_get_bytes(
+                "https://example.com",
+                [],
+                {},
+                "{S}",
+                "s2",
+                proxy="http://127.0.0.1:18080",
+            )
+        self.assertEqual(data, b"proxied")
+        _, kwargs = fake_requests.get.call_args
+        self.assertEqual(
+            kwargs["proxies"],
+            {"http": "http://127.0.0.1:18080", "https": "http://127.0.0.1:18080"},
+        )
+
+        # 2) disable_env_proxy uses Session with trust_env=False and clamps timeout
+        fake_sess = mock.Mock()
+        fake_sess.trust_env = True
+        fake_sess.get.return_value = _FakeResp(b"direct")
+        fake_sess.__enter__ = mock.Mock(return_value=fake_sess)
+        fake_sess.__exit__ = mock.Mock(return_value=False)
+        fake_requests = mock.Mock()
+        fake_requests.Session.return_value = fake_sess
+        with (
+            mock.patch.object(client, "requests", fake_requests),
+            mock.patch.dict(
+                os.environ,
+                {
+                    "JFFL_JSON_ONLY": "1",
+                    "JFFL_ESPN_CONNECT_TIMEOUT": "15",
+                    "JFFL_ESPN_READ_TIMEOUT": "25",
+                },
+                clear=False,
+            ),
+        ):
+            data = client._http_get_bytes(
+                "https://example.com",
+                [],
+                {},
+                "{S}",
+                "s2",
+                disable_env_proxy=True,
+                total_timeout_override=12.0,
+            )
+        self.assertEqual(data, b"direct")
+        fake_requests.get.assert_not_called()
+        self.assertFalse(fake_sess.trust_env)
+        _, sess_kwargs = fake_sess.get.call_args
+        self.assertNotIn("proxies", sess_kwargs)
+        self.assertEqual(sess_kwargs["timeout"], (12.0, 12.0))
+
+    def test_fetch_cli_fallback_proxy_and_network_log(self) -> None:
+        import urllib.error
+
+        from src.espn import client
+
+        proxy_url = "http://user:pass@127.0.0.1:18080"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "preview-fusion" / "data"
+            data_dir.mkdir(parents=True)
+            (data_dir / "league.json").write_text(
+                json.dumps({"season": 2026, "week": 15, "leagueId": 1669256142}),
+                encoding="utf-8",
+            )
+            valid_payload = json.dumps(
+                {
+                    "settings": {
+                        "scoringSettings": {"scoringItems": [{"id": i} for i in range(12)]}
+                    },
+                    "teams": [{"id": i} for i in range(1, 17)],
+                }
+            ).encode("utf-8")
+
+            env = {
+                "ESPN_SWID": "{SECRET-SWID}",
+                "ESPN_S2": "secret_s2_value_1234567890",
+                "JFFL_ESPN_MAX_ATTEMPTS": "4",
+                "JFFL_ESPN_FALLBACK_PROXY": proxy_url,
+                "JFFL_ESPN_DIRECT_TIMEOUT": "15",
+            }
+            log_path = root / "logs" / "espn-network.jsonl"
+
+            # 1) Direct times out -> 2nd attempt uses fallback proxy and succeeds
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            sleeps: list[float] = []
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch.object(espn_cli, "fetch_scoreboard", return_value=(16, [])),
+                mock.patch.object(espn_cli, "fetch_nfl_injuries", return_value={}),
+                mock.patch.object(
+                    espn_cli,
+                    "fetch_league_payload",
+                    side_effect=[
+                        client.EspnFetchTimeoutError(f"slow via {proxy_url}"),
+                        valid_payload,
+                    ],
+                ) as mock_fl,
+                mock.patch.object(espn_cli, "_retry_sleep", side_effect=sleeps.append),
+                mock.patch("sys.stdout", out_buf),
+                mock.patch("sys.stderr", err_buf),
+            ):
+                rc = espn_cli.main(["--root", str(root), "--force"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(mock_fl.call_count, 2)
+            self.assertEqual(sleeps, [2.0])
+            first_kwargs = mock_fl.call_args_list[0].kwargs
+            second_kwargs = mock_fl.call_args_list[1].kwargs
+            self.assertTrue(first_kwargs.get("disable_env_proxy"))
+            self.assertEqual(first_kwargs.get("total_timeout_override"), 15.0)
+            self.assertIsNone(first_kwargs.get("proxy"))
+            self.assertEqual(second_kwargs.get("proxy"), proxy_url)
+            self.assertIn("JFFL_ESPN_FALLBACK_PROXY", err_buf.getvalue())
+            self.assertIn("[FALLBACK]", err_buf.getvalue())
+            self.assertNotIn(proxy_url, err_buf.getvalue())
+            self.assertNotIn(proxy_url, out_buf.getvalue())
+
+            sync_line = [
+                ln for ln in out_buf.getvalue().splitlines() if ln.startswith("SYNC_RESULT ")
+            ][-1]
+            sync_data = json.loads(sync_line[len("SYNC_RESULT ") :])
+            self.assertEqual(sync_data["fetchRoute"], "fallback_proxy")
+            self.assertTrue(sync_data["usedFallbackProxy"])
+            self.assertEqual(sync_data["fetchAttempts"], 2)
+
+            log_text = log_path.read_text(encoding="utf-8")
+            self.assertNotIn("{SECRET-SWID}", log_text)
+            self.assertNotIn("secret_s2_value_1234567890", log_text)
+            self.assertNotIn(proxy_url, log_text)
+            rec = json.loads(log_text.splitlines()[-1])
+            self.assertEqual(rec["outcome"], "FETCHED")
+            self.assertEqual(rec["finalRoute"], "fallback_proxy")
+            self.assertTrue(rec["usedFallbackProxy"])
+            self.assertTrue(rec["directFailed"])
+            self.assertEqual(rec["attemptCount"], 2)
+            self.assertEqual(rec["attempts"][0]["route"], "direct")
+            self.assertFalse(rec["attempts"][0]["ok"])
+            self.assertEqual(rec["attempts"][1]["route"], "fallback_proxy")
+            self.assertTrue(rec["attempts"][1]["ok"])
+
+            # 2) Direct succeeds on first try
+            out_buf = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch.object(espn_cli, "fetch_scoreboard", return_value=(16, [])),
+                mock.patch.object(espn_cli, "fetch_nfl_injuries", return_value={}),
+                mock.patch.object(
+                    espn_cli, "fetch_league_payload", return_value=valid_payload
+                ) as mock_fl,
+                mock.patch("sys.stdout", out_buf),
+            ):
+                rc = espn_cli.main(["--root", str(root), "--force", "--json-only"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(mock_fl.call_count, 1)
+            rec2 = json.loads(log_path.read_text(encoding="utf-8").splitlines()[-1])
+            self.assertEqual(rec2["outcome"], "FETCHED")
+            self.assertEqual(rec2["finalRoute"], "direct")
+            self.assertFalse(rec2["usedFallbackProxy"])
+            self.assertFalse(rec2["directFailed"])
+            self.assertEqual(rec2["attemptCount"], 1)
+
+            # 3) HTTP 429 and 401 abort immediately without switching to fallback proxy
+            for code, expected_rc, expected_outcome in (
+                (429, 9, "RATE_LIMITED"),
+                (401, 4, "AUTH_FAILED"),
+            ):
+                out_buf = io.StringIO()
+                with (
+                    mock.patch.dict(os.environ, env, clear=False),
+                    mock.patch.object(espn_cli, "fetch_scoreboard", return_value=(16, [])),
+                    mock.patch.object(espn_cli, "fetch_nfl_injuries", return_value={}),
+                    mock.patch.object(
+                        espn_cli,
+                        "fetch_league_payload",
+                        side_effect=urllib.error.HTTPError("https://x", code, "err", None, None),  # type: ignore[arg-type]
+                    ) as mock_fl,
+                    mock.patch("sys.stdout", out_buf),
+                ):
+                    rc_err = espn_cli.main(["--root", str(root), "--force", "--json-only"])
+                self.assertEqual(rc_err, expected_rc)
+                self.assertEqual(mock_fl.call_count, 1)
+                rec_err = json.loads(log_path.read_text(encoding="utf-8").splitlines()[-1])
+                self.assertEqual(rec_err["outcome"], expected_outcome)
+                self.assertTrue(rec_err["directFailed"])
+                self.assertFalse(rec_err["usedFallbackProxy"])
+                self.assertEqual(rec_err["attemptCount"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

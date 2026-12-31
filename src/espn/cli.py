@@ -20,6 +20,7 @@ from src.common.config import (
 )
 from src.common.constants import BJT
 from src.common.io import atomic_write, configure_utf8_stdout
+from src.common.logging import append_jsonl_history, collect_runtime_secrets, sanitize_value
 from src.common.protocol import emit_sync, redact, say
 from src.espn.archive import archive_payload
 from src.espn.checkpoints import (
@@ -29,7 +30,12 @@ from src.espn.checkpoints import (
     resolve_checkpoint_schedule,
     resolve_week,
 )
-from src.espn.client import fetch_league_payload, fetch_nfl_injuries, fetch_scoreboard
+from src.espn.client import (
+    DEFAULT_DIRECT_TIMEOUT,
+    fetch_league_payload,
+    fetch_nfl_injuries,
+    fetch_scoreboard,
+)
 from src.espn.credentials import (
     check_credentials,
     cookie_problem,
@@ -40,6 +46,7 @@ from src.league.reconcile import assess_matchups, load_byes, release_summary
 DEFAULT_LEAGUE_ID = int(load_league_config().get("defaultLeagueId", 1669256142))
 RETRYABLE_HTTP_STATUSES: frozenset[int] = frozenset({500, 502, 503, 504})
 DEFAULT_MAX_ATTEMPTS = 4
+DEFAULT_ESPN_NETWORK_LOG_MAX = 500
 _retry_sleep = time.sleep
 
 
@@ -51,6 +58,72 @@ def _resolve_max_attempts() -> int:
         return max(1, int(raw.strip()))
     except ValueError:
         return DEFAULT_MAX_ATTEMPTS
+
+
+def _resolve_fallback_proxy() -> str | None:
+    raw = os.environ.get("JFFL_ESPN_FALLBACK_PROXY")
+    if raw is None:
+        return None
+    val = raw.strip()
+    return val or None
+
+
+def _resolve_direct_timeout() -> float:
+    raw = os.environ.get("JFFL_ESPN_DIRECT_TIMEOUT")
+    if raw is None or not raw.strip():
+        return DEFAULT_DIRECT_TIMEOUT
+    try:
+        val = float(raw.strip())
+    except ValueError:
+        return DEFAULT_DIRECT_TIMEOUT
+    return val if val > 0 else DEFAULT_DIRECT_TIMEOUT
+
+
+def _record_espn_network_log(
+    root: Path,
+    *,
+    now_utc: datetime,
+    league: str,
+    season: int,
+    week: int,
+    checkpoint: str,
+    outcome: str,
+    final_route: str | None,
+    used_fallback_proxy: bool,
+    direct_failed: bool,
+    attempts: list[dict[str, Any]],
+    payload_bytes: int | None = None,
+    extra_secrets: tuple[str, ...] = (),
+) -> None:
+    """将单次 ESPN 联赛抓取路由与耗时脱敏追加到 logs/espn-network.jsonl（非阻断）。"""
+    try:
+        now_bjt = now_utc.astimezone(BJT)
+        entry: dict[str, Any] = {
+            "atBjt": now_bjt.isoformat(timespec="seconds"),
+            "atUtc": now_utc.isoformat(timespec="seconds"),
+            "weekdayBjt": now_bjt.strftime("%a"),
+            "hourBjt": now_bjt.hour,
+            "league": league,
+            "season": season,
+            "week": week,
+            "checkpoint": checkpoint,
+            "outcome": outcome,
+            "finalRoute": final_route,
+            "usedFallbackProxy": used_fallback_proxy,
+            "directFailed": direct_failed,
+            "attemptCount": len(attempts),
+            "payloadBytes": payload_bytes,
+            "attempts": attempts,
+        }
+        secrets = collect_runtime_secrets() + tuple(s for s in extra_secrets if s)
+        cleaned = sanitize_value(entry, secrets)
+        append_jsonl_history(
+            root / "logs" / "espn-network.jsonl",
+            cleaned,
+            max_entries=DEFAULT_ESPN_NETWORK_LOG_MAX,
+        )
+    except Exception:
+        pass
 
 
 def _retry_backoff_sec(attempt_index: int) -> float:
@@ -367,103 +440,230 @@ def main(argv=None) -> int:
     week_param = None if auto_week else week
     raw = b""
     max_attempts = _resolve_max_attempts()
+    fallback_proxy = _resolve_fallback_proxy()
+    direct_timeout = _resolve_direct_timeout()
+    secret_values: tuple[str, ...] = (swid, espn_s2) + ((fallback_proxy,) if fallback_proxy else ())
+    attempts_log: list[dict[str, Any]] = []
+    final_route: str | None = None
+    used_fallback_proxy = False
+    direct_failed = False
+
+    def _log_network(outcome: str, *, payload_bytes: int | None = None) -> None:
+        _record_espn_network_log(
+            root,
+            now_utc=now_utc,
+            league=ctx.slug,
+            season=season,
+            week=week,
+            checkpoint=cp_tag,
+            outcome=outcome,
+            final_route=final_route,
+            used_fallback_proxy=used_fallback_proxy,
+            direct_failed=direct_failed,
+            attempts=attempts_log,
+            payload_bytes=payload_bytes,
+            extra_secrets=secret_values,
+        )
+
     prev_json_only_env = os.environ.get("JFFL_JSON_ONLY")
     if args.json_only:
         os.environ["JFFL_JSON_ONLY"] = "1"
     try:
         for attempt in range(max_attempts):
+            use_fallback_this_try = bool(fallback_proxy) and attempt >= 1
+            route = "fallback_proxy" if use_fallback_this_try else "direct"
+            route_label = "备用代理" if use_fallback_this_try else "直连"
             _emit_fetch_stderr(
-                f"[PROGRESS] [{ctx.slug}] 正在请求 ESPN 联赛数据（第 {attempt + 1}/{max_attempts} 次尝试）...",
+                f"[PROGRESS] [{ctx.slug}] 正在请求 ESPN 联赛数据"
+                f"（第 {attempt + 1}/{max_attempts} 次尝试，路由：{route_label}）...",
                 json_only=args.json_only,
             )
+            t_attempt = time.monotonic()
             try:
-                raw = fetch_league_payload(
-                    season,
-                    week_param,
-                    league_id,
-                    swid,
-                    espn_s2,
-                    shared_injuries=shared_injuries,
+                if fallback_proxy:
+                    if use_fallback_this_try:
+                        raw = fetch_league_payload(
+                            season,
+                            week_param,
+                            league_id,
+                            swid,
+                            espn_s2,
+                            shared_injuries=shared_injuries,
+                            proxy=fallback_proxy,
+                        )
+                    else:
+                        raw = fetch_league_payload(
+                            season,
+                            week_param,
+                            league_id,
+                            swid,
+                            espn_s2,
+                            shared_injuries=shared_injuries,
+                            disable_env_proxy=True,
+                            total_timeout_override=direct_timeout,
+                        )
+                else:
+                    raw = fetch_league_payload(
+                        season,
+                        week_param,
+                        league_id,
+                        swid,
+                        espn_s2,
+                        shared_injuries=shared_injuries,
+                    )
+                dur = round(time.monotonic() - t_attempt, 2)
+                attempts_log.append(
+                    {
+                        "attempt": attempt + 1,
+                        "route": route,
+                        "ok": True,
+                        "durationSec": dur,
+                        "bytes": len(raw),
+                    }
                 )
-                break
-            except urllib.error.HTTPError as e:
-                if e.code in RETRYABLE_HTTP_STATUSES and attempt + 1 < max_attempts:
-                    wait = _retry_backoff_sec(attempt)
+                final_route = route
+                if use_fallback_this_try:
+                    used_fallback_proxy = True
+                    first_err = attempts_log[0].get("error", "") if attempts_log else ""
+                    first_dur = attempts_log[0].get("durationSec", 0) if attempts_log else 0
                     _emit_fetch_stderr(
-                        f"[RETRY] [{ctx.slug}] ESPN 临时错误（HTTP {e.code}），"
-                        f"{wait:.0f}s 后第 {attempt + 2}/{max_attempts} 次重试（建立新连接）...",
+                        f"[FALLBACK] [{ctx.slug}] 备用代理重试成功（{dur:.2f}s，"
+                        f"首轮直连失败耗时 {first_dur}s：{redact(str(first_err), *secret_values)}）",
                         json_only=args.json_only,
                     )
                     if not args.json_only:
                         say(
-                            "[SYNC] 联赛数据请求返回 HTTP %d，%.0fs 后第 %d/%d 次重试..."
-                            % (e.code, wait, attempt + 2, max_attempts)
+                            "[SYNC] 已通过备用代理成功拉取 ESPN 数据（耗时 %.2fs，首轮直连失败耗时 %ss）"
+                            % (dur, first_dur)
+                        )
+                break
+            except urllib.error.HTTPError as e:
+                dur = round(time.monotonic() - t_attempt, 2)
+                err_text = redact(f"HTTPError: HTTP {e.code} {e.reason}", *secret_values)
+                attempts_log.append(
+                    {
+                        "attempt": attempt + 1,
+                        "route": route,
+                        "ok": False,
+                        "durationSec": dur,
+                        "httpStatus": e.code,
+                        "error": err_text,
+                    }
+                )
+                if route == "direct":
+                    direct_failed = True
+                if e.code in RETRYABLE_HTTP_STATUSES and attempt + 1 < max_attempts:
+                    wait = _retry_backoff_sec(attempt)
+                    switch_hint = (
+                        "切换至 JFFL_ESPN_FALLBACK_PROXY 备用代理"
+                        if fallback_proxy
+                        else "建立新连接"
+                    )
+                    _emit_fetch_stderr(
+                        f"[RETRY] [{ctx.slug}] ESPN 临时错误（路由：{route_label}，HTTP {e.code}，"
+                        f"耗时 {dur:.2f}s），{wait:.0f}s 后第 {attempt + 2}/{max_attempts} 次重试"
+                        f"（{switch_hint}）...",
+                        json_only=args.json_only,
+                    )
+                    if not args.json_only:
+                        say(
+                            "[SYNC] 联赛数据请求返回 HTTP %d，%.0fs 后第 %d/%d 次重试（%s）..."
+                            % (e.code, wait, attempt + 2, max_attempts, switch_hint)
                         )
                     _retry_sleep(wait)
                     continue
                 raise
             except Exception as e:
+                dur = round(time.monotonic() - t_attempt, 2)
+                err_text = redact(f"{type(e).__name__}: {e}", *secret_values)
+                attempts_log.append(
+                    {
+                        "attempt": attempt + 1,
+                        "route": route,
+                        "ok": False,
+                        "durationSec": dur,
+                        "error": err_text,
+                    }
+                )
+                if route == "direct":
+                    direct_failed = True
                 if attempt + 1 < max_attempts:
                     wait = _retry_backoff_sec(attempt)
+                    switch_hint = (
+                        "切换至 JFFL_ESPN_FALLBACK_PROXY 备用代理"
+                        if fallback_proxy
+                        else "建立新连接"
+                    )
                     _emit_fetch_stderr(
-                        f"[RETRY] [{ctx.slug}] ESPN 请求超时/中断（{type(e).__name__}: {e}），"
-                        f"{wait:.0f}s 后第 {attempt + 2}/{max_attempts} 次重试（建立新连接）...",
+                        f"[RETRY] [{ctx.slug}] ESPN 请求超时/中断（路由：{route_label}，"
+                        f"{err_text}，耗时 {dur:.2f}s），{wait:.0f}s 后第 "
+                        f"{attempt + 2}/{max_attempts} 次重试（{switch_hint}）...",
                         json_only=args.json_only,
                     )
                     if not args.json_only:
                         say(
-                            "[SYNC] 联赛数据请求中断（%s），%.0fs 后第 %d/%d 次重试..."
-                            % (type(e).__name__, wait, attempt + 2, max_attempts)
+                            "[SYNC] 联赛数据请求中断（%s），%.0fs 后第 %d/%d 次重试（%s）..."
+                            % (type(e).__name__, wait, attempt + 2, max_attempts, switch_hint)
                         )
                     _retry_sleep(wait)
                     continue
                 raise
     except urllib.error.HTTPError as e:
         if e.code == 429:
+            _log_network("RATE_LIMITED")
             return fail(
                 9,
                 "RATE_LIMITED",
                 "HTTP 429：触发 ESPN 限流，已立即停止重试并建议冷却。",
                 args.json_only,
+                secrets=secret_values,
                 checkpoint=cp_tag,
                 season=season,
                 week=week,
             )
         if e.code in (401, 403):
+            _log_network("AUTH_FAILED")
             return fail(
                 4,
                 "AUTH_FAILED",
                 "HTTP %d：Cookie 无效或已过期，请重新登录 ESPN Fantasy 后更新环境变量。" % e.code,
                 args.json_only,
+                secrets=secret_values,
                 checkpoint=cp_tag,
                 season=season,
                 week=week,
             )
         if e.code == 404:
+            _log_network("NOT_FOUND")
             return fail(
                 5,
                 "NOT_FOUND",
                 "HTTP 404：leagueId=%s 或端点地址有误（不是 Cookie 问题）。" % league_id,
                 args.json_only,
+                secrets=secret_values,
                 checkpoint=cp_tag,
                 season=season,
                 week=week,
             )
+        _log_network("NETWORK_ERROR")
         return fail(
             6,
             "NETWORK_ERROR",
             "HTTP %d：%s" % (e.code, e.reason),
             args.json_only,
+            secrets=secret_values,
             checkpoint=cp_tag,
             season=season,
             week=week,
         )
     except Exception as e:
+        _log_network("NETWORK_ERROR")
         return fail(
             6,
             "NETWORK_ERROR",
             "%s: %s" % (type(e).__name__, e),
             args.json_only,
+            secrets=secret_values,
             checkpoint=cp_tag,
             season=season,
             week=week,
@@ -478,11 +678,13 @@ def main(argv=None) -> int:
     try:
         data = json.loads(raw.decode("utf-8"))
     except Exception as e:
+        _log_network("INVALID_PAYLOAD", payload_bytes=len(raw))
         return fail(
             7,
             "INVALID_PAYLOAD",
             "响应不是合法 JSON：%s" % e,
             args.json_only,
+            secrets=secret_values,
             checkpoint=cp_tag,
             season=season,
             week=week,
@@ -491,16 +693,20 @@ def main(argv=None) -> int:
     items = ((data.get("settings") or {}).get("scoringSettings") or {}).get("scoringItems") or []
     teams = data.get("teams") or []
     if len(items) < expected_scoring_min or len(teams) < expected_teams:
+        _log_network("INVALID_PAYLOAD", payload_bytes=len(raw))
         return fail(
             7,
             "INVALID_PAYLOAD",
             "结构不符：scoringItems=%d、teams=%d（预期 ≥%d 与 %d）"
             % (len(items), len(teams), expected_scoring_min, expected_teams),
             args.json_only,
+            secrets=secret_values,
             checkpoint=cp_tag,
             season=season,
             week=week,
         )
+
+    _log_network("FETCHED", payload_bytes=len(raw))
 
     if auto_week:
         detected = (data.get("status") or {}).get("currentMatchupPeriod") or data.get(
@@ -574,6 +780,9 @@ def main(argv=None) -> int:
             "scoreboardError": board_error,
             "payloadBytes": len(raw),
             "payloadSha256": digest,
+            "fetchRoute": final_route,
+            "usedFallbackProxy": used_fallback_proxy,
+            "fetchAttempts": len(attempts_log),
             "archivedTo": rel,
             "release": release,
             "fetchedAt": now_utc.isoformat(timespec="seconds"),
