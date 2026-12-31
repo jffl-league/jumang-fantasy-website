@@ -16,6 +16,12 @@ test('PM2 prod and dev receive isolated base list runtime dirs from the shared r
   assert.notEqual(prod.env.JFFL_BASE_LIST_DIR, dev.env.JFFL_BASE_LIST_DIR);
   assert.equal(prod.env.JFFL_AUTO_SYNC, '1');
   assert.equal(dev.env.JFFL_AUTO_SYNC, '0');
+  // 核心名单守卫与复盘目录双环境对称开启并按环境隔离。
+  assert.equal(prod.env.JFFL_CORE_ROSTER_ENABLED, '1');
+  assert.equal(dev.env.JFFL_CORE_ROSTER_ENABLED, '1');
+  assert.equal(prod.env.JFFL_CORE_RECAP_DIR, path.join(baseRoot, 'prod', 'recap'));
+  assert.equal(dev.env.JFFL_CORE_RECAP_DIR, path.join(baseRoot, 'dev', 'recap'));
+  assert.notEqual(prod.env.JFFL_CORE_RECAP_DIR, dev.env.JFFL_CORE_RECAP_DIR);
   // 历史参考榜运行时目录按环境分离，Prod 显式配置，禁止回退读取 Dev。
   assert.equal(prod.env.JFFL_DRAFT_DATA_DIR, path.join(baseRoot, 'prod', 'draft'));
   assert.equal(dev.env.JFFL_DRAFT_DATA_DIR, path.join(baseRoot, 'dev', 'draft'));

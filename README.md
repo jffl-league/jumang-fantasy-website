@@ -571,7 +571,7 @@ pm2 stop jffl-proxy jffl-proxy-tunnel
    - `base_list.py` 与前端 `center-base.js` / `center-list.js` 去除「W15」文案：图鉴覆盖期按 `weeksReg` 动态显示，名册快照按实际 `week` 显示，周次标签由数据派生；历史 W13 市场归档说明保留。
 2. **独立运行目录（发布与读取共用）**
    - 运行目录必须通过 `JFFL_BASE_LIST_DIR` 显式配置（不得位于仓库、站点目录内，拒绝软链接与越界路径）；未配置只返回 `failed/runtime_dir_not_configured`，不影响原站与其他同步步骤。开发/联调只使用临时目录，dev 自动同步保持关闭。
-   - 部署默认：PM2 `ecosystem.config.cjs` 以 `JFFL_BASE_LIST_ROOT`（默认 `/var/lib/jffl/base-list`）派生 `prod` 与 `dev` 两个独立目录并分别注入；`scripts/ops/sync-now.sh` 采用同一默认与透传规则。
+   - 部署默认：PM2 `ecosystem.config.cjs` 以 `JFFL_BASE_LIST_ROOT`（默认 `/var/lib/jffl/base-list`）派生 `prod` 与 `dev` 两个独立目录，双环境（`jffl-prod` / `jffl-dev`）均分别注入隔离的 `JFFL_BASE_LIST_DIR` / `JFFL_CORE_RECAP_DIR` / `JFFL_DRAFT_DATA_DIR` 并开启 `JFFL_CORE_ROSTER_ENABLED=1`；`scripts/ops/sync-now.sh` 采用同一默认与透传规则。
 3. **批次守卫与发布器**（新增 `src/players/publish.py`）
    - `check_input_batch()` 校验：目标赛季存在、已配置联盟快照齐全、`leagueId` 匹配、赛季一致、周次一致、时间可解析且不超前、图鉴赛季/非空/`weeksReg` 有效且 `max(weeksReg) <= 名册周`（否则 `atlas_ahead`）、`players.parquet` 存在；缺 `players.parquet` 明确报 `parquet_missing` 并保留同季上一有效版，不静默降级。
    - 快照超过 168 小时（可用 `JFFL_BASE_LIST_MAX_AGE_HOURS` 或参数覆盖）仅记 `snapshot_stale_warning:<slug>` 告警，不拒绝发布。
