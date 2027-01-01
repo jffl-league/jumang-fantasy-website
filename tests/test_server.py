@@ -7,11 +7,13 @@ import contextlib
 import hashlib
 import io
 import json
+import sys
 import tempfile
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from unittest import mock
 from urllib.parse import urlsplit
 
 from src.db import ingest_workspace
@@ -639,6 +641,77 @@ class TestLiveRelease(unittest.TestCase):
             self.assertEqual(res["status"], "RELEASE_OK")
             self.assertEqual(fetch_calls, 3)
             self.assertEqual(sleeps, [2.0, 5.0])
+
+    def test_release_default_ingest_uses_fresh_subprocess(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            live_dir = Path(tmp) / "live"
+            live_dir.mkdir()
+            db_path = Path(tmp) / "dev.db"
+            head_calls = 0
+
+            def fake_runner(cmd: Sequence[str], _cwd: Path) -> tuple[int, str]:
+                nonlocal head_calls
+                if cmd[:2] == ["git", "rev-parse"]:
+                    head_calls += 1
+                    return 0, "aaaaaaa000" if head_calls == 1 else "bbbbbbb000"
+                return 0, "ok"
+
+            with (
+                mock.patch(
+                    "src.deploy.live.run_subprocess_streaming",
+                    return_value=(0, '{"atlasPlayers": 921}\n', ""),
+                ) as mock_sub,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                rc, res = run_release(
+                    live_dir,
+                    db_path=db_path,
+                    runner=fake_runner,
+                    health_checker=lambda _u, _t: (True, "ok"),
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(res["status"], "RELEASE_OK")
+            self.assertEqual(res["atlasPlayers"], 921)
+            mock_sub.assert_called_once()
+            call_args = mock_sub.call_args
+            expected_root = str(live_dir.resolve())
+            expected_db = str(db_path.resolve())
+            self.assertEqual(
+                call_args.args[0],
+                [
+                    sys.executable,
+                    "-m",
+                    "src.cli",
+                    "db",
+                    "ingest",
+                    "--root",
+                    expected_root,
+                    "--db",
+                    expected_db,
+                ],
+            )
+            self.assertEqual(call_args.args[1], live_dir.resolve())
+            self.assertEqual(call_args.kwargs["env"]["PYTHONPATH"], expected_root)
+
+            # Failure path triggers rollback with subprocess error detail
+            head_calls = 0
+            with (
+                mock.patch(
+                    "src.deploy.live.run_subprocess_streaming",
+                    side_effect=[(1, "", "boom"), (0, "{}", "")],
+                ),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                rc_fail, res_fail = run_release(
+                    live_dir,
+                    db_path=db_path,
+                    runner=fake_runner,
+                    health_checker=lambda _u, _t: (True, "ok"),
+                )
+            self.assertEqual(rc_fail, 1)
+            self.assertEqual(res_fail["status"], "ROLLED_BACK")
+            self.assertEqual(res_fail["stage"], "db_ingest")
+            self.assertIn("boom", res_fail["error"])
 
     def test_runtime_long_report_and_build_info_served_directly_from_preview_fusion(self) -> None:
         from urllib.parse import quote
