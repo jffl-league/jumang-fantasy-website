@@ -50,7 +50,7 @@ def _archive_doc(count: int = 400) -> dict:
 class ArchiveReferenceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.base = Path(self.tmp.name)
+        self.base = Path(self.tmp.name).resolve()
         self.root = self.base / "repo"
         self.site = self.base / "site"
         self.draft_dir = self.base / "runtime" / "draft"

@@ -12,13 +12,19 @@
 - `src/league/`：`league.json` 构建、阵容解析、比分/分块实证对账、diff 报告、红黑榜重算与放行体检 CLI。
 - `src/models/`：季后赛概率、分区锁定与种子枚举模型（`odds.py`）。
 - `src/pbp/`：NFLverse parquet 缓存下载、基线重建、PBP 快照刷新编排与确定性导出器（`pbp_export.py`）。
+- `src/server/`：HTTP API / SPA 服务路由（`app.py`、`helpers.py`、`routes_*.py`）与自动同步调度器（`scheduler*.py`）。
+- `src/db/`：SQLite 状态存储、Schema 迁移与工作区数据导入（`store.py` 等）。
+- `src/atlas/`：球员图鉴 DuckDB 聚合、评分守卫、数据加载与分片构建。
+- `src/players/`：球员注册表、基础名单发布、核心名单策略与选秀数据供给。
 - `src/deploy/`：腾讯云 EdgeOne Makers 一键部署（`edgeone.py`）、静态站白名单 zip 打包（`pack.py`）与凭据防泄露校验。
 - `preview-fusion/`：静态站前端代码（`*.js` / `*.css` / `index.html`）、长图渲染（`build-long.cjs` / `longreport.cjs`）及生成的站点数据 `preview-fusion/data/`。
 - `tests/`：离线单元测试与前端回归测试（Python `unittest` + Node `tests/frontend/*.test.mjs`）。
 - **统一 CLI 与零散脚本归零**：所有 Python 执行入口已统一收口至 `python -m src.cli <command>`，**严禁**在仓库根目录新增零散 `.py` 业务或转发脚本；所有实现改动必须落在 `src/` 与 `config/`。
 
-## 2. 模块化设计与最小可测试单元
-- **单一职责与文件规模**：按最小可测试功能单元拆分模块与函数，避免写出巨型单体文件（单个业务模块尽量控制在 ~300 行以内）。
+## 2. 模块化设计与公共层规范
+- **公共/共享层准入门槛与规模（`src/common/`、`preview-fusion/shared/`）**：仅收口 genuinely 通用且至少被 **2–3 处独立调用方** 复用的基础设施与工具；单模块或单流程辅助函数留在归属业务目录内，避免倾倒进共享目录。共享纯工具/算法模块按主题内聚（拒绝无主题的 `misc.py` 杂物桶，也不为凑行数强拆碎片），**软上限放宽至 ~1,000–1,500 行**。
+- **业务逻辑与编排层拆分重点（`src/server/`、`src/players/`、`src/pbp/`、`src/atlas/`、`preview-fusion/atlas/` 等）**：有状态、多分支或 UI 控制器/编排类模块按职责阶段拆分，**目标 ~300–700 行/模块**；禁止为凑行数编写无意义的薄转发壳文件。
+- **声明式与单文件分发资产豁免**：样式表（`.css`）、配置/规则 JSON、静态查找表/字段目录、Tampermonkey 单文件分发脚本（`preview-fusion/userscripts/jffl-scoring.user.js`）及声明式模板不受代码行数限制，按清晰分区注释组织。
 - **计算与 IO 解耦**：纯计算、状态判定、数据清洗逻辑必须独立成纯函数，与网络请求、文件读写、CLI 参数解析分离，确保可在无外网、无真实 Cookie 的条件下独立单测。
 - **禁止复制粘贴**：常量映射、配置读取、原子写盘、协议输出一律复用 `src/common/`，不得在多个模块中重复定义。
 

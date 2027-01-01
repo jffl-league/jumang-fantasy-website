@@ -12,7 +12,9 @@
   },
   "include": [
     "types/**/*.d.ts",
-    "preview-fusion/*.cjs"
+    "preview-fusion/*.cjs",
+    "preview-fusion/shared/utils.js",
+    "preview-fusion/ops/format.js"
   ],
   "exclude": [
     "node_modules",

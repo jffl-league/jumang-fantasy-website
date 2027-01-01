@@ -1,11 +1,9 @@
 /* Optional friend-data presentation; never computes or fabricates PBP history. */
 (function (root) {
   'use strict';
-  const esc = (v) =>
-    String(v ?? '').replace(
-      /[&<>"']/g,
-      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-    );
+  const utils =
+    root.JFFLUtils || (typeof require === 'function' ? require('./shared/utils.js') : null);
+  const esc = utils.esc;
   const num = (x) => typeof x === 'number' && Number.isFinite(x);
   const date = (x) => typeof x === 'string' && Number.isFinite(Date.parse(x));
   const val = (x) => (num(x) ? x.toFixed(2) : '—');

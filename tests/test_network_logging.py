@@ -256,6 +256,45 @@ class TestNetworkLogTtlAndMigration(unittest.TestCase):
             # Idempotent second call
             self.assertEqual(net.migrate_legacy_espn_network_log(root, now_utc=now), 0)
 
+    def test_load_network_events_readonly_fallback_on_permission_error(self) -> None:
+        now = datetime(2026, 12, 31, 12, 0, 0, tzinfo=UTC)
+        fresh_utc = (now - timedelta(hours=2)).isoformat(timespec="seconds")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy_path = root / net.LEGACY_ESPN_LOG_REL
+            legacy_path.parent.mkdir(parents=True, exist_ok=True)
+            legacy_path.write_text(
+                json.dumps(
+                    {
+                        "atBjt": "2026-12-31T18:00:00+08:00",
+                        "atUtc": fresh_utc,
+                        "league": "elite",
+                        "outcome": "FETCHED",
+                        "finalRoute": "direct",
+                        "usedFallbackProxy": False,
+                        "directFailed": False,
+                        "attemptCount": 1,
+                        "payloadBytes": 50000,
+                        "attempts": [
+                            {"attempt": 1, "route": "direct", "ok": True, "durationSec": 1.5}
+                        ],
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(
+                net,
+                "migrate_legacy_espn_network_log",
+                side_effect=PermissionError("read-only logs dir"),
+            ):
+                events = net.load_network_events(root, hours=24, now_utc=now)
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["host"], net.LEGACY_ESPN_HOST)
+            self.assertEqual(events[0]["migratedFrom"], "espn-network.jsonl")
+            self.assertTrue(legacy_path.is_file())
+            self.assertFalse((root / net.NETWORK_LOG_REL).is_file())
+
 
 class TestSummaryAndCli(unittest.TestCase):
     def test_cli_network_summary_hourly_raw_and_json(self) -> None:

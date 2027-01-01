@@ -2,11 +2,9 @@
 (function (root) {
   'use strict';
 
-  const esc = (v) =>
-    String(v ?? '').replace(
-      /[&<>"']/g,
-      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-    );
+  const utils =
+    root.JFFLUtils || (typeof require === 'function' ? require('./shared/utils.js') : null);
+  const esc = utils.esc;
   const num = (x) => typeof x === 'number' && Number.isFinite(x),
     pct = (x) => (x * 100).toFixed(1) + '%';
   const tzLabel = (v) => (root.JFFLUtils?.tzLabel ? root.JFFLUtils.tzLabel(v) : '本地时间');

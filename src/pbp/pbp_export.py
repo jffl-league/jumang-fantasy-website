@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import sys
@@ -99,8 +98,9 @@ SOURCE_SHA256 = {
 
 
 def sha256(path: Path | str) -> str:
-    with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+    from src.common.io import sha256_file
+
+    return sha256_file(Path(path))
 
 
 def format_curve_windows(raw_windows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:

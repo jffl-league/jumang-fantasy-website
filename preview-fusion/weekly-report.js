@@ -1,11 +1,9 @@
 /* Small allowlisted Markdown renderer for the friend's actual formatter output. */
 (function (root) {
   'use strict';
-  const esc = (v) =>
-    String(v ?? '').replace(
-      /[&<>"']/g,
-      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-    );
+  const utils =
+    root.JFFLUtils || (typeof require === 'function' ? require('./shared/utils.js') : null);
+  const esc = utils.esc;
   function inline(raw, logos = {}) {
     const re =
       /!\[([^\]\n]*)\]\(((?:https:\/\/|assets\/)[^\s)]+)\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|<br\s*\/?>|<span\s+style=['"]([^'"]*)['"]>([\s\S]*?)<\/span>/gi;

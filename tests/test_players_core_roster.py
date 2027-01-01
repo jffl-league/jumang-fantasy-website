@@ -610,7 +610,7 @@ class CoreBuildAndPublishTests(unittest.TestCase):
         for key in self.ENV_KEYS:
             os.environ.pop(key, None)
         self._tmp = tempfile.TemporaryDirectory(prefix="wb04b31_core_")
-        self.base = Path(self._tmp.name)
+        self.base = Path(self._tmp.name).resolve()
         self.ws = fx.build_workspace(self.base)
         self.repo = self.ws["repo"]
         self.runtime = self.ws["runtime"]
@@ -1002,7 +1002,7 @@ class RosterSyncIncrementTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="wb04b31_rostersync_")
-        self.base = Path(self._tmp.name)
+        self.base = Path(self._tmp.name).resolve()
         self.ws = fx.build_workspace(self.base)
         self.repo = self.ws["repo"]
         self.pool_doc = _pool_doc(

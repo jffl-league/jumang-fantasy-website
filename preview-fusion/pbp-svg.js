@@ -2,11 +2,9 @@
 (function (root) {
   'use strict';
 
-  const esc = (v) =>
-    String(v ?? '').replace(
-      /[&<>"']/g,
-      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-    );
+  const utils =
+    root.JFFLUtils || (typeof require === 'function' ? require('./shared/utils.js') : null);
+  const esc = utils.esc;
   const finite = (v) => typeof v === 'number' && Number.isFinite(v),
     pct = (v) => (v * 100).toFixed(2) + '%',
     score = (v) => v.toFixed(2);

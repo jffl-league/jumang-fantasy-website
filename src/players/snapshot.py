@@ -12,10 +12,12 @@ import json
 import sqlite3
 import sys
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from src.common.time_fmt import parse_iso_utc
+from src.common.time_fmt import utc_now_iso as _utc_now_iso
 from src.db.schema import connect, ensure_schema
 
 SNAPSHOT_SCHEMA = "wb04b3-draft-snapshot-1"
@@ -63,23 +65,8 @@ class SnapshotError(ValueError):
     """快照输入参数错误。"""
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(tz=UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
 def _parse_iso(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    text = value.strip()
-    if text.endswith(("Z", "z")):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return None
-    return parsed.astimezone(UTC)
+    return parse_iso_utc(value, allow_naive=False)
 
 
 def _none_iso(value: Any) -> str | None:

@@ -467,6 +467,10 @@ test('center modules stay on-demand behind center=1 and never load from the defa
     'utf8'
   );
   const appJs = fs.readFileSync(path.join(REPO_ROOT, 'preview-fusion', 'atlas', 'app.js'), 'utf8');
+  const bridgeJs = fs.readFileSync(
+    path.join(REPO_ROOT, 'preview-fusion', 'atlas', 'center-bridge.js'),
+    'utf8'
+  );
   assert.match(indexHtml, /<section id="atlas-center"[^>]*hidden/);
   assert.match(indexHtml, /<script type="module" src="\.\.\/entries\/atlas\.js"><\/script>/);
   assert.doesNotMatch(indexHtml, /center-(?:base|list|identity|idp)\.js/);
@@ -477,8 +481,11 @@ test('center modules stay on-demand behind center=1 and never load from the defa
     appJs,
     /let centerMode =\s*qParams\.get\('center'\) === '1' \|\| \['season', 'draft'\]\.includes\(qParams\.get\('mode'\)\)/
   );
-  assert.match(appJs, /await import\('\.\/center-base\.js'\)/);
-  assert.match(appJs, /if \(!centerMode \|\| !state\.index \|\| !baseStore\) return;/);
-  assert.match(appJs, /url: centerBaseMod\.BASE_LIST_URL/);
-  assert.match(appJs, /fetchImpl: \(url, opts\) => fetch\(url, opts\)/);
+  assert.match(bridgeJs, /await import\('\.\/center-base\.js'\)/);
+  assert.match(
+    bridgeJs,
+    /if \(!ctx\.isCenterMode\(\) \|\| !state\.index \|\| !baseStore\) return;/
+  );
+  assert.match(bridgeJs, /url: centerBaseMod\.BASE_LIST_URL/);
+  assert.match(bridgeJs, /fetchImpl: \(url, opts\) => fetch\(url, opts\)/);
 });

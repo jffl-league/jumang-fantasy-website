@@ -8,16 +8,15 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from src.common.io import atomic_write
+from src.common.io import atomic_write, sha256_bytes
+from src.common.time_fmt import utc_now_iso as _utc_now
 from src.players import identity
 from src.players.draft_history import (
     ALLOWED_POSITION_IDS,
@@ -62,10 +61,6 @@ def _id_key(value: str) -> tuple[int, int, str]:
         return (0, int(value), "")
     except (TypeError, ValueError):
         return (1, 0, value)
-
-
-def _utc_now() -> str:
-    return datetime.now(tz=UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def load_players(raw: Any) -> list[Mapping[str, Any]]:
@@ -371,10 +366,6 @@ def compare_candidate_top(
         "mismatchCount": len(mismatches),
         "mismatches": mismatches[:20],
     }
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 def _ensure_outside_repo(path: Path) -> None:

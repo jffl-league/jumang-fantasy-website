@@ -35,7 +35,7 @@ class _FixtureCase(unittest.TestCase):
         for key in ENV_KEYS:
             os.environ.pop(key, None)
         self._tmp = tempfile.TemporaryDirectory(prefix="wb04s2_pub_")
-        self.base = Path(self._tmp.name)
+        self.base = Path(self._tmp.name).resolve()
         self.ws = fx.build_workspace(self.base)
         self.repo = self.ws["repo"]
         self.runtime = self.ws["runtime"]
@@ -815,7 +815,7 @@ class PublishSeasonTests(unittest.TestCase):
         for key in ENV_KEYS:
             os.environ.pop(key, None)
         self._tmp = tempfile.TemporaryDirectory(prefix="wb04s2_season_")
-        self.base = Path(self._tmp.name)
+        self.base = Path(self._tmp.name).resolve()
 
     def tearDown(self) -> None:
         for key, value in self._env.items():

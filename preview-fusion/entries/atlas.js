@@ -10,4 +10,6 @@ import '../scoring/archive.js';
 import '../scoring/store.js';
 import '../scoring/seed.js';
 import '../scoring/viewer.js';
+import '../atlas/roster-view.js';
+import '../atlas/center-bridge.js';
 import '../atlas/app.js';

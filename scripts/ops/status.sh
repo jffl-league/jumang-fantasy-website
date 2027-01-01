@@ -93,11 +93,11 @@ print_full_status() {
   echo "=== Git 版本 ==="
   if [ -d "$JFFL_ROOT/.git" ]; then
     echo -n "dev  ($JFFL_ROOT): "
-    git -C "$JFFL_ROOT" log -1 --oneline 2>/dev/null || echo "无法读取"
+    git -c safe.directory="$JFFL_ROOT" -C "$JFFL_ROOT" log -1 --oneline 2>/dev/null || echo "无法读取"
   fi
   if [ -e "$LIVE_ROOT/.git" ]; then
     echo -n "prod ($LIVE_ROOT): "
-    git -C "$LIVE_ROOT" log -1 --oneline 2>/dev/null || echo "无法读取"
+    git -c safe.directory="$LIVE_ROOT" -C "$LIVE_ROOT" log -1 --oneline 2>/dev/null || echo "无法读取"
   fi
 
   echo ""

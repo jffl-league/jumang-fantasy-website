@@ -1,14 +1,8 @@
 'use strict';
 const JFFLMatchCard = (() => {
-  const esc = (v) =>
-    String(v ?? '').replace(
-      /[&<>"']/g,
-      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-    );
-  const tzLabel = (v) =>
-    typeof globalThis !== 'undefined' && globalThis.JFFLUtils?.tzLabel
-      ? globalThis.JFFLUtils.tzLabel(v)
-      : '本地时间';
+  const utils = typeof require === 'function' ? require('./shared/utils.js') : globalThis.JFFLUtils;
+  const esc = utils.esc;
+  const tzLabel = (v) => utils.tzLabel(v);
   const finite = (n) => typeof n === 'number' && Number.isFinite(n);
   const cents = (n) => Math.round(Number(n.toFixed(2)) * 100);
   const fixed = (n) => (finite(n) ? n.toFixed(2) : '—');

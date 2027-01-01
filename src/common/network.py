@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import threading
 import urllib.parse
@@ -15,8 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from src.common.constants import BJT
-from src.common.io import atomic_write
+from src.common.io import read_jsonl_dicts as _read_jsonl_dicts
+from src.common.io import write_jsonl_dicts as _write_jsonl_dicts
 from src.common.logging import collect_runtime_secrets, sanitize_value
+from src.common.time_fmt import parse_iso_utc as _parse_iso_utc
 
 NETWORK_LOG_REL = Path("logs") / "network-route.jsonl"
 LEGACY_ESPN_LOG_REL = Path("logs") / "espn-network.jsonl"
@@ -163,23 +164,6 @@ def classify_network_exception(exc: BaseException) -> str:
     return "network_error"
 
 
-def _parse_iso_utc(raw: Any) -> datetime | None:
-    if not isinstance(raw, str):
-        return None
-    s = raw.strip()
-    if not s:
-        return None
-    if s.endswith("Z"):
-        s = s[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(s)
-    except ValueError:
-        return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
-
-
 def _normalize_route_name(raw: Any) -> str:
     val = str(raw or "").strip()
     if not val:
@@ -287,29 +271,6 @@ def prune_records_by_ttl(
     if max_entries > 0 and len(kept) > max_entries:
         kept = kept[-max_entries:]
     return kept
-
-
-def _read_jsonl_dicts(path: Path) -> list[dict[str, Any]]:
-    if not path.is_file():
-        return []
-    out: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        try:
-            item = json.loads(stripped)
-            if isinstance(item, dict):
-                out.append(item)
-        except json.JSONDecodeError:
-            continue
-    return out
-
-
-def _write_jsonl_dicts(path: Path, records: Sequence[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
-    atomic_write(path, body, validate_json=False)
 
 
 def _record_dedup_key(rec: Mapping[str, Any]) -> tuple[Any, ...]:
@@ -462,6 +423,30 @@ def record_network_event(
         return None
 
 
+def _load_legacy_records_readonly(
+    root: Path,
+    *,
+    now_utc: datetime,
+    ttl_days: float,
+) -> list[dict[str, Any]]:
+    """无写权限时的只读合并回退：读取新旧日志、转换去重并按 TTL 过滤，不落盘。"""
+    existing = _read_jsonl_dicts(root / NETWORK_LOG_REL)
+    legacy_rows = _read_jsonl_dicts(root / LEGACY_ESPN_LOG_REL)
+    seen: set[tuple[Any, ...]] = {_record_dedup_key(r) for r in existing}
+    merged = list(existing)
+    for row in legacy_rows:
+        item = convert_legacy_espn_network_entry(row)
+        if item is None:
+            continue
+        key = _record_dedup_key(item)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(item)
+    merged.sort(key=lambda r: str(r.get("atUtc") or ""))
+    return prune_records_by_ttl(merged, now_utc=now_utc, ttl_days=ttl_days)
+
+
 def load_network_events(
     root: Path,
     *,
@@ -471,16 +456,23 @@ def load_network_events(
     failed_only: bool = False,
     now_utc: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """读取过滤后的网络路由日志（自动迁移旧日志，按时间倒序返回）。"""
+    """读取过滤后的网络路由日志（自动迁移旧日志；无写权限时只读回退解析）。"""
     ref_utc = now_utc or datetime.now(UTC)
     if ref_utc.tzinfo is None:
         ref_utc = ref_utc.replace(tzinfo=UTC)
     else:
         ref_utc = ref_utc.astimezone(UTC)
+    records: list[dict[str, Any]]
     if (root / LEGACY_ESPN_LOG_REL).is_file():
-        migrate_legacy_espn_network_log(root, now_utc=ref_utc)
-
-    records = _read_jsonl_dicts(root / NETWORK_LOG_REL)
+        try:
+            migrate_legacy_espn_network_log(root, now_utc=ref_utc)
+            records = _read_jsonl_dicts(root / NETWORK_LOG_REL)
+        except OSError:
+            records = _load_legacy_records_readonly(
+                root, now_utc=ref_utc, ttl_days=resolve_network_log_ttl_days()
+            )
+    else:
+        records = _read_jsonl_dicts(root / NETWORK_LOG_REL)
     cutoff = ref_utc - timedelta(hours=hours) if hours is not None and hours > 0 else None
     host_filter = host.strip().lower() if host else ""
     mod_filter = module.strip().lower() if module else ""
