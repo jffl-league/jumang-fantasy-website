@@ -3,15 +3,7 @@
   /** @param {any} root */ function (root) {
     'use strict';
 
-    const _prevUtils = root.JFFLUtils || null;
-    const _loadedUtils =
-      _prevUtils?.formatLocalStamp && _prevUtils?.tzLabel
-        ? _prevUtils
-        : typeof require === 'function'
-          ? require('../shared/utils.js')
-          : null;
-    const utils = { ...(_loadedUtils || {}), ...(_prevUtils || {}) };
-    if (_prevUtils && _loadedUtils && _prevUtils !== _loadedUtils) root.JFFLUtils = _prevUtils;
+    const utils = typeof require === 'function' ? require('../shared/utils.js') : root.JFFLUtils;
 
     function parseTimestampMs(isoStr) {
       if (!isoStr || typeof isoStr !== 'string') return NaN;

@@ -1,14 +1,6 @@
 'use strict';
 const JFFLMatchCard = (() => {
-  const _prevUtils = globalThis.JFFLUtils || null;
-  const _loadedUtils =
-    _prevUtils?.esc && _prevUtils?.tzLabel
-      ? _prevUtils
-      : typeof require === 'function'
-        ? require('./shared/utils.js')
-        : null;
-  const utils = { ...(_loadedUtils || {}), ...(_prevUtils || {}) };
-  if (_prevUtils && _loadedUtils && _prevUtils !== _loadedUtils) globalThis.JFFLUtils = _prevUtils;
+  const utils = typeof require === 'function' ? require('./shared/utils.js') : globalThis.JFFLUtils;
   const esc = utils.esc;
   const tzLabel = (v) => utils.tzLabel(v);
   const finite = (n) => typeof n === 'number' && Number.isFinite(n);

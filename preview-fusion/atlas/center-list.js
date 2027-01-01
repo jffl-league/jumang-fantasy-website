@@ -110,13 +110,9 @@
     renderRowMarkup,
   } = renderMod;
 
-  function safeLocalStorage() {
-    try {
-      return root.localStorage || null;
-    } catch (_err) {
-      return null;
-    }
-  }
+  const safeLocalStorage = (
+    typeof require === 'function' ? require('../shared/utils.js') : root.JFFLUtils
+  ).safeLocalStorage;
 
   function createCenterList(options = {}) {
     const rootEl = options.root;

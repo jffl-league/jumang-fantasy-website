@@ -18,6 +18,7 @@ from typing import Any, Literal
 from src.common.constants import BJT
 from src.common.io import atomic_write, configure_utf8_stdout
 from src.common.logging import collect_runtime_secrets, sanitize_value
+from src.common.time_fmt import parse_iso_utc as _parse_iso_utc
 
 ACTIVE_JOB_ENV = "JFFL_ACTIVE_JOB_FILE"
 DEFAULT_STALL_THRESHOLD_SEC = 90.0
@@ -44,19 +45,6 @@ def format_eta(sec: float | None) -> str:
     if total < 3600:
         return f"{total // 60}m{total % 60:02d}s"
     return f"{total // 3600}h{(total % 3600) // 60:02d}m"
-
-
-def _parse_iso_utc(raw: Any) -> datetime | None:
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    s = raw.strip()
-    if s.endswith("Z"):
-        s = s[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(s)
-    except ValueError:
-        return None
-    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
 def _is_pid_alive(pid: int) -> bool:

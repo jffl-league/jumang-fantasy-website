@@ -58,19 +58,8 @@
     return `${base}（${detail}）`;
   }
 
-  function normalizeText(value) {
-    return String(value ?? '')
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}/]+/gu, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  function compactText(value) {
-    return normalizeText(value).replace(/ /g, '');
-  }
+  const { normalizeText, compactText } =
+    typeof require === 'function' ? require('../shared/utils.js') : root.JFFLUtils;
 
   function computeHaystackWords(row) {
     const words = [];

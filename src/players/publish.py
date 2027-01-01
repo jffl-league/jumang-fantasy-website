@@ -24,6 +24,7 @@ from typing import Any, TypeGuard
 from src.common.config import load_dotenv_if_present
 from src.common.filelock import release_lock, try_acquire_exclusive
 from src.common.io import atomic_write, sha256_file
+from src.common.time_fmt import parse_iso_utc as _parse_iso_utc
 from src.pbp import nflverse
 from src.players import base_list, core_build, core_roster, registry
 
@@ -95,21 +96,6 @@ def _utc_now(now: datetime | None) -> datetime:
 
 def _iso_seconds(dt: datetime) -> str:
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _parse_iso_utc(raw: Any) -> datetime | None:
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    text = raw.strip()
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
 
 
 def _first_symlink_component(path: Path) -> Path | None:

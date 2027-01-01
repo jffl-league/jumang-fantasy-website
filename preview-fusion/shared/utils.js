@@ -350,10 +350,77 @@
       return sha256Hex(new Uint8Array(buffer));
     }
 
+    /**
+     * Normalize text for case/accent-insensitive search matching.
+     * @param {unknown} value
+     * @returns {string}
+     */
+    function normalizeText(value) {
+      return String(value ?? '')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}/]+/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    /**
+     * Compact normalized text by stripping spaces.
+     * @param {unknown} value
+     * @returns {string}
+     */
+    function compactText(value) {
+      return normalizeText(value).replace(/ /g, '');
+    }
+
+    /**
+     * Split a search query into normalized tokens.
+     * @param {unknown} query
+     * @returns {string[]}
+     */
+    function queryTokens(query) {
+      const norm = normalizeText(query);
+      return norm ? norm.split(' ').filter(Boolean) : [];
+    }
+
+    /**
+     * Format a finite number with thousands commas and up to 2 decimal places.
+     * @param {unknown} value
+     * @returns {string}
+     */
+    function formatNumber(value) {
+      if (value === null || value === undefined || value === '') return '—';
+      const num = Number(value);
+      if (!Number.isFinite(num)) return '—';
+      const rounded = Math.round(num * 100) / 100;
+      const [intPart, decPart] = String(Math.abs(rounded)).split('.');
+      const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      const sign = rounded < 0 ? '-' : '';
+      return `${sign}${withCommas}${decPart ? `.${decPart}` : ''}`;
+    }
+
+    /**
+     * Return localStorage if accessible, otherwise null.
+     * @returns {Storage | null}
+     */
+    function safeLocalStorage() {
+      try {
+        return root.localStorage || null;
+      } catch {
+        return null;
+      }
+    }
+
     const api = {
       esc,
       fixed,
       stamp,
+      normalizeText,
+      compactText,
+      queryTokens,
+      formatNumber,
+      safeLocalStorage,
       isValidTimeZone,
       resolveTimeZone,
       getDatePartsInTimeZone,
@@ -372,7 +439,8 @@
       digestSha256Hex,
     };
 
-    root.JFFLUtils = api;
+    // Merge when a partial JFFLUtils already exists (e.g. unit test mocks) so real helpers backfill cleanly.
+    root.JFFLUtils = root.JFFLUtils ? { ...api, ...root.JFFLUtils } : api;
     root.esc = esc;
     root.fixed = fixed;
     root.stamp = stamp;

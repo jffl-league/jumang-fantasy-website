@@ -193,6 +193,54 @@ def fixed_offset_tz(hours: float) -> tzinfo:
     return tz_from_minutes(int(round(hours * 60)))
 
 
+def utc_now_iso(*, timespec: str = "seconds", z_suffix: bool = True) -> str:
+    """返回当前 UTC 时间 ISO-8601 字符串（默认 ``YYYY-MM-DDTHH:MM:SSZ``）。"""
+    iso = datetime.now(tz=UTC).isoformat(timespec=timespec)
+    return iso.replace("+00:00", "Z") if z_suffix else iso
+
+
+def iso_utc_from_dt(dt: datetime, *, timespec: str = "seconds", z_suffix: bool = True) -> str:
+    """将 datetime 转为 UTC ISO-8601 字符串。"""
+    aware = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+    iso = aware.isoformat(timespec=timespec)
+    return iso.replace("+00:00", "Z") if z_suffix else iso
+
+
+def iso_from_epoch_sec(ts: float, *, timespec: str = "auto", z_suffix: bool = False) -> str:
+    """将秒级 epoch 时间戳转为 UTC ISO-8601 字符串。"""
+    iso = datetime.fromtimestamp(ts, tz=UTC).isoformat(timespec=timespec)
+    return iso.replace("+00:00", "Z") if z_suffix else iso
+
+
+def iso_from_epoch_ms(ms: Any) -> str:
+    """将毫秒级 epoch 时间戳转为 UTC ISO-8601 ``Z`` 字符串；非法返回空串。"""
+    if isinstance(ms, bool) or not isinstance(ms, (int, float)):
+        return ""
+    return (
+        datetime.fromtimestamp(float(ms) / 1000.0, tz=UTC)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z")
+    )
+
+
+def parse_iso_utc(raw: Any, *, allow_naive: bool = True) -> datetime | None:
+    """解析 ISO-8601 字符串为 UTC 时区感知 datetime；非法返回 ``None``。"""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC) if allow_naive else None
+    return parsed.astimezone(UTC)
+
+
 def tz_from_minutes(minutes: int) -> tzinfo:
     from datetime import timezone
 

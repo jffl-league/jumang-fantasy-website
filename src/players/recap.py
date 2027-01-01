@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from src.common.io import sha256_text as _sha256_text
 
 RECAP_SCHEMA = "wb04b3-recap-1"
 ELITE_LEAGUE_ID = "1669256142"
@@ -70,10 +71,6 @@ def _from_ms(value: Any) -> str | None:
         .isoformat(timespec="milliseconds")
         .replace("+00:00", "Z")
     )
-
-
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _team_map(settings: Mapping[str, Any]) -> dict[int, dict[str, Any]]:

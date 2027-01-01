@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from datetime import UTC, datetime
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -137,7 +136,9 @@ CREATE TABLE IF NOT EXISTS draft_snapshot_conflicts (
 
 def utc_now_iso() -> str:
     """返回当前 UTC 时间 ISO-8601 字符串。"""
-    return datetime.now(UTC).replace(microsecond=0).isoformat()
+    from src.common.time_fmt import utc_now_iso as _utc_now_iso
+
+    return _utc_now_iso(z_suffix=False)
 
 
 def default_db_path(root: Path) -> Path:

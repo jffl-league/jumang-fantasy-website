@@ -2,15 +2,7 @@
 (function (root) {
   'use strict';
 
-  const _prevUtils = root.JFFLUtils || null;
-  const _loadedUtils =
-    _prevUtils?.formatLocalStamp && _prevUtils?.tzLabel
-      ? _prevUtils
-      : typeof require === 'function'
-        ? require('../shared/utils.js')
-        : null;
-  const utils = { ...(_loadedUtils || {}), ...(_prevUtils || {}) };
-  if (_prevUtils && _loadedUtils && _prevUtils !== _loadedUtils) root.JFFLUtils = _prevUtils;
+  const utils = typeof require === 'function' ? require('../shared/utils.js') : root.JFFLUtils;
   const scoringMod =
     root.JFFLIntelScoring ||
     (typeof require === 'function' ? require('./scoring-compact.js') : null);

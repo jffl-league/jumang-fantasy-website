@@ -18,9 +18,10 @@ import json
 import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 from typing import Any
 
+from src.common.time_fmt import parse_iso_utc as _parse_iso
+from src.common.time_fmt import utc_now_iso as _now_iso
 from src.players import base_list
 
 CORE_SCHEMA = "wb04b31-core-roster-1"
@@ -98,25 +99,6 @@ DEFAULT_RANK_SOURCE_MODE = "offline_simulation"
 
 class CoreRosterError(ValueError):
     """核心名单输入或文档不符合约定。"""
-
-
-def _now_iso() -> str:
-    return datetime.now(tz=UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-def _parse_iso(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    text = value.strip()
-    if text.endswith(("Z", "z")):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
 
 
 def _iso_or_none(value: Any) -> str | None:

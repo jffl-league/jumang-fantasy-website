@@ -16,10 +16,6 @@ EXIT_OK = 0
 EXIT_INPUT_ERROR = 2
 
 
-def _write_json(path: Path, payload: Any) -> None:
-    atomic_write(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n", validate_json=True)
-
-
 def _market_outputs(archive_path: Path) -> tuple[dict[str, Any], dict[str, Any], str]:
     doc = parse_market.load_archive(archive_path)
     parsed = parse_market.parse_archive(

@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from src.atlas.positions import normalize_atlas_position
 from src.common.config import list_configured_leagues, resolve_league_context
 from src.common.io import sha256_file
+from src.common.time_fmt import iso_from_epoch_sec as _utc_iso
 from src.players.identity import (
     build_identity_index,
     classify_espn_id,
@@ -56,10 +56,6 @@ def discover_snapshot_sources(repo_root: Path) -> tuple[dict[str, Any], ...]:
         league_id = ctx.config.get("defaultLeagueId", ctx.config.get("leagueId"))
         sources.append({"slug": slug, "path": rel_path, "leagueId": league_id})
     return tuple(sources)
-
-
-def _utc_iso(ts: float) -> str:
-    return datetime.fromtimestamp(ts, tz=UTC).isoformat()
 
 
 def load_atlas(repo_root: Path) -> dict[str, Any]:

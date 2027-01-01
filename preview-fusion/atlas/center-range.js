@@ -27,20 +27,8 @@
     return DEFAULT_RANGE;
   }
 
-  function normalizeText(value) {
-    return String(value ?? '')
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}/]+/gu, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  function queryTokens(query) {
-    const norm = normalizeText(query);
-    return norm ? norm.split(' ').filter(Boolean) : [];
-  }
+  const { normalizeText, queryTokens } =
+    typeof require === 'function' ? require('../shared/utils.js') : root.JFFLUtils;
 
   function normalizeFilterPositions(raw) {
     const list = Array.isArray(raw) ? raw : String(raw ?? '').split(',');

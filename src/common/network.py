@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import threading
 import urllib.parse
@@ -15,8 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from src.common.constants import BJT
-from src.common.io import atomic_write
+from src.common.io import read_jsonl_dicts as _read_jsonl_dicts
+from src.common.io import write_jsonl_dicts as _write_jsonl_dicts
 from src.common.logging import collect_runtime_secrets, sanitize_value
+from src.common.time_fmt import parse_iso_utc as _parse_iso_utc
 
 NETWORK_LOG_REL = Path("logs") / "network-route.jsonl"
 LEGACY_ESPN_LOG_REL = Path("logs") / "espn-network.jsonl"
@@ -163,23 +164,6 @@ def classify_network_exception(exc: BaseException) -> str:
     return "network_error"
 
 
-def _parse_iso_utc(raw: Any) -> datetime | None:
-    if not isinstance(raw, str):
-        return None
-    s = raw.strip()
-    if not s:
-        return None
-    if s.endswith("Z"):
-        s = s[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(s)
-    except ValueError:
-        return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
-
-
 def _normalize_route_name(raw: Any) -> str:
     val = str(raw or "").strip()
     if not val:
@@ -287,29 +271,6 @@ def prune_records_by_ttl(
     if max_entries > 0 and len(kept) > max_entries:
         kept = kept[-max_entries:]
     return kept
-
-
-def _read_jsonl_dicts(path: Path) -> list[dict[str, Any]]:
-    if not path.is_file():
-        return []
-    out: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        try:
-            item = json.loads(stripped)
-            if isinstance(item, dict):
-                out.append(item)
-        except json.JSONDecodeError:
-            continue
-    return out
-
-
-def _write_jsonl_dicts(path: Path, records: Sequence[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
-    atomic_write(path, body, validate_json=False)
 
 
 def _record_dedup_key(rec: Mapping[str, Any]) -> tuple[Any, ...]:

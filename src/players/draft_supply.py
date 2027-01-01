@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from src.common.config import list_configured_leagues, load_league_config
+from src.common.io import sha256_text as _sha256_text
 from src.players import snapshot as snapshot_mod
 
 RECAP_ROUTE = "/data/center/draft-recap-2026.json"
@@ -124,10 +125,6 @@ def _cache_put(cache: dict[Any, Any], key: Any, value: Any) -> None:
             overflow = len(cache) - _MAX_CACHE_ENTRIES
             for old_key in list(cache.keys())[:overflow]:
                 cache.pop(old_key, None)
-
-
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def resolve_league(root: Path | str, slug: Any) -> tuple[str, str]:

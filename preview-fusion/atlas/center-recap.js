@@ -2,16 +2,8 @@
 (function (root) {
   'use strict';
 
-  const _prevUtils = root.JFFLUtils || null;
-  const _loadedUtils =
-    _prevUtils?.formatLocalStamp && _prevUtils?.tzLabel
-      ? _prevUtils
-      : typeof require === 'function'
-        ? require('../shared/utils.js')
-        : null;
-  const u = { ...(_loadedUtils || {}), ...(_prevUtils || {}) };
-  if (_prevUtils && _loadedUtils && _prevUtils !== _loadedUtils) root.JFFLUtils = _prevUtils;
-  const esc = u.esc;
+  const u = typeof require === 'function' ? require('../shared/utils.js') : root.JFFLUtils;
+  const { esc, normalizeText, queryTokens, formatNumber } = u;
 
   const rangeMod =
     root.JFFLAtlasCenterRange ||
@@ -35,21 +27,6 @@
   const UNSELECTED_PREVIEW_LIMIT = 30;
   const DEFAULT_SNAKE = { teams: 16, slot: 1, rounds: 5, jump: 1 };
 
-  function normalizeText(value) {
-    return String(value ?? '')
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}/]+/gu, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  function queryTokens(query) {
-    const norm = normalizeText(query);
-    return norm ? norm.split(' ').filter(Boolean) : [];
-  }
-
   function tokensMatch(haystack, tokens) {
     if (!tokens.length) return true;
     const words = String(haystack || '').split(' ');
@@ -69,17 +46,6 @@
     const num = Number(text);
     if (Number.isFinite(num) && String(num) === text) return num === 0 ? '0' : text;
     return text;
-  }
-
-  function formatNumber(value) {
-    if (value === null || value === undefined || value === '') return '—';
-    const num = Number(value);
-    if (!Number.isFinite(num)) return '—';
-    const rounded = Math.round(num * 100) / 100;
-    const [intPart, decPart] = String(Math.abs(rounded)).split('.');
-    const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-    const sign = rounded < 0 ? '-' : '';
-    return `${sign}${withCommas}${decPart ? `.${decPart}` : ''}`;
   }
 
   function moneyText(value) {

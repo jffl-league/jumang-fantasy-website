@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import io
 import json
 import math
@@ -28,6 +27,9 @@ from pathlib import Path
 from typing import Any
 
 from src.common.io import atomic_write, configure_utf8_stdout
+from src.common.io import sha256_bytes as _sha256_bytes
+from src.common.time_fmt import iso_from_epoch_ms
+from src.common.time_fmt import utc_now_iso as _utc_now
 from src.players import identity, parse_market
 
 SCHEMA = "wb04b2-draft-history-recovery-1"
@@ -198,23 +200,9 @@ def _num_text(value: Any) -> str:
     return str(number)
 
 
-def _sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _utc_now() -> str:
-    return datetime.now(tz=UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
 def _from_ms(value: Any) -> str:
     number = _number(value)
-    if number is None:
-        return ""
-    return (
-        datetime.fromtimestamp(float(number) / 1000.0, tz=UTC)
-        .isoformat(timespec="milliseconds")
-        .replace("+00:00", "Z")
-    )
+    return iso_from_epoch_ms(float(number)) if number is not None else ""
 
 
 def canonical_position(default_position_id: Any) -> str | None:
