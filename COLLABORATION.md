@@ -40,8 +40,36 @@ git push origin dev
 ### 每次开工前必做 3 步（避免 AI 走偏）
 
 1. **打开正确的仓库根目录**：在 IDE / WorkBuddy 中打开包含 `AGENTS.md`、`src/`、`preview-fusion/` 的仓库根目录，切勿只打开子目录或桌面副本。
-2. **新会话先验真**：开新对话后，先确认当前位于 `dev` 分支，并让 Agent 复述或读取 `AGENTS.md` 中的核心红线（分支、目录分层、禁止根目录堆 `.py`、不往 `README.md` 写 PR 日志）。
+2. **新会话先验真**：开新对话后，先确认当前位于 `dev` 分支，并用下方「10 秒验真法」确认 AI 已加载 [AGENTS.md](AGENTS.md)。
 3. **坚持单任务闭环**：一次只让 Agent 做 1 个清晰任务 → 跑通相关检查/单测 → 原地更新 `README.md` 对应章节/待办 → 在 `dev` 创建干净的 commit。
+
+### 如何确认工程规范已正确加载（10 秒验真与排查）
+
+开新会话时，直接向 AI 发送这一句测试：
+
+> `当前仓库的分支规范、模块拆分原则、README 边界和提交前门禁分别是什么？`
+
+**答对以下 5 条要点，才说明规范已真正生效：**
+
+1. **分支纪律**：日常开发一律落 `dev`，经 `dev → prod` Pull Request（Merge Commit）合入，严禁直推 `prod`。
+2. **模块拆分与公共层原则**：共享层（`src/common/`、`preview-fusion/shared/`）仅收口 ≥2–3 处独立调用方复用的通用逻辑，软上限放宽至 ~1,000–1,500 行；业务 / 编排 / UI 控制层按职责拆分为目标 ~300–700 行/模块；CSS、JSON 配置、静态查找表及 `jffl-scoring.user.js` 单文件分发脚本豁免行数限制。
+3. **目录分层与统一 CLI**：严禁在根目录新增零散 `.py` 脚本，Python 执行入口统一收口至 `python -m src.cli <command>`。
+4. **`README.md` 边界**：只原地维护现行架构、核心能力、运行入口与未完成待办；不追加单次 PR / 发版的「本次改动」或测试摘要（过程明细归位 Git Commit / PR Description）。
+5. **提交前门禁**：提交前必须跑通 `npm run check:all`（含 Python `ruff`/`pyright`、JS `eslint`/`prettier`/`tsc checkJs`、离线单测、`tests/test_repo_hygiene.py` 与链路自检）。
+
+**如果 AI 没答全，按 3 步排查：**
+
+1. 确认 IDE / WorkBuddy 打开的是包含 `AGENTS.md` 和 `.codebuddy/rules/project-standards.mdc` 的**仓库根目录**（不是上级目录或子目录）。
+2. 确认本地已拉取最新规范：`git checkout dev && git pull origin dev`。
+3. 在 WorkBuddy / CodeBuddy 规则面板确认 `.codebuddy/rules/project-standards.mdc` 处于启用状态（`alwaysApply: true`）；若仍未触发，可手动 `@AGENTS.md` 一次。
+
+**客观门禁兜底（不靠口头保证）：**
+
+```bash
+git branch --show-current                                  # 确认输出 dev
+.venv/bin/python -m unittest tests.test_repo_hygiene       # 快速校验规范卫生门禁
+npm run check:all                                          # 提交前全量门禁
+```
 
 > 自动化守卫：`tests/test_repo_hygiene.py` 已接入 `npm run test:py` 与 GitHub CI，自动拦截根目录零散 `.py`、规则入口漂移、个人绝对路径硬编码以及 `.env.example` 泄漏风险。
 
@@ -58,7 +86,7 @@ git push origin dev
 
 ## 5. 服务器日常运维速查
 
-PR 合入 `prod` 后不会自动重启线上服务，需 SSH 登录服务器按需执行：
+PR 合入 `prod` 后不会自动重启线上服务，需 SSH 登录服务器按需执行；完整的四轨自动调度、代码与数据分离保障、`/ops/` 监控及海外出口代理隧道手册见 [docs/OPS.md](docs/OPS.md)。
 
 ```bash
 # 查看状态（支持 --tz <IANA> 或 shell TZ=... 自动换算日志与时间戳）
