@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from src.common.config import REPO_ROOT, clean_subprocess_env
-from src.common.job_status import run_subprocess_streaming, update_active_job
+from src.common.job_status import clear_active_job, run_subprocess_streaming, update_active_job
 from src.db.schema import default_db_path
 
 CmdRunner = Callable[[Sequence[str], Path], tuple[int, str]]
@@ -309,6 +309,7 @@ def run_release(
                 shutil.copy2(backup_path, target_path)
 
     def _rollback(stage: str, error: str) -> tuple[int, dict[str, Any]]:
+        nonlocal final_status
         rolled_back = False
         rollback_errors: list[str] = []
         if pulled and prev_sha:
@@ -333,8 +334,9 @@ def run_release(
                     if r_pm2 != 0:
                         rollback_errors.append(f"pm2: {o_pm2}")
                 rolled_back = not rollback_errors
+        final_status = "ROLLED_BACK" if rolled_back else "FAIL"
         return 1, {
-            "status": "ROLLED_BACK" if rolled_back else "FAIL",
+            "status": final_status,
             "stage": stage,
             "error": error,
             "prevCommit": prev_sha[:7],
@@ -343,7 +345,14 @@ def run_release(
             "rollbackErrors": rollback_errors,
         }
 
+    final_status = "FAIL"
     try:
+        update_active_job(
+            job=f"release:{branch}",
+            stage="release",
+            substep="init",
+            message=f"开始发布 {branch} ({pm2_app})",
+        )
         if not skip_pull:
             if will_preserve_data:
                 _release_log("[RELEASE] [1/5] 备份运行时数据目录...")
@@ -424,6 +433,7 @@ def run_release(
         else:
             _release_log("[RELEASE] [5/5] 跳过 PM2 重载与健康检查")
 
+        final_status = "RELEASE_OK"
         return 0, {
             "status": "RELEASE_OK",
             "liveDir": str(work_dir),
@@ -440,6 +450,9 @@ def run_release(
             "mirrorFrom": mirror_from_out,
         }
     finally:
+        clear_active_job(
+            last_status=final_status, message=f"{branch} ({pm2_app}) -> {final_status}"
+        )
         if tmp_ctx is not None:
             tmp_ctx.cleanup()
 

@@ -713,6 +713,62 @@ class TestLiveRelease(unittest.TestCase):
             self.assertEqual(res_fail["stage"], "db_ingest")
             self.assertIn("boom", res_fail["error"])
 
+    def test_release_updates_and_clears_active_job(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            live_dir = Path(tmp) / "live"
+            live_dir.mkdir()
+            job_file = Path(tmp) / "active-job.json"
+            observed_during: dict[str, Any] = {}
+
+            def fake_runner(cmd: Sequence[str], _cwd: Path) -> tuple[int, str]:
+                if cmd[:2] == ["git", "rev-parse"]:
+                    return 0, "1111111111"
+                if cmd[:2] == ["npm", "run"] and job_file.is_file():
+                    observed_during.update(json.loads(job_file.read_text(encoding="utf-8")))
+                return 0, "ok"
+
+            with (
+                mock.patch.dict("os.environ", {"JFFL_ACTIVE_JOB_FILE": str(job_file)}),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                rc, res = run_release(
+                    live_dir,
+                    branch="prod",
+                    db_path=Path(tmp) / "prod.db",
+                    runner=fake_runner,
+                    ingest_fn=lambda _r, _d: {"atlasPlayers": 921},
+                    health_checker=lambda _u, _t: (True, "ok"),
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(res["status"], "RELEASE_OK")
+            self.assertEqual(observed_during.get("status"), "running")
+            self.assertEqual(observed_during.get("job"), "release:prod")
+            after = json.loads(job_file.read_text(encoding="utf-8"))
+            self.assertEqual(after["status"], "idle")
+            self.assertEqual(after["lastJob"], "release:prod")
+            self.assertEqual(after["lastStatus"], "RELEASE_OK")
+
+            # Rollback also resets active-job.json to idle with ROLLED_BACK
+            with (
+                mock.patch.dict("os.environ", {"JFFL_ACTIVE_JOB_FILE": str(job_file)}),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                rc_rb, res_rb = run_release(
+                    live_dir,
+                    branch="dev",
+                    pm2_app="jffl-dev",
+                    db_path=Path(tmp) / "dev.db",
+                    runner=fake_runner,
+                    ingest_fn=lambda _r, _d: {"atlasPlayers": 921},
+                    health_checker=lambda _u, _t: (False, "refused"),
+                )
+            self.assertEqual(rc_rb, 1)
+            self.assertEqual(res_rb["status"], "ROLLED_BACK")
+            after_rb = json.loads(job_file.read_text(encoding="utf-8"))
+            self.assertEqual(after_rb["status"], "idle")
+            self.assertEqual(after_rb["lastJob"], "release:dev")
+            self.assertEqual(after_rb["lastStatus"], "ROLLED_BACK")
+
     def test_runtime_long_report_and_build_info_served_directly_from_preview_fusion(self) -> None:
         from urllib.parse import quote
 

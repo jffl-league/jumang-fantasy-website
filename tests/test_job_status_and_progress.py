@@ -85,6 +85,45 @@ class TestActiveJobAndAssess(unittest.TestCase):
         res_idle = js.assess_active_job({"status": "idle", "lastJob": "x", "lastStatus": "ok"})
         self.assertEqual(res_idle["state"], "idle")
 
+    def test_update_ignores_stale_dead_pid_previous_state(self) -> None:
+        old_time = datetime(2026, 12, 31, 10, 0, 0, tzinfo=UTC)
+        new_time = datetime(2026, 12, 31, 10, 30, 0, tzinfo=UTC)
+        with tempfile.TemporaryDirectory() as tmp:
+            job_file = Path(tmp) / "active-job.json"
+            job_file.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "status": "running",
+                        "pid": 999999,
+                        "job": "old_dead_job",
+                        "stage": "old_stage",
+                        "substep": "old_sub",
+                        "route": "tunnel",
+                        "bytesDone": 1024,
+                        "bytesTotal": 2048,
+                        "message": "stale message",
+                        "startedAtUtc": old_time.isoformat(timespec="seconds"),
+                        "updatedAtUtc": old_time.isoformat(timespec="seconds"),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with mock.patch("src.common.job_status._is_pid_alive", return_value=False):
+                updated = js.update_active_job(
+                    job_file,
+                    stage="release",
+                    substep="git fetch",
+                    now_utc=new_time,
+                )
+            assert updated is not None
+            self.assertEqual(updated["startedAtUtc"], new_time.isoformat(timespec="seconds"))
+            self.assertEqual(updated["job"], "")
+            self.assertEqual(updated["route"], "")
+            self.assertIsNone(updated["bytesDone"])
+            self.assertIsNone(updated["bytesTotal"])
+            self.assertEqual(updated["message"], "")
+
     def test_format_eta(self) -> None:
         self.assertEqual(js.format_eta(None), "-")
         self.assertEqual(js.format_eta(42), "42s")
