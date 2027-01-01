@@ -105,7 +105,13 @@ def update_active_job(
             )
             ref_bjt = ref_utc.astimezone(BJT)
             prev = _read_active_job_unlocked(target)
-            is_prev_running = prev.get("status") == "running"
+            prev_pid = prev.get("pid")
+            prev_pid_alive = (
+                isinstance(prev_pid, int)
+                and not isinstance(prev_pid, bool)
+                and (prev_pid == os.getpid() or _is_pid_alive(prev_pid))
+            )
+            is_prev_running = prev.get("status") == "running" and prev_pid_alive
             started_utc = (
                 str(prev.get("startedAtUtc"))
                 if is_prev_running and prev.get("startedAtUtc")
@@ -115,10 +121,18 @@ def update_active_job(
                 "schemaVersion": 1,
                 "status": "running",
                 "pid": os.getpid(),
-                "job": job if job is not None else str(prev.get("job") or ""),
-                "stage": stage if stage is not None else str(prev.get("stage") or ""),
-                "substep": substep if substep is not None else str(prev.get("substep") or ""),
-                "route": route if route is not None else str(prev.get("route") or ""),
+                "job": job
+                if job is not None
+                else (str(prev.get("job") or "") if is_prev_running else ""),
+                "stage": stage
+                if stage is not None
+                else (str(prev.get("stage") or "") if is_prev_running else ""),
+                "substep": substep
+                if substep is not None
+                else (str(prev.get("substep") or "") if is_prev_running else ""),
+                "route": route
+                if route is not None
+                else (str(prev.get("route") or "") if is_prev_running else ""),
                 "bytesDone": bytes_done
                 if bytes_done is not None
                 else (prev.get("bytesDone") if is_prev_running else None),
@@ -134,7 +148,9 @@ def update_active_job(
                 "etaSec": round(eta_sec, 1)
                 if eta_sec is not None
                 else (prev.get("etaSec") if is_prev_running else None),
-                "message": message if message is not None else str(prev.get("message") or ""),
+                "message": message
+                if message is not None
+                else (str(prev.get("message") or "") if is_prev_running else ""),
                 "startedAtUtc": started_utc,
                 "updatedAtUtc": ref_utc.isoformat(timespec="seconds"),
                 "updatedAtBjt": ref_bjt.isoformat(timespec="seconds"),
