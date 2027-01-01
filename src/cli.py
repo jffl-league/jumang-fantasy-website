@@ -64,6 +64,10 @@ COMMANDS: dict[str, tuple[str, SubcommandHandler]] = {
         _lazy_handler("src.deploy.live"),
     ),
     "check": ("放行体检与离线逻辑自检（--self-test）", _lazy_handler("src.league.release_cli")),
+    "cleanup": (
+        "清理过期备份目录（_backup_sync/_backup_pbp）与旧 jffl-* 临时文件",
+        _lazy_handler("src.deploy.cleanup"),
+    ),
     "pack": ("生成腾讯云静态部署 zip 并执行凭据防泄露校验", _pack_handler),
     "deploy": ("一键部署静态站到腾讯云 EdgeOne Makers", _lazy_handler("src.deploy.edgeone")),
     "sync": ("串联全流程：fetch → build → pbp → long → pack/deploy", _lazy_handler("src.sync")),

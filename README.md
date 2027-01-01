@@ -15,7 +15,7 @@ Jumang_fantasy/
 ├── .github/workflows/ci.yml     PR / 分支质量门禁 CI（运行 npm run check:all）
 ├── config/                      双层业务配置（rules/common.json + leagues/*.json + league.json）
 ├── docs/OPS.md                  服务器运维、四轨调度与海外隧道代理手册
-├── scripts/ops/                 服务器运维脚本（deploy-prod / deploy-dev / sync-now / status）
+├── scripts/ops/                 服务器运维脚本（deploy-prod / deploy-dev / sync-now / status / setup-maintenance）
 ├── src/                         Python 核心包（统一入口：python -m src.cli <command>）
 │   ├── cli.py / sync.py         统一 CLI 与全流程编排器（fetch → build → pbp → atlas → long → deploy）
 │   ├── common/                  公共基础设施（config / io / time_fmt / network / http_tunnel / job_status / protocol / logging）
@@ -161,7 +161,6 @@ npm run check:all   # 全量门禁：Ruff + Pyright + ESLint + Prettier + tsc + 
 
 - [ ] **EdgeOne 域名源站切流**：待浏览器目视确认后在 EdgeOne 控制台切换域名源站至腾讯云实现无感升级。
 - [ ] **观察自动同步与隧道路由实测**：持续观察 `logs/network-route.jsonl`（切换 `JFFL_TUNNEL_PROXY` 后 2–3 天数据）、`nflverse` ETag 探针、子进程同步及 `prod.db` → `dev.db` 镜像运行。
-- [ ] **日志轮转与临时文件清理**：为 `pm2-*.log` 配置 `pm2-logrotate`（或系统 `logrotate`），定期清理 `/tmp/jffl-*` 历史临时脚本及过期备份目录。
 - [ ] **服务器安全与内存瘦身**：确认全员 SSH 公钥免密稳定后关闭 `PermitRootLogin` 与 `PasswordAuthentication`；确认无其他业务依赖后停用闲置 PostgreSQL 服务。
 - [ ] **通知与可选自动发版**：新增 `src/common/notify.py` 接入企业微信 / 飞书群机器人推送同步与告警结果；按需新增 `push prod` SSH 自动触发 `src.cli release` 工作流。
 
