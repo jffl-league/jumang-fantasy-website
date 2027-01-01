@@ -43,6 +43,9 @@
     await import('./center-views.js');
     await import('./center-list-model.js');
     await import('./center-list-render.js');
+    await import('./center-list-weekly.js');
+    await import('./center-list-compare.js');
+    await import('./center-list-board.js');
     await import('./center-list.js');
     centerListMod = root.JFFLAtlasCenterList || centerListMod;
     return centerListMod;

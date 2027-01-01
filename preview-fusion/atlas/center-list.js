@@ -37,6 +37,15 @@
   const weeklyMod =
     root.JFFLAtlasCenterWeekly ||
     (typeof require === 'function' ? require('./center-weekly.js') : null);
+  const weeklyCtrlMod =
+    root.JFFLAtlasCenterListWeekly ||
+    (typeof require === 'function' ? require('./center-list-weekly.js') : null);
+  const compareCtrlMod =
+    root.JFFLAtlasCenterListCompare ||
+    (typeof require === 'function' ? require('./center-list-compare.js') : null);
+  const boardCtrlMod =
+    root.JFFLAtlasCenterListBoard ||
+    (typeof require === 'function' ? require('./center-list-board.js') : null);
 
   const modelMod =
     root.JFFLAtlasCenterListModel ||
@@ -226,24 +235,32 @@
     let latestSnapshot = { status: 'idle', doc: null, error: null };
     let latestReference = { status: 'idle', doc: null, error: null };
     // WB-08：周分文档仅按需加载（首次进入含周字段视图时触发）；按 sig 缓存/丢弃旧响应。
-    let latestWeekly = {
-      status: 'idle',
-      doc: null,
-      error: null,
-      reason: '',
-      sig: '',
-      key: '',
+    const ctrl = {
+      latestWeekly: {
+        status: 'idle',
+        doc: null,
+        error: null,
+        reason: '',
+        sig: '',
+        key: '',
+      },
+      weeklyToken: 0,
+      weekDialogSavedBodyOverflow: null,
+      pendingWeekFocusSelector: '',
+      boardPrefsHydratedFor: '',
+      boardSig: '',
+      boardAutoJumpDone: false,
+      boardFilteredTotal: 0,
+      latestBoardEnriched: [],
+      compareColorSlots: {},
+      compareReturnView: null,
+      compareCtxInputs: null,
+      compareCtxValue: null,
+      savedBodyOverflow: null,
+      panelFocusPending: false,
     };
-    let weeklyToken = 0;
-    let weekDialogSavedBodyOverflow = null;
-    let pendingWeekFocusSelector = '';
     let baseModel = null;
     let baseDocRef = null;
-    let boardPrefsHydratedFor = '';
-    let boardSig = '';
-    let boardAutoJumpDone = false;
-    let boardFilteredTotal = 0;
-    let latestBoardEnriched = [];
     const injectedStorage = options.storage !== undefined ? options.storage : safeLocalStorage();
     const followStore = followMod ? followMod.createFollowStore(injectedStorage) : null;
     // WB-07：仅当显式传入 options.viewModule 时启用信息视图；旧调用与旧单测完全保持原列结构。
@@ -278,15 +295,85 @@
     let viewNamePressTimer = null;
     let viewNameSuppressClick = false;
     let viewNameTipFromFocus = false;
-    let compareColorSlots = {};
-    let compareReturnView = null;
-    let compareCtxInputs = null;
-    let compareCtxValue = null;
-    let savedBodyOverflow = null;
-    let panelFocusPending = false;
     let loadError = '';
     let byeCacheDoc = null;
     let byeCacheMap = {};
+    const ctrlCtx = {
+      ctrl,
+      doc,
+      rootEl,
+      refs,
+      uiState,
+      initial,
+      injectedStorage,
+      followStore,
+      viewMod,
+      viewEnabled,
+      weeklyMod,
+      compareMod,
+      boardMod,
+      snakeMod,
+      recapMod,
+      identity,
+      baseMod,
+      options,
+      esc,
+      SCOPE_ATLAS,
+      SCOPE_BASE,
+      SCOPE_BOARD,
+      SCOPE_RECAP,
+      SCOPE_RANK,
+      BOARD_SORT_KEYS,
+      BOARD_DEFAULT_SORT,
+      DEFAULT_SORT,
+      BASE_DEFAULT_SORT,
+      SNAPSHOT_PAGE,
+      defaultDirForScope,
+      normalizeScope,
+      leagueDisplayName,
+      weeksLabel,
+      normalizeDisplayRange,
+      normalizeBaseFilter,
+      normalizePositionsForScope,
+      normalizeText,
+      filterCenterRows,
+      sortCenterRows,
+      getLatestModel: () => latestModel,
+      getLatestBase: () => latestBase,
+      getLatestRecap: () => latestRecap,
+      getLatestReference: () => latestReference,
+      getBaseModel: () => baseModel,
+      getByeCacheMap: () => byeCacheMap,
+      getExpandedPosition: () => expandedPosition,
+      currentViewNeedsWeekly: () => currentViewNeedsWeekly(),
+      currentViewModel: () => currentViewModel(),
+      needsDst: () => needsDst(),
+      singlePosition: () => singlePosition(),
+      viewBoardAllowed: () => viewBoardAllowed(),
+      viewTableActive: () => viewTableActive(),
+      reconcileViewSort: () => reconcileViewSort(),
+      saveScrollPosition: () => saveScrollPosition(),
+      restoreScrollPosition: (p) => restoreScrollPosition(p),
+      referenceDisplayAllowed: (d) => referenceDisplayAllowed(d),
+      activeViewSortKeys: () => activeViewSortKeys(),
+      viewFieldIdForSortKey: (k) => viewFieldIdForSortKey(k),
+      viewProfileForRow: (r) => viewProfileForRow(r),
+      buildBoardDynamicView: (rows) => buildBoardDynamicView(rows),
+      applyScopeChange: (next) => applyScopeChange(next),
+      renderBoardScope: () => renderBoardScope(),
+      renderCompareTray: () => renderCompareTray(),
+      renderHighlightNote: (rows) => renderHighlightNote(rows),
+      renderPosTabs: (rows, counts) => renderPosTabs(rows, counts),
+      renderSources: () => renderSources(),
+      syncTeamOptions: (rows) => syncTeamOptions(rows),
+      updateClearButtons: (s) => updateClearButtons(s),
+      emit: () => emit(),
+      restore: (v) => restore(v),
+      render: () => render(),
+    };
+    const weeklyCtrl = weeklyCtrlMod.createWeeklyController(ctrlCtx);
+    const compareCtrl = compareCtrlMod.createCompareController(ctrlCtx);
+    const boardCtrl = boardCtrlMod.createBoardController(ctrlCtx);
     let teamSignature = '';
     let lastLeague = '';
     let searchTimer = null;
@@ -300,7 +387,7 @@
         if (viewEnabled && uiState.scope === SCOPE_ATLAS) {
           params.centerBase = uiState.baseFilter === 'all' ? '' : uiState.baseFilter;
           params.mode = uiState.sharedDraft ? 'draft' : 'season';
-          if (uiState.snakeDraftFromUrl || boardPrefsHydratedFor) {
+          if (uiState.snakeDraftFromUrl || ctrl.boardPrefsHydratedFor) {
             params.centerBoardN = String(uiState.snakeDraft.teams);
             params.centerBoardS = String(uiState.snakeDraft.slot);
             params.centerBoardRounds = String(uiState.snakeDraft.rounds);
@@ -540,157 +627,7 @@
         ['specialist', 'breakdown'].includes(currentViewModel().id)
       );
     }
-    function weeklySig() {
-      if (!latestModel) return '';
-      return [
-        latestModel.league || '',
-        latestModel.season ?? '',
-        latestModel.rulesState || '',
-        latestModel.rulesMode || '',
-        latestModel.rulesVersion || '',
-        needsDst() ? 'dst14' : 'personal',
-      ].join('|');
-    }
-
-    function weeklyRulesStatus() {
-      if (!latestModel) return { status: 'idle', reason: '名录尚未载入' };
-      if (latestModel.rulesState === 'ready') return null;
-      if (latestModel.rulesState === 'unavailable' || latestModel.rulesState === 'error') {
-        return {
-          status: 'unavailable',
-          reason: '当前联盟计分规则不可用：未计算周分（不套用默认规则），周字段显示 —',
-        };
-      }
-      return {
-        status: 'loading',
-        reason: '正在读取当前联盟计分规则，周分尚未加载（周字段暂显 —）…',
-      };
-    }
-
-    function weeklyDocUsable() {
-      return Boolean(
-        latestWeekly.status === 'ready' && latestWeekly.doc && latestWeekly.doc.ok !== false
-      );
-    }
-
-    function ensureWeeklyLoaded() {
-      if (!currentViewNeedsWeekly() || !latestModel) return;
-      const sig = weeklySig();
-      const pre = weeklyRulesStatus();
-      if (pre) {
-        if (latestWeekly.status !== pre.status || latestWeekly.sig !== sig) {
-          weeklyToken += 1;
-          latestWeekly = {
-            status: pre.status,
-            doc: null,
-            error: null,
-            reason: pre.reason,
-            sig,
-            key: '',
-          };
-        }
-        return;
-      }
-      if (latestWeekly.sig === sig && ['loading', 'ready', 'error'].includes(latestWeekly.status)) {
-        return;
-      }
-      if (typeof options.weeklyLoader !== 'function') {
-        latestWeekly = {
-          status: 'unavailable',
-          doc: null,
-          error: null,
-          reason: '周分加载器未接入（未配置批量周分数据源），周字段显示 —',
-          sig,
-          key: '',
-        };
-        return;
-      }
-      const token = ++weeklyToken;
-      const league = latestModel.league;
-      latestWeekly = { status: 'loading', doc: null, error: null, reason: '', sig, key: '' };
-      let promise;
-      try {
-        promise = Promise.resolve(
-          options.weeklyLoader({
-            dst: needsDst(),
-            league,
-            season: latestModel.season,
-            rulesState: latestModel.rulesState,
-            rulesMode: latestModel.rulesMode,
-            rulesVersion: latestModel.rulesVersion || '',
-            rulesSource: latestModel.rulesSource || '',
-            leagueName: latestModel.leagueName,
-            weeksReg: latestModel.weeksReg,
-          })
-        );
-      } catch (err) {
-        promise = Promise.reject(err);
-      }
-      promise.then(
-        (res) => {
-          if (token !== weeklyToken) return;
-          if (!latestModel || latestModel.league !== league) return;
-          const doc = res && Object.prototype.hasOwnProperty.call(res, 'doc') ? res.doc : res;
-          const key = res && res.key ? String(res.key) : '';
-          const errMsg = res && res.error ? String(res.error) : '';
-          if (!doc) {
-            latestWeekly = {
-              status: 'error',
-              doc: null,
-              error: new Error(errMsg || '周分文档为空'),
-              reason: errMsg || '周分文档为空',
-              sig,
-              key,
-            };
-          } else if (doc.ok === false) {
-            latestWeekly = {
-              status: 'ready',
-              doc,
-              error: null,
-              reason: doc.reason || '周分文档未计算',
-              sig,
-              key,
-            };
-          } else {
-            latestWeekly = { status: 'ready', doc, error: null, reason: '', sig, key };
-          }
-          render();
-        },
-        (err) => {
-          if (token !== weeklyToken) return;
-          if (!latestModel || latestModel.league !== league) return;
-          latestWeekly = {
-            status: 'error',
-            doc: null,
-            error: err || new Error('周分加载失败'),
-            reason: String(err?.message || err || '周分加载失败'),
-            sig,
-            key: '',
-          };
-          render();
-        }
-      );
-    }
-
-    function weeklyOptionsForRow(row) {
-      if (!currentViewNeedsWeekly()) return null;
-      const doc = latestWeekly.status === 'ready' ? latestWeekly.doc : null;
-      const usable = Boolean(doc && doc.ok !== false);
-      const teamRecord = usable && needsDst() ? doc.dst?.[row.espnId] : null;
-      const record =
-        teamRecord && teamRecord.team === row.team
-          ? teamRecord
-          : usable && weeklyMod
-            ? weeklyMod.findRecord(doc, row)
-            : null;
-      return {
-        status: latestWeekly.status,
-        doc,
-        record,
-        reason: latestWeekly.reason || (doc && doc.ok === false ? doc.reason : ''),
-      };
-    }
-
+    const { weeklyDocUsable, ensureWeeklyLoaded, weeklyOptionsForRow } = weeklyCtrl;
     function isViewFieldSortable(fieldId) {
       if (viewMod && typeof viewMod.isFieldSortable === 'function') {
         return viewMod.isFieldSortable(fieldId, viewBoardAllowed());
@@ -981,7 +918,7 @@
           : '未知';
       const base = `联盟：${leagueName} · 赛季：${seasonNum} · 数据截至：${atlasDst() ? 'W1–W14' : cutoff}`;
       if (currentViewNeedsWeekly()) {
-        const doc = weeklyDocUsable() ? latestWeekly.doc : null;
+        const doc = weeklyDocUsable() ? ctrl.latestWeekly.doc : null;
         const view = currentViewModel();
         const settled = doc && Array.isArray(doc.settledWeeks) ? doc.settledWeeks : null;
         const cutoffLabel = atlasDst()
@@ -993,7 +930,8 @@
           doc && doc.ok !== false
             ? doc.sourceLabel || 'Atlas 逐周分片 × 当前联盟计分规则'
             : 'Atlas 逐周分片 × 当前联盟计分规则';
-        const reason = !doc && latestWeekly.reason ? ` · 待就绪：${latestWeekly.reason}` : '';
+        const reason =
+          !doc && ctrl.latestWeekly.reason ? ` · 待就绪：${ctrl.latestWeekly.reason}` : '';
         return `${view?.name || '周分视图'} · ${base} · 统计截止：${cutoffLabel} · 来源：${source}${reason}`;
       }
       return base + (viewBoardAllowed() ? '' : ' · 参考榜未授权（榜单字段显 —）');
@@ -1286,248 +1224,7 @@
 
     // ===== WB-08 周分状态、周表明细弹窗 =====
 
-    function weeklyCaptionHtml() {
-      const doc = latestWeekly.doc;
-      if (!doc || doc.ok === false) return '';
-      const view = currentViewModel();
-      const leagueName = latestModel?.leagueName || latestModel?.league || '未知';
-      const seasonNum = latestModel?.season || viewMod.SEASON;
-      const settled = Array.isArray(doc.settledWeeks) ? doc.settledWeeks : [];
-      const cutoff = settled.length ? weeksLabel(settled) : '未知';
-      const rulesSource = doc.rulesSource ? `（规则来源：${doc.rulesSource}）` : '';
-      return (
-        `<p class="center-weekly-caption" data-weekly-caption="1">` +
-        `${esc(view?.name || '周分视图')} · 联盟：${esc(leagueName)} · ${esc(String(seasonNum))} 赛季 · ` +
-        `统计截止：${esc(cutoff)}（已结算 ${settled.length} 周）· 来源：${esc(doc.sourceLabel || 'Atlas 逐周分片 × 当前联盟计分规则')}${esc(rulesSource)}` +
-        '</p>'
-      );
-    }
-
-    function renderWeeklyStatus() {
-      const host = refs.weeklyStatus;
-      if (!host) return;
-      const needed = Boolean(viewEnabled && currentViewNeedsWeekly() && viewTableActive());
-      if (!needed) {
-        if (!host.hidden || host.innerHTML) {
-          host.hidden = true;
-          host.innerHTML = '';
-        }
-        return;
-      }
-      host.hidden = false;
-      const status = latestWeekly.status;
-      const doc = latestWeekly.doc;
-      let html = '';
-      if (status === 'ready' && doc && doc.ok !== false) {
-        html = needsDst()
-          ? '<p class="center-weekly-caption">' +
-            (doc.dst
-              ? 'ESPN 2026 · W1–W14 静态快照（不随周报更新） · 32 队各 13 场 · 按当前联盟重算 · 破坏传球仅计抄截，负档位计入扣分'
-              : 'D/ST 记录或规则不完整，暂无分项') +
-            '</p>'
-          : weeklyCaptionHtml();
-        const id = currentViewModel().id;
-        const notes = {
-          value:
-            '同位置当季得分比较 · VORP 按 ' +
-            uiState.snakeDraft.teams +
-            ' 队、每队 RB/WR/LB/DB 各 2 人，其他 1 人。第 ' +
-            uiState.snakeDraft.slot +
-            ' 顺位 · 选秀设置可调整。W13 ADP 为历史快照，未授权榜单的签位显示 —',
-          health:
-            '按当前球队已赛场次计算出勤，扣除轮空。未出场 0–1 场为低、2–4 场为中、5 场以上为高。非伤病预测，转队可能影响分母。W13 状态仅供回看。',
-          schedule:
-            '2026 同位置每场合计允许分 · 1 最易，32 最难。绿色 1–8，红色 25–32，灰色轮空或无评级。选周次查看主客场 · 开局 W1–4，季后赛 W15–17',
-        };
-        if (notes[id]) html += '<div class="analysis-key">' + esc(notes[id]) + '</div>';
-        if (id === 'breakdown' || id === 'specialist') {
-          const pos = singlePosition();
-          html += viewMod.analysisCaption(id, pos, pos === expandedPosition);
-        }
-        const anomalies =
-          (Number(doc.totals?.conflictEntries) || 0) + (Number(doc.totals?.duplicateEntries) || 0);
-        if (anomalies > 0) {
-          html += `<p class="center-weekly-note is-warn" data-weekly-note="1">周分去重：同周重复记录 ${esc(String(doc.totals.duplicateEntries || 0))} 条已去重，冲突记录 ${esc(String(doc.totals.conflictEntries || 0))} 条已隔离（不重复累加、不计入统计）。</p>`;
-        }
-      } else if (status === 'ready' && doc && doc.ok === false) {
-        html = `<p class="center-weekly-note is-error" data-weekly-note="1">周分未计算：${esc(doc.reason || '无可靠计分规则')}（周字段显示 —，不套用默认规则）</p>`;
-      } else if (status === 'error') {
-        html =
-          `<p class="center-weekly-note is-error" data-weekly-note="1">周分数据加载失败：${esc(latestWeekly.reason || '未知错误')}（周字段显示 —，不估算、不反推）` +
-          '<button type="button" class="button ghost center-weekly-retry" data-center-action="weekly-retry">重试加载周分</button></p>';
-      } else if (status === 'loading') {
-        html =
-          '<p class="center-weekly-note" data-weekly-note="1">正在按需加载 2026 周分数据（Atlas 8 个位置分片 × 当前联盟规则，仅首次进入周视图时请求）…</p>';
-      } else {
-        html = `<p class="center-weekly-note is-error" data-weekly-note="1">${esc(latestWeekly.reason || '周分数据尚未就绪，周字段显示 —')}</p>`;
-      }
-      host.innerHTML = html;
-    }
-
-    function lockWeekDialogBody() {
-      if (!doc.body || !doc.body.style) return;
-      if (weekDialogSavedBodyOverflow === null) {
-        weekDialogSavedBodyOverflow = doc.body.style.overflow || '';
-      }
-      doc.body.style.overflow = 'hidden';
-    }
-
-    function releaseWeekDialogBodyLock() {
-      if (weekDialogSavedBodyOverflow !== null && doc.body && doc.body.style) {
-        doc.body.style.overflow = weekDialogSavedBodyOverflow;
-        weekDialogSavedBodyOverflow = null;
-      }
-    }
-
-    function weekDialogSourceLine() {
-      const doc = latestWeekly.doc;
-      const leagueName = latestModel?.leagueName || latestModel?.league || '';
-      const base = `Atlas 逐周分片 × ${leagueName || '当前联盟'}计分规则`;
-      return doc && doc.rulesSource ? `${base}（规则来源：${doc.rulesSource}）` : base;
-    }
-
-    function renderWeekDialog() {
-      const host = refs.weekDialog;
-      if (!host) return;
-      if (!uiState.weekDialog || !weeklyMod || !weeklyDocUsable()) {
-        if (!host.hidden || host.innerHTML) {
-          host.hidden = true;
-          host.innerHTML = '';
-        }
-        releaseWeekDialogBodyLock();
-        return;
-      }
-      const doc = latestWeekly.doc;
-      const record = doc.byKey ? doc.byKey[uiState.weekDialog.key] : null;
-      if (!record) {
-        uiState.weekDialog = null;
-        host.hidden = true;
-        host.innerHTML = '';
-        releaseWeekDialogBodyLock();
-        return;
-      }
-      const body = weeklyMod.renderWeekDialogHtml(record, {
-        zoom: uiState.weekDialog.zoom,
-        season: latestModel?.season || viewMod.SEASON,
-        docSeason: doc.season,
-        sourceLine: weekDialogSourceLine(),
-        settledWeeks: doc.settledWeeks || [],
-      });
-      host.hidden = false;
-      host.innerHTML = body;
-      lockWeekDialogBody();
-      const focusSel = pendingWeekFocusSelector || '[data-center-action="weekly-close"]';
-      pendingWeekFocusSelector = '';
-      if (typeof host.querySelector === 'function') {
-        const target =
-          host.querySelector(focusSel) || host.querySelector('[data-center-action="weekly-close"]');
-        if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
-      }
-    }
-
-    function openWeekDialog(key) {
-      if (!weeklyMod || !refs.weekDialog || !weeklyDocUsable()) return;
-      const doc = latestWeekly.doc;
-      const record = doc.byKey ? doc.byKey[String(key || '')] : null;
-      if (!record) return;
-      const pos = saveScrollPosition();
-      uiState.weekDialog = {
-        key: record.key,
-        zoom: 1,
-        scroll: pos,
-        returnFocusKey: record.key,
-      };
-      pendingWeekFocusSelector = '';
-      renderWeekDialog();
-    }
-
-    function closeWeekDialog(restoreFocus = true, skipScroll = false) {
-      const dlg = uiState.weekDialog;
-      if (!dlg) {
-        releaseWeekDialogBodyLock();
-        return;
-      }
-      uiState.weekDialog = null;
-      pendingWeekFocusSelector = '';
-      releaseWeekDialogBodyLock();
-      if (refs.weekDialog) {
-        refs.weekDialog.hidden = true;
-        refs.weekDialog.innerHTML = '';
-      }
-      if (skipScroll) return;
-      restoreScrollPosition(dlg.scroll);
-      if (restoreFocus && rootEl && typeof rootEl.querySelector === 'function') {
-        const safeKey = String(dlg.returnFocusKey || '').replace(/["\\]/g, '');
-        const trigger = rootEl.querySelector(
-          `[data-center-action="weekly-open"][data-center-player-key="${safeKey}"]`
-        );
-        if (trigger && typeof trigger.focus === 'function') {
-          trigger.focus({ preventScroll: true });
-        }
-      }
-    }
-
-    function handleWeekClick(action, hit) {
-      if (action === 'weekly-open') {
-        openWeekDialog(String(hit.getAttribute('data-center-player-key') || ''));
-        return true;
-      }
-      if (action === 'weekly-close' || action === 'weekly-backdrop') {
-        closeWeekDialog(true);
-        return true;
-      }
-      if (
-        action === 'weekly-zoom-in' ||
-        action === 'weekly-zoom-out' ||
-        action === 'weekly-zoom-reset'
-      ) {
-        if (!uiState.weekDialog) return true;
-        const steps = [1, 1.5, 2, 2.5];
-        const cur = steps.includes(uiState.weekDialog.zoom) ? uiState.weekDialog.zoom : 1;
-        const idx = steps.indexOf(cur);
-        const next =
-          action === 'weekly-zoom-in'
-            ? steps[Math.min(steps.length - 1, idx + 1)]
-            : action === 'weekly-zoom-out'
-              ? steps[Math.max(0, idx - 1)]
-              : 1;
-        let prevLeft = 0;
-        const oldScroll =
-          refs.weekDialog && typeof refs.weekDialog.querySelector === 'function'
-            ? refs.weekDialog.querySelector('[data-week-chart-scroll="1"]')
-            : null;
-        if (oldScroll && Number.isFinite(Number(oldScroll.scrollLeft))) {
-          prevLeft = Number(oldScroll.scrollLeft);
-        }
-        uiState.weekDialog.zoom = next;
-        pendingWeekFocusSelector =
-          (action === 'weekly-zoom-in' && next >= 2.5) ||
-          (action === 'weekly-zoom-out' && next <= 1)
-            ? '[data-center-action="weekly-zoom-reset"]'
-            : `[data-center-action="${action}"]`;
-        renderWeekDialog();
-        const newScroll =
-          refs.weekDialog && typeof refs.weekDialog.querySelector === 'function'
-            ? refs.weekDialog.querySelector('[data-week-chart-scroll="1"]')
-            : null;
-        if (newScroll && prevLeft > 0) {
-          try {
-            newScroll.scrollLeft = prevLeft;
-          } catch (_err) {
-            // 忽略测试桩只读 scrollLeft
-          }
-        }
-        return true;
-      }
-      if (action === 'weekly-retry') {
-        weeklyToken += 1;
-        latestWeekly = { status: 'idle', doc: null, error: null, reason: '', sig: '', key: '' };
-        render();
-        return true;
-      }
-      return false;
-    }
-
+    const { renderWeeklyStatus, closeWeekDialog, handleWeekClick } = weeklyCtrl;
     function afterActiveViewChanged(emitParams = true) {
       reconcileViewSort();
       uiState.viewMenuOpen = false;
@@ -1920,7 +1617,7 @@
     function centerLookup() {
       const map = baseLookup();
       if (boardCompareAllowed()) {
-        for (const row of latestBoardEnriched) {
+        for (const row of ctrl.latestBoardEnriched) {
           map[row.playerKey] = {
             name: row.name,
             position: row.positionLabel,
@@ -2000,370 +1697,16 @@
       return map;
     }
 
-    function boardCompareAllowed() {
-      const doc = latestReference.status === 'ready' ? latestReference.doc : null;
-      return Boolean(uiState.scope === SCOPE_BOARD && referenceDisplayAllowed(doc));
-    }
-
-    function getCompareContext() {
-      if (!compareMod) return null;
-      const boardAllowed = boardCompareAllowed();
-      const inputs = [
-        latestModel,
-        baseModel,
-        latestReference.doc,
-        latestReference.status,
-        boardAllowed,
-        uiState.boardRange,
-        byeCacheMap,
-        latestRecap.doc,
-        latestModel ? latestModel.league : '',
-        latestModel ? latestModel.rulesState : '',
-        uiState.snakeDraft,
-      ];
-      if (
-        compareCtxInputs &&
-        compareCtxValue &&
-        inputs.length === compareCtxInputs.length &&
-        inputs.every((v, i) => v === compareCtxInputs[i])
-      ) {
-        return compareCtxValue;
-      }
-      const atlasRows = latestModel && Array.isArray(latestModel.rows) ? latestModel.rows : [];
-      const baseRows = baseModel && Array.isArray(baseModel.rows) ? baseModel.rows : [];
-      const atlasByEspn = {};
-      for (const row of atlasRows) if (row && row.espnId) atlasByEspn[String(row.espnId)] = row;
-      const baseByEspn = {};
-      for (const row of baseRows) {
-        if (row && row.espnId && !baseByEspn[String(row.espnId)]) {
-          baseByEspn[String(row.espnId)] = row;
-        }
-      }
-      const boardRows =
-        boardAllowed && boardMod && latestReference.doc
-          ? boardMod.enrichRows(latestReference.doc, {
-              atlasByEspn,
-              baseByEspn,
-              byeMap: byeCacheMap,
-            })
-          : [];
-      const recapEvents = [];
-      const recapLeagues =
-        latestRecap.status === 'ready' && latestRecap.doc && latestRecap.doc.leagues
-          ? latestRecap.doc.leagues
-          : {};
-      for (const slug of Object.keys(recapLeagues)) {
-        const events = recapLeagues[slug] && recapLeagues[slug].events;
-        if (Array.isArray(events)) {
-          for (const ev of events) recapEvents.push(ev);
-        }
-      }
-      compareCtxInputs = inputs;
-      compareCtxValue = compareMod.buildCompareContext({
-        atlasRows,
-        baseRows,
-        boardRows,
-        boardAllowed,
-        recapEvents,
-        byeMap: byeCacheMap,
-        rangeLimit: boardMod ? boardMod.normalizeBoardRange(uiState.boardRange) : 400,
-        snake: uiState.snakeDraft,
-        meta: {
-          league: latestModel ? latestModel.league : '',
-          leagueName: latestModel ? latestModel.leagueName || latestModel.league : '',
-          season:
-            (latestModel && latestModel.season) ||
-            (baseModel && baseModel.meta && baseModel.meta.season) ||
-            null,
-          weeksLabel: weeksLabel((latestModel && latestModel.weeksReg) || []),
-          rulesReady: Boolean(latestModel && latestModel.rulesState === 'ready'),
-        },
-      });
-      return compareCtxValue;
-    }
-
-    function canonicalCompareKeyOf(row) {
-      if (!row) return '';
-      const base =
-        compareMod && typeof compareMod.canonicalKeyFor === 'function'
-          ? compareMod.canonicalKeyFor(row)
-          : row.espnId
-            ? `espn:${row.espnId}`
-            : String(row.playerKey || row.id || '').trim();
-      const ctx = getCompareContext();
-      if (ctx && compareMod) {
-        const viaAlias =
-          (row.playerKey && compareMod.resolveAlias(row.playerKey, ctx)) ||
-          (row.id && compareMod.resolveAlias(row.id, ctx)) ||
-          base;
-        if (ctx.profilesByKey && ctx.profilesByKey[viaAlias]) return viaAlias;
-      }
-      return compareMod && ctx ? compareMod.resolveAlias(base, ctx) || base : base;
-    }
-
-    function canonicalCompareKey(rawKey) {
-      const text = String(rawKey ?? '').trim();
-      if (!text) return '';
-      const ctx = getCompareContext();
-      return compareMod && ctx ? compareMod.resolveAlias(text, ctx) || text : text;
-    }
-
-    function isComparedCanonical(rowOrKey) {
-      if (!followStore) return false;
-      const canonical =
-        typeof rowOrKey === 'string'
-          ? canonicalCompareKey(rowOrKey)
-          : canonicalCompareKeyOf(rowOrKey);
-      const raw =
-        typeof rowOrKey === 'string'
-          ? rowOrKey.trim()
-          : String(rowOrKey.playerKey || rowOrKey.id || '').trim();
-      const ctx = getCompareContext();
-      return followStore
-        .compares()
-        .some(
-          (k) =>
-            k === canonical ||
-            k === raw ||
-            (compareMod && ctx && compareMod.resolveAlias(k, ctx) === canonical)
-        );
-    }
-
-    function reconcileCompareStore() {
-      const keys = followStore ? followStore.compares() : [];
-      const ready = Boolean(
-        latestModel && baseModel && latestBase.status === 'ready' && compareMod
-      );
-      const ctx = getCompareContext();
-      if (!compareMod || !followStore) {
-        return { keys, displayKeys: keys, changed: false, removedCount: 0, pending: true };
-      }
-      const res = compareMod.reconcileCompareList(keys, ctx, { ready });
-      if (!res.pending && res.changed) {
-        followStore.clearCompare();
-        for (const key of res.keys) {
-          const p = ctx && ctx.profilesByKey ? ctx.profilesByKey[key] : null;
-          followStore.toggleCompare(key, p ? { name: p.name, position: p.pos } : undefined);
-        }
-        if (res.removedCount > 0) {
-          uiState.compareNotice = `已清理 ${res.removedCount} 个在当前可展示名单中失效或不可用的历史对比项（被筛选隐藏的球员不会清理）。`;
-        }
-      }
-      return res;
-    }
-
-    function syncCompareBodyLock(lock) {
-      if (!doc.body || !doc.body.style) return;
-      if (lock) {
-        if (savedBodyOverflow === null) savedBodyOverflow = doc.body.style.overflow || '';
-        doc.body.style.overflow = 'hidden';
-      } else if (savedBodyOverflow !== null) {
-        doc.body.style.overflow = savedBodyOverflow;
-        savedBodyOverflow = null;
-      }
-    }
-
-    function syncCompareTraySpacing() {
-      const active = Boolean(uiState.compareOpen);
-      for (const elNode of [rootEl, doc.body]) {
-        if (!elNode || !elNode.classList) continue;
-        if (active && typeof elNode.classList.add === 'function')
-          elNode.classList.add('has-center-compare-tray');
-        else if (!active && typeof elNode.classList.remove === 'function')
-          elNode.classList.remove('has-center-compare-tray');
-      }
-      if (rootEl.style && typeof rootEl.style.setProperty === 'function') {
-        const h =
-          active && refs.compareTray && !refs.compareTray.hidden
-            ? Number(refs.compareTray.offsetHeight) || 92
-            : 0;
-        rootEl.style.setProperty('--center-cmp-tray-space', `${Math.round(h) + 28}px`);
-        if (doc.body && doc.body.style && typeof doc.body.style.setProperty === 'function') {
-          doc.body.style.setProperty('--center-cmp-tray-space', `${Math.round(h) + 28}px`);
-        }
-      }
-    }
-
-    function renderComparePanel(prebuiltModel) {
-      const host = refs.comparePanel;
-      if (!compareMod) {
-        if (host) {
-          host.hidden = true;
-          host.innerHTML = '';
-        }
-        syncCompareBodyLock(false);
-        return;
-      }
-      if (!uiState.comparePanelOpen) {
-        if (host) {
-          host.hidden = true;
-          host.innerHTML = '';
-        }
-        syncCompareBodyLock(false);
-        panelFocusPending = false;
-        return;
-      }
-      const res = reconcileCompareStore();
-      const ctx = getCompareContext();
-      const model =
-        prebuiltModel && prebuiltModel.count === res.keys.length
-          ? prebuiltModel
-          : compareMod.buildComparisonModel(res.keys, ctx, compareColorSlots);
-      compareColorSlots = model.colorSlots || compareColorSlots;
-      if (host) {
-        host.hidden = false;
-        host.innerHTML = compareMod.renderComparePanel(model, {
-          notice: uiState.compareNotice,
-        });
-        if (panelFocusPending && typeof host.querySelector === 'function') {
-          const closeBtn = host.querySelector('.center-cmp-close');
-          if (closeBtn && typeof closeBtn.focus === 'function')
-            closeBtn.focus({ preventScroll: true });
-        }
-      }
-      panelFocusPending = false;
-      syncCompareBodyLock(true);
-    }
-
-    function focusTriggerSelector(hit) {
-      if (!hit || typeof hit.getAttribute !== 'function') return '#center-compare-toggle';
-      const action = hit.getAttribute('data-center-action');
-      if (!action) return '#center-compare-toggle';
-      const escAttr = (v) => String(v ?? '').replace(/[\\"]/g, (ch) => `\\${ch}`);
-      const baseKey = hit.getAttribute('data-base-key');
-      if (baseKey) {
-        return `[data-center-action="${escAttr(action)}"][data-base-key="${escAttr(baseKey)}"]`;
-      }
-      return `[data-center-action="${escAttr(action)}"]`;
-    }
-
-    function instantScrollTop(y) {
-      if (typeof root.scrollTo !== 'function') return;
-      const top = Math.max(0, Number(y) || 0);
-      try {
-        root.scrollTo({ top, left: 0, behavior: 'instant' });
-      } catch (_err) {
-        root.scrollTo(0, top);
-      }
-    }
-
-    function openComparePanel(trigger) {
-      if (!compareMod || !uiState.compareOpen) uiState.compareOpen = true;
-      const res = reconcileCompareStore();
-      if (res.keys.length < 2) {
-        uiState.compareNotice = `还需选择 ${Math.max(0, 2 - res.keys.length)} 人才能开始比较`;
-        render();
-        return;
-      }
-      compareReturnView = {
-        scrollY: Number(root.scrollY) || 0,
-        selector: focusTriggerSelector(trigger),
-        focusEl: doc.activeElement || null,
-      };
-      uiState.comparePanelOpen = true;
-      uiState.compareNotice = '';
-      panelFocusPending = true;
-      render();
-    }
-
-    function closeComparePanel(opts = {}) {
-      const saved = compareReturnView;
-      compareReturnView = null;
-      uiState.comparePanelOpen = false;
-      if (opts.toSelect) uiState.compareOpen = true;
-      render();
-      const y = saved && Number.isFinite(saved.scrollY) ? saved.scrollY : Number(root.scrollY) || 0;
-      instantScrollTop(y);
-      let target = null;
-      if (saved && saved.selector && typeof doc.querySelector === 'function') {
-        target = doc.querySelector(saved.selector);
-      }
-      if (!target && saved && saved.focusEl && typeof saved.focusEl.focus === 'function') {
-        target = saved.focusEl.isConnected === false ? null : saved.focusEl;
-      }
-      if (!target)
-        target =
-          refs.compareToggle ||
-          (typeof doc.querySelector === 'function'
-            ? doc.querySelector('#center-compare-toggle')
-            : null);
-      if (target && typeof target.focus === 'function') {
-        try {
-          target.focus({ preventScroll: true });
-        } catch (_err) {
-          target.focus();
-        }
-      }
-      instantScrollTop(y);
-    }
-
-    function handleCompareToggleAction(keyRaw, info, opts = {}) {
-      if (!followStore || !keyRaw) return;
-      const canonical = canonicalCompareKey(keyRaw) || String(keyRaw).trim();
-      const wasCompared = isComparedCanonical(canonical);
-      if (opts.forceRemove && !wasCompared) {
-        render();
-        return;
-      }
-      const result = followStore.toggleCompare(canonical, info);
-      if (!wasCompared && result.limitReached) {
-        if (opts.hit && 'checked' in opts.hit) opts.hit.checked = false;
-        uiState.compareNotice =
-          '最多对比 4 人，请先移出一名球员（第 5 个勾选已立即取消，原前 4 人不变）';
-      } else {
-        uiState.compareNotice = wasCompared ? '已移出对比' : '已加入对比';
-      }
-      render();
-    }
-
-    function renderCompareTray() {
-      const host = refs.compareTray;
-      const res = reconcileCompareStore();
-      const count = res.keys.length;
-      if (refs.compareToggle) {
-        refs.compareToggle.textContent = uiState.compareOpen
-          ? `退出选人（${count}/4）`
-          : `多人对比${count ? `（${count}/4）` : ''}`;
-        refs.compareToggle.setAttribute('aria-expanded', uiState.compareOpen ? 'true' : 'false');
-        refs.compareToggle.setAttribute('aria-pressed', uiState.compareOpen ? 'true' : 'false');
-      }
-      if (host) {
-        if (!uiState.compareOpen) {
-          host.hidden = true;
-          host.innerHTML = '';
-        } else if (compareMod) {
-          host.hidden = false;
-          const ctx = getCompareContext();
-          const fullModel = compareMod.buildComparisonModel(res.keys, ctx, compareColorSlots);
-          compareColorSlots = fullModel.colorSlots || compareColorSlots;
-          const itemByKey = {};
-          for (const it of fullModel.items) itemByKey[it.key] = it;
-          const trayItems = res.keys.map((key, idx) => {
-            if (itemByKey[key]) return itemByKey[key];
-            return {
-              key,
-              name: res.pending ? '身份核对中…' : '未载入球员',
-              pos: '—',
-              color: compareMod.COMPARE_PALETTE[idx % compareMod.COMPARE_PALETTE.length],
-            };
-          });
-          host.innerHTML = compareMod.renderCandidateTray({
-            items: trayItems,
-            limit: compareMod.MAX_COMPARE,
-            notice: uiState.compareNotice,
-          });
-          renderComparePanel(fullModel);
-          syncCompareTraySpacing();
-          return;
-        } else {
-          host.hidden = true;
-          host.innerHTML = '';
-        }
-      }
-      renderComparePanel();
-      syncCompareTraySpacing();
-    }
-
+    const {
+      boardCompareAllowed,
+      canonicalCompareKeyOf,
+      isComparedCanonical,
+      reconcileCompareStore,
+      openComparePanel,
+      closeComparePanel,
+      handleCompareToggleAction,
+      renderCompareTray,
+    } = compareCtrl;
     function renderPanelScope(scope) {
       if (refs.tableWrap) refs.tableWrap.hidden = true;
       if (scope === SCOPE_BOARD) {
@@ -2493,749 +1836,16 @@
       renderCompareTray();
     }
 
-    function boardSeasonValue() {
-      return Number(latestModel?.season) || 2026;
-    }
-
-    function boardLeagueKey() {
-      return String(latestModel?.league || uiState.league || 'elite');
-    }
-
-    function persistBoardPrefs() {
-      if (!snakeMod) return false;
-      const store = injectedStorage;
-      const ok = snakeMod.savePrefs(
-        store,
-        boardSeasonValue(),
-        boardLeagueKey(),
-        uiState.snakeDraft,
-        uiState.draftSettingsOpen
-      );
-      return ok;
-    }
-
-    function hydrateBoardPrefs() {
-      if (!snakeMod) return;
-      const key = `${boardSeasonValue()}|${boardLeagueKey()}`;
-      if (boardPrefsHydratedFor === key) return;
-      const store = injectedStorage;
-      const prefs = snakeMod.loadPrefs(store, boardSeasonValue(), boardLeagueKey());
-      if (!uiState.snakeDraftFromUrl) {
-        uiState.snakeDraft = prefs.settings;
-      }
-      uiState.draftSettingsOpen = uiState.sharedDraft || prefs.settingsOpen;
-      boardPrefsHydratedFor = key;
-    }
-
-    function buildBoardModel() {
-      if (!boardMod) return null;
-      const atlasByEspn = {};
-      const rows = latestModel && Array.isArray(latestModel.rows) ? latestModel.rows : [];
-      for (const row of rows) {
-        if (row.espnId) atlasByEspn[String(row.espnId)] = row;
-      }
-      const baseByEspn = {};
-      if (baseModel && Array.isArray(baseModel.rows)) {
-        for (const row of baseModel.rows) {
-          if (row.espnId && !baseByEspn[String(row.espnId)]) baseByEspn[String(row.espnId)] = row;
-        }
-      }
-      const doc = latestReference.status === 'ready' ? latestReference.doc : null;
-      const enriched = doc
-        ? boardMod.enrichRows(doc, { atlasByEspn, baseByEspn, byeMap: byeCacheMap })
-        : [];
-      latestBoardEnriched = enriched;
-      let view = boardMod.buildBoardView(enriched, {
-        range: uiState.boardRange,
-        positions: uiState.positions,
-        team: uiState.team,
-        query: uiState.query,
-        refRound: uiState.boardRefRound,
-        byeWeek: uiState.boardByeWeek,
-        followOnly: uiState.boardFollowOnly,
-        followKeys: followStore ? followStore.follows() : [],
-        sortKey: uiState.sortKey,
-        sortDir: uiState.sortDir,
-        snake: uiState.snakeDraft,
-      });
-      // WB-07：非综合信息视图下，非 rank/total 的动态排序键按原值重排 view.rows；
-      // view.sortKey 保持原字段键以触发 computePickMarkers 非 rank 排序隐藏签位线。
-      const boardDynActive =
-        viewEnabled && uiState.scope === SCOPE_BOARD && currentViewModel().id !== 'general';
-      if (
-        boardDynActive &&
-        uiState.sortKey !== 'rank' &&
-        uiState.sortKey !== 'total' &&
-        activeViewSortKeys().includes(uiState.sortKey)
-      ) {
-        const fid = viewFieldIdForSortKey(uiState.sortKey);
-        if (fid) {
-          view = {
-            ...view,
-            rows: viewMod.sortRowsByViewField(
-              view.rows,
-              fid,
-              { dir: uiState.sortDir },
-              (row) => viewProfileForRow(row),
-              { boardAllowed: viewBoardAllowed(), snake: uiState.snakeDraft }
-            ),
-            sortKey: uiState.sortKey,
-          };
-        }
-      }
-      const markers =
-        snakeMod && referenceDisplayAllowed(doc)
-          ? snakeMod.computePickMarkers(view.rows, uiState.snakeDraft, {
-              sortKey: view.sortKey,
-              sortDir: view.sortDir,
-              rangeLimit: view.rangeLimit,
-            })
-          : {
-              active: false,
-              reason: 'unavailable',
-              dir: 1,
-              byIndex: new Map(),
-              positions: new Map(),
-              exactRanks: new Set(),
-              count: 0,
-            };
-      const rail = snakeMod
-        ? snakeMod.buildPickRail(uiState.snakeDraft, view.rangeLimit)
-        : { buttons: [], rangeLimit: view.rangeLimit, enabledCount: 0, disabledCount: 0 };
-      return { view, markers, rail, enriched };
-    }
-
-    function switchShared(draft) {
-      if (uiState.scope !== SCOPE_ATLAS) applyScopeChange(SCOPE_ATLAS);
-      uiState.sharedDraft = draft;
-      uiState.sortKey = 'rank';
-      uiState.sortDir = 'asc';
-      uiState.boardNotice = '';
-      uiState.conflictAction = null;
-      if (draft) {
-        hydrateBoardPrefs();
-        uiState.draftSettingsOpen = true;
-      }
-      emit();
-      render();
-      options.onScopeChange?.(SCOPE_ATLAS);
-    }
-    let sharedMarkers = null;
-    function draftLimit() {
-      return uiState.boardRange === 500 || uiState.boardRange === 'all' ? 500 : 400;
-    }
-    function draftRows(rows) {
-      hydrateBoardPrefs();
-      const authorized = viewBoardAllowed();
-      const byId = new Map();
-      if (authorized)
-        for (const r of latestReference.doc.rows || []) {
-          if (
-            r.espnId &&
-            Number.isInteger(r.displayRank) &&
-            r.displayRank > 0 &&
-            r.displayRank <= draftLimit()
-          )
-            byId.set(String(r.espnId), r.displayRank);
-        }
-      return rows.map((r) => {
-        const k = byId.get(String(r.espnId)) ?? null;
-        return { ...r, rank: k, displayRank: k };
-      });
-    }
-    function draftTools(rows) {
-      const maximum = viewBoardAllowed()
-        ? Math.max(400, ...(latestReference.doc.rows || []).map((r) => Number(r.displayRank) || 0))
-        : 400;
-      const size = Math.min(draftLimit(), maximum);
-      const eligible = rows.filter((r) => r.displayRank != null);
-      const ordered = uiState.sortKey === 'rank' && uiState.sortDir === 'asc';
-      sharedMarkers =
-        ordered && snakeMod && eligible.length
-          ? snakeMod.computePickMarkers(eligible, uiState.snakeDraft, {
-              sortKey: 'rank',
-              sortDir: 'asc',
-              rangeLimit: size,
-            })
-          : null;
-      if (refs.draftSetup && boardMod && snakeMod) {
-        refs.draftSetup.hidden = false;
-        const choices =
-          maximum > 400
-            ? '<div class="center-board-ranges" role="group" aria-label="选秀排名范围">' +
-              [400, 500]
-                .map(
-                  (n) =>
-                    `<button type="button" class="atlas-sub-pill center-range-pill" data-board-action="board-range" data-board-range="${n}" aria-pressed="${draftLimit() === n}">前 ${n}</button>`
-                )
-                .join('') +
-              '</div>'
-            : '';
-        refs.draftSetup.innerHTML =
-          choices +
-          boardMod.renderRailAndSettings({
-            snake: uiState.snakeDraft,
-            settingsOpen: uiState.draftSettingsOpen,
-            snakeError: uiState.snakeError,
-            rail: snakeMod.buildPickRail(uiState.snakeDraft, size),
-            boardNotice:
-              uiState.boardNotice ||
-              (!viewBoardAllowed()
-                ? '参考榜未就绪，选秀排名和签位线暂不可用'
-                : !ordered
-                  ? '点击选秀模式恢复选秀顺序和签位线'
-                  : ''),
-          });
-      }
-      if (refs.summary)
-        refs.summary.textContent =
-          leagueDisplayName(latestModel) +
-          ' · 2026 选秀 · ' +
-          rows.length +
-          ' 项 · ' +
-          (viewBoardAllowed()
-            ? '历史参考榜匹配 ' + eligible.length + ' 项，未匹配保留原名单并显示 —'
-            : '暂无授权参考榜，排名显示 —');
-    }
-    function pickLine(i, colspan) {
-      return (sharedMarkers?.byIndex.get(i) || [])
-        .map(
-          (m) =>
-            `<tr class="center-board-pick-line myPick" id="${esc(m.id)}"><td colspan="${colspan}"><div class="center-board-pick-line-inner"><b>${esc(m.label)}</b>${m.exact ? '' : '<i>当前名单未显示该签位</i>'}</div></td></tr>`
-        )
-        .join('');
-    }
-    function renderBoardScope() {
-      hydrateBoardPrefs();
-      const setupHost = refs.draftSetup;
-      const panelHost = refs.recapPanel;
-      const built = buildBoardModel();
-      if (!boardMod || !built) {
-        if (setupHost) {
-          setupHost.hidden = true;
-          setupHost.innerHTML = '';
-        }
-        if (panelHost) {
-          panelHost.hidden = false;
-          panelHost.innerHTML =
-            '<p class="center-recap-empty">2026 选秀历史参考榜组件未能加载，请刷新重试。</p>';
-        }
-        return;
-      }
-      const { view, markers, rail } = built;
-      const sig = [
-        boardLeagueKey(),
-        uiState.query,
-        uiState.positions.join(','),
-        uiState.team,
-        uiState.sortKey,
-        uiState.sortDir,
-        uiState.boardRange,
-        uiState.boardRefRound,
-        uiState.boardByeWeek,
-        uiState.boardFollowOnly,
-      ].join('|');
-      if (sig !== boardSig) {
-        boardSig = sig;
-        uiState.boardLimit = boardMod.BOARD_PAGE;
-      }
-      boardFilteredTotal = view.rows.length;
-      const limit = Math.max(
-        boardMod.BOARD_PAGE,
-        Math.min(
-          uiState.boardLimit || boardMod.BOARD_PAGE,
-          Math.max(view.rows.length, boardMod.BOARD_PAGE)
-        )
-      );
-      const visibleRows = view.rows.slice(0, limit);
-      const detailBase =
-        latestBoardEnriched.find((r) => r.espnId === uiState.boardDetailEspn) || null;
-      const detailRow = detailBase
-        ? {
-            ...detailBase,
-            refRound: snakeMod
-              ? snakeMod.roundAt(
-                  detailBase.displayRank,
-                  uiState.snakeDraft.teams,
-                  uiState.snakeDraft.rounds
-                )
-              : null,
-            refRoundLabel: (() => {
-              const r = snakeMod
-                ? snakeMod.roundAt(
-                    detailBase.displayRank,
-                    uiState.snakeDraft.teams,
-                    uiState.snakeDraft.rounds
-                  )
-                : null;
-              return r === null ? '轮外' : `R${r}`;
-            })(),
-          }
-        : null;
-      if (setupHost) {
-        setupHost.hidden = false;
-        setupHost.innerHTML =
-          latestReference.doc && referenceDisplayAllowed(latestReference.doc)
-            ? boardMod.renderRailAndSettings({
-                snake: uiState.snakeDraft,
-                settingsOpen: uiState.draftSettingsOpen,
-                snakeError: uiState.snakeError,
-                rail,
-                boardNotice: uiState.boardNotice,
-                conflictAction: uiState.conflictAction,
-              })
-            : '';
-      }
-      const prevBoardWrap =
-        typeof rootEl.querySelector === 'function'
-          ? rootEl.querySelector('.center-board-wrap')
-          : null;
-      const prevBoardScrollLeft =
-        prevBoardWrap && Number.isFinite(Number(prevBoardWrap.scrollLeft))
-          ? Number(prevBoardWrap.scrollLeft)
-          : null;
-      if (panelHost) {
-        panelHost.hidden = false;
-        panelHost.innerHTML = boardMod.renderBoardPanel({
-          status: latestReference.status,
-          doc: latestReference.doc,
-          error: latestReference.error,
-          view,
-          visibleRows,
-          markers,
-          rail,
-          snake: uiState.snakeDraft,
-          settingsOpen: uiState.draftSettingsOpen,
-          snakeError: uiState.snakeError,
-          boardNotice: uiState.boardNotice,
-          conflictAction: uiState.conflictAction,
-          focusedRound: uiState.focusedBoardRound,
-          focusedPick: uiState.focusedBoardPick,
-          detailRow,
-          compareOpen: uiState.compareOpen,
-          followList: followStore ? followStore.follows() : [],
-          compareList: followStore ? followStore.compares() : [],
-          compareNotice: uiState.compareNotice,
-          dynamicView: buildBoardDynamicView(visibleRows),
-          byeWeekOptions: [
-            ...new Set(latestBoardEnriched.map((r) => r.bye).filter((w) => Number.isInteger(w))),
-          ].sort((a, b) => a - b),
-          league: latestModel?.league || '',
-        });
-        if (prevBoardScrollLeft !== null && typeof rootEl.querySelector === 'function') {
-          const nextWrap = rootEl.querySelector('.center-board-wrap');
-          if (nextWrap) nextWrap.scrollLeft = prevBoardScrollLeft;
-        }
-      }
-      if (refs.status) {
-        refs.status.textContent = latestBoardStatusText();
-      }
-      if (refs.summary) {
-        refs.summary.textContent =
-          view.rangeNotice.kind === 'user_selected_400'
-            ? `2026 选秀历史参考榜（历史存档）· 主动选择前 400 · 原榜共 ${view.rankedTotal} 条`
-            : view.rangeNotice.kind === 'insufficient_data'
-              ? `2026 选秀历史参考榜 · 数据不足（仅 ${view.rankedTotal} 条）`
-              : `2026 选秀历史参考榜 · ${view.rangeLabel}范围 · 筛选命中 ${view.rows.length} 人`;
-      }
-      if (refs.posTabs) {
-        const inRangePool = latestBoardEnriched.filter(
-          (r) => r.displayRank && r.displayRank <= view.rangeLimit
-        );
-        const posCounts = {};
-        for (const r of latestBoardEnriched) {
-          const key = r.position === 'DST' || r.position === 'D/ST' ? 'D/ST' : r.position;
-          posCounts[key] = (posCounts[key] || 0) + 1;
-        }
-        renderPosTabs(inRangePool, posCounts);
-      }
-      if (refs.subPos) {
-        refs.subPos.hidden = true;
-        refs.subPos.innerHTML = '';
-      }
-      if (refs.error) {
-        refs.error.hidden = true;
-        refs.error.innerHTML = '';
-      }
-      if (refs.baseFilters) {
-        refs.baseFilters.hidden = true;
-        refs.baseFilters.innerHTML = '';
-      }
-      if (refs.baseDetail) {
-        refs.baseDetail.hidden = true;
-        refs.baseDetail.innerHTML = '';
-      }
-      renderSources();
-      renderHighlightNote([]);
-      syncTeamOptions(
-        latestBoardEnriched.map((r) => ({
-          team: r.currentTeam !== '—' ? r.currentTeam : r.archiveTeam,
-        }))
-      );
-      if (refs.team && uiState.team !== 'ALL') refs.team.value = uiState.team;
-      updateClearButtons(SCOPE_BOARD);
-      renderCompareTray();
-      if (
-        !boardAutoJumpDone &&
-        initial.boardJumpFromUrl &&
-        referenceDisplayAllowed(latestReference.doc)
-      ) {
-        boardAutoJumpDone = true;
-        const targetRound = uiState.snakeDraft.jump || 1;
-        setTimeout(() => {
-          if (uiState.scope === SCOPE_BOARD)
-            performBoardJump(targetRound, { forceRank: uiState.sortKey === 'rank' });
-        }, 0);
-      }
-    }
-
-    function latestBoardStatusText() {
-      if (latestReference.status === 'error')
-        return '2026 选秀历史参考榜读取失败（可点击重试，不影响选秀复盘与图鉴）';
-      if (latestReference.status !== 'ready' || !latestReference.doc)
-        return '正在读取 2026 选秀历史参考榜…';
-      const st = latestReference.doc.state;
-      if (st === 'approved')
-        return `2026 选秀历史参考榜 · 项目内部批准版本（仅限内部测试与受控验收）· ${latestReference.doc.availableCount ?? 0} 人`;
-      if (st === 'preview')
-        return `本地隔离预览 · 2026 选秀历史参考榜 ${latestReference.doc.availableCount ?? 0} 人（非正式发布）`;
-      if (st === 'ok')
-        return `2026 选秀历史参考榜已加载 · ${latestReference.doc.availableCount ?? 0} 人`;
-      if (latestReference.doc.reason === 'reference_approval_expired')
-        return '2026 选秀历史参考榜临时批准已到期，等待重新审核';
-      return '2026 选秀历史参考榜暂未开放展示';
-    }
-
-    function scrollBoardToRound(round, pick, exact) {
-      const lineEl =
-        doc && typeof doc.getElementById === 'function'
-          ? doc.getElementById(`board-pick-${round}`)
-          : null;
-      const railEl =
-        doc && typeof doc.getElementById === 'function'
-          ? doc.getElementById('center-pick-rail')
-          : null;
-      if (railEl && typeof railEl.querySelector === 'function') {
-        const btn = railEl.querySelector(`[data-board-round="${round}"]`);
-        if (
-          btn &&
-          typeof btn.getBoundingClientRect === 'function' &&
-          typeof railEl.getBoundingClientRect === 'function'
-        ) {
-          const a = railEl.getBoundingClientRect();
-          const b = btn.getBoundingClientRect();
-          if ((b.left < a.left || b.right > a.right) && a.width > 0) {
-            railEl.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
-          }
-        }
-      }
-      if (!lineEl || typeof lineEl.getBoundingClientRect !== 'function') return;
-      const instantTo = (y) => {
-        if (typeof root.scrollTo !== 'function') return;
-        try {
-          root.scrollTo({ top: Math.max(0, y), left: 0, behavior: 'instant' });
-        } catch (_err) {
-          root.scrollTo(0, Math.max(0, y));
-        }
-      };
-      const instantBy = (dy) => {
-        if (Math.abs(dy) < 1 || typeof root.scrollBy !== 'function') return;
-        try {
-          root.scrollBy({ top: dy, left: 0, behavior: 'instant' });
-        } catch (_err) {
-          root.scrollBy(0, dy);
-        }
-      };
-      const computeStickyTop = () => {
-        const tableEl = typeof lineEl.closest === 'function' ? lineEl.closest('table') : null;
-        const thead =
-          tableEl && typeof tableEl.querySelector === 'function'
-            ? tableEl.querySelector('thead')
-            : null;
-        const theadH = thead && Number.isFinite(thead.offsetHeight) ? thead.offsetHeight : 40;
-        let headerBottom = 0;
-        if (doc && typeof doc.querySelector === 'function') {
-          const headerEl = doc.querySelector('header');
-          if (headerEl && typeof headerEl.getBoundingClientRect === 'function') {
-            const hr = headerEl.getBoundingClientRect();
-            if (hr.top <= 1 && hr.bottom > 0) headerBottom = hr.bottom;
-          }
-        }
-        return Math.max(0, theadH || 0, headerBottom || 0);
-      };
-      const adjust = () => {
-        const currentLine =
-          doc && typeof doc.getElementById === 'function'
-            ? doc.getElementById(`board-pick-${round}`)
-            : lineEl;
-        if (!currentLine || typeof currentLine.getBoundingClientRect !== 'function') return;
-        const winHeight = Number(root.innerHeight) || 900;
-        const trayH =
-          refs.compareTray && !refs.compareTray.hidden
-            ? Number(refs.compareTray.offsetHeight) || 96
-            : 0;
-        const bottomReserve = trayH ? trayH + 24 : 0;
-        const effectiveBottom = Math.max(240, winHeight - bottomReserve);
-        const stickyTop = computeStickyTop();
-        const space = Math.max(0, effectiveBottom - stickyTop - 68);
-        const dest =
-          (Number(root.scrollY) || 0) +
-          currentLine.getBoundingClientRect().top -
-          stickyTop -
-          space * 0.43;
-        instantTo(dest);
-        if (exact) {
-          const prevRow = doc.querySelector
-            ? doc.querySelector(`tr.center-board-row[data-display-rank="${pick - 1}"]`)
-            : null;
-          const nextRow = doc.querySelector
-            ? doc.querySelector(`tr.center-board-row[data-display-rank="${pick + 1}"]`)
-            : null;
-          if (nextRow && nextRow.getBoundingClientRect().bottom > effectiveBottom - 8) {
-            instantBy(nextRow.getBoundingClientRect().bottom - effectiveBottom + 16);
-          }
-          if (prevRow && prevRow.getBoundingClientRect().top < stickyTop + 8) {
-            instantBy(prevRow.getBoundingClientRect().top - stickyTop - 12);
-          }
-        }
-      };
-      adjust();
-      if (typeof root.requestAnimationFrame === 'function') {
-        root.requestAnimationFrame(() => adjust());
-      }
-    }
-
-    function performBoardJump(round, opts = {}) {
-      if (!snakeMod || !boardMod) return false;
-      const r = Number(round);
-      const s = uiState.snakeDraft;
-      if (!Number.isInteger(r) || r < 1 || r > s.rounds) {
-        uiState.boardNotice = `第 ${round} 轮超出当前设定轮次（1–${s.rounds} 轮）。`;
-        uiState.conflictAction = null;
-        render();
-        return false;
-      }
-      const p = snakeMod.pickAt(r, s.teams, s.slot);
-      const viewState = buildBoardModel();
-      const rangeLimit = viewState ? viewState.view.rangeLimit : 400;
-      if (p === null || p > rangeLimit) {
-        uiState.boardNotice = `第 ${r} 轮签位（总第 ${p} 签）超出当前前 ${rangeLimit} 展示范围，无法定位；签位仍按公式计算，未虚构球员。`;
-        uiState.conflictAction =
-          rangeLimit < 500 && p <= 500
-            ? { action: 'expand-range-500-jump', round: r, label: `切至前 500 并定位第 ${r} 轮` }
-            : null;
-        render();
-        return false;
-      }
-      if (!opts.forceRank && uiState.sortKey !== 'rank') {
-        uiState.boardNotice = `当前按赛季总分排序，个人签位红线与定位已隐藏（第 ${r} 轮 · 总第 ${p} 签）。是否恢复参考排名排序？`;
-        uiState.conflictAction = {
-          action: 'restore-rank-jump',
-          round: r,
-          label: '恢复参考排名并跳转',
-        };
-        render();
-        return false;
-      }
-      const built = buildBoardModel();
-      const markers = built ? built.markers : null;
-      const atIndex = markers && markers.positions ? markers.positions.get(r) : undefined;
-      uiState.snakeDraft = { ...s, jump: r };
-      persistBoardPrefs();
-      if (atIndex === undefined) {
-        uiState.focusedBoardRound = null;
-        uiState.focusedBoardPick = null;
-        uiState.boardNotice = `第 ${r} 轮（总第 ${p} 签）在当前展示范围或筛选条件下无可见位置（整轮无结果时不绘制虚假红线）。`;
-        uiState.conflictAction = {
-          action: 'resolve-board-filters-jump',
-          round: r,
-          label: '解除筛选并跳转',
-        };
-        render();
-        return false;
-      }
-      const listAt = markers.byIndex.get(atIndex) || [];
-      const marker = listAt.find((m) => m.round === r);
-      const exact = Boolean(marker && marker.exact);
-      emit();
-      uiState.focusedBoardRound = r;
-      uiState.focusedBoardPick = p;
-      uiState.snakeError = '';
-      uiState.boardLimit = Math.max(
-        uiState.boardLimit || 0,
-        Math.min(built.view.rows.length, atIndex + 16)
-      );
-      if (!exact) {
-        uiState.boardNotice = `第 ${r} 轮 · 总第 ${p} 签的原始名次已被当前筛选排除（红线处标记「该名次已筛除」，不给相邻球员误加高亮）。`;
-        uiState.conflictAction = {
-          action: 'resolve-board-filters-jump',
-          round: r,
-          label: '解除筛选并查看该球员',
-        };
-      } else {
-        if (!opts.keepNotice) uiState.boardNotice = '';
-        uiState.conflictAction = null;
-      }
-      render();
-      scrollBoardToRound(r, p, exact);
-      return true;
-    }
-
-    function resolveBoardFiltersForRound(round) {
-      uiState.positions = [];
-      uiState.team = 'ALL';
-      uiState.query = '';
-      uiState.boardRefRound = 'ALL';
-      uiState.boardByeWeek = null;
-      uiState.boardFollowOnly = false;
-      uiState.sortKey = 'rank';
-      uiState.sortDir = 'asc';
-      uiState.boardNotice = '';
-      uiState.conflictAction = null;
-      if (refs.search) refs.search.value = '';
-      if (refs.team) refs.team.value = 'ALL';
-      if (Number.isInteger(round) && snakeMod) {
-        const p = snakeMod.pickAt(round, uiState.snakeDraft.teams, uiState.snakeDraft.slot);
-        const curLimit = uiState.boardRange === 'all' ? 500 : Number(uiState.boardRange);
-        if (p !== null && p > curLimit && p <= 500) uiState.boardRange = 500;
-      }
-    }
-
-    function handleBoardClick(hit, event) {
-      const action = hit.getAttribute('data-board-action');
-      if (action === 'toggle-settings') {
-        if (event && typeof event.preventDefault === 'function') event.preventDefault();
-        uiState.draftSettingsOpen = !uiState.draftSettingsOpen;
-        persistBoardPrefs();
-        render();
-        return;
-      }
-      if (action === 'rail-prev' || action === 'rail-next') {
-        const railEl =
-          doc && typeof doc.getElementById === 'function'
-            ? doc.getElementById('center-pick-rail')
-            : null;
-        if (railEl) {
-          const delta = action === 'rail-prev' ? -280 : 280;
-          if (typeof railEl.scrollBy === 'function')
-            railEl.scrollBy({ left: delta, behavior: 'smooth' });
-          else railEl.scrollLeft = (railEl.scrollLeft || 0) + delta;
-        }
-        return;
-      }
-      if (action === 'jump-pick' && uiState.sharedDraft) {
-        const round = Number(hit.getAttribute('data-board-round'));
-        uiState.snakeDraft = { ...uiState.snakeDraft, jump: round };
-        persistBoardPrefs();
-        uiState.sortKey = 'rank';
-        uiState.sortDir = 'asc';
-        uiState.boardNotice = '';
-        render();
-        const target = doc?.getElementById('board-pick-' + round);
-        if (target) {
-          target.scrollIntoView?.({ block: 'center' });
-          target.classList?.add('is-focused');
-        } else {
-          uiState.boardNotice = '当前名单没有该轮可定位的参考排名';
-          render();
-        }
-        return;
-      }
-      if (action === 'jump-pick') {
-        performBoardJump(Number(hit.getAttribute('data-board-round')));
-        return;
-      }
-      if (action === 'restore-rank' || action === 'restore-rank-jump') {
-        uiState.sortKey = 'rank';
-        uiState.sortDir = 'asc';
-        uiState.boardNotice = '';
-        uiState.conflictAction = null;
-        emit();
-        if (action === 'restore-rank-jump')
-          performBoardJump(Number(hit.getAttribute('data-board-round')), { forceRank: true });
-        else render();
-        return;
-      }
-      if (action === 'expand-range-500-jump') {
-        uiState.boardRange = 500;
-        emit();
-        performBoardJump(Number(hit.getAttribute('data-board-round')), {
-          forceRank: uiState.sortKey === 'rank',
-        });
-        return;
-      }
-      if (action === 'resolve-board-filters-jump') {
-        const r = Number(hit.getAttribute('data-board-round'));
-        resolveBoardFiltersForRound(r);
-        emit();
-        performBoardJump(r, { forceRank: true });
-        return;
-      }
-      if (action === 'clear-board-filters') {
-        uiState.positions = [];
-        uiState.team = 'ALL';
-        uiState.query = '';
-        uiState.boardRefRound = 'ALL';
-        uiState.boardByeWeek = null;
-        uiState.boardFollowOnly = false;
-        uiState.boardNotice = '';
-        uiState.conflictAction = null;
-        if (refs.search) refs.search.value = '';
-        if (refs.team) refs.team.value = 'ALL';
-        emit();
-        render();
-        return;
-      }
-      if (action === 'board-range') {
-        uiState.boardRange = boardMod.normalizeBoardRange(hit.getAttribute('data-board-range'));
-        uiState.boardNotice = '';
-        uiState.conflictAction = null;
-        emit();
-        render();
-        return;
-      }
-      if (action === 'sort') {
-        const key = hit.getAttribute('data-board-sort');
-        if (!BOARD_SORT_KEYS.includes(key)) return;
-        if (uiState.sortKey === key) uiState.sortDir = uiState.sortDir === 'asc' ? 'desc' : 'asc';
-        else {
-          uiState.sortKey = key;
-          uiState.sortDir = defaultDirForScope(SCOPE_BOARD, key) || 'asc';
-        }
-        uiState.focusedBoardRound = null;
-        emit();
-        render();
-        return;
-      }
-      if (action === 'follow-only') {
-        uiState.boardFollowOnly = !uiState.boardFollowOnly;
-        emit();
-        render();
-        return;
-      }
-      if (action === 'goto-scope') {
-        const next = normalizeScope(hit.getAttribute('data-board-scope'));
-        applyScopeChange(next);
-        emit();
-        render();
-        if (typeof options.onScopeChange === 'function') options.onScopeChange(next);
-        return;
-      }
-      if (action === 'detail') {
-        uiState.boardDetailEspn = String(hit.getAttribute('data-board-key') || '');
-        render();
-        return;
-      }
-      if (action === 'close-detail') {
-        uiState.boardDetailEspn = '';
-        render();
-        return;
-      }
-      if (action === 'retry') {
-        if (typeof options.onRetryReference === 'function') options.onRetryReference();
-      }
-    }
-
+    const {
+      persistBoardPrefs,
+      switchShared,
+      draftRows,
+      draftTools,
+      pickLine,
+      renderBoardScope,
+      performBoardJump,
+      handleBoardClick,
+    } = boardCtrl;
     function render() {
       const model = latestModel;
       refs.status?.setAttribute?.(
@@ -3325,7 +1935,7 @@
         }
       } else {
         if (atlasDst()) {
-          const records = weeklyDocUsable() ? Object.values(latestWeekly.doc.dst || {}) : [];
+          const records = weeklyDocUsable() ? Object.values(ctrl.latestWeekly.doc.dst || {}) : [];
           scopeRows = records.length
             ? records
                 .map((r) => {
@@ -3366,9 +1976,9 @@
         });
         for (const row of activeModel.rows) posCounts[row.pos] = (posCounts[row.pos] || 0) + 1;
       }
-      sharedMarkers = null;
+      ctrl.sharedMarkers = null;
       if (uiState.sharedDraft) {
-        const first = !boardPrefsHydratedFor;
+        const first = !ctrl.boardPrefsHydratedFor;
         matched = draftRows(matched);
         if (first) emit();
       }
@@ -4166,7 +2776,7 @@
       if (viewEnabled && !viewNameTipFromFocus) hideViewNameTip();
       if (uiState.scope === SCOPE_BOARD) {
         if (!boardMod || !referenceDisplayAllowed(latestReference.doc)) return;
-        if (uiState.boardLimit >= boardFilteredTotal) return;
+        if (uiState.boardLimit >= ctrl.boardFilteredTotal) return;
         const docEl = root.document && root.document.documentElement;
         if (!docEl || !Number.isFinite(Number(root.innerHeight))) return;
         const y = Number(root.scrollY) || 0;
@@ -4437,8 +3047,15 @@
         uiState.eligibility = [];
         uiState.subPos = 'ALL';
         // 切盟丢弃旧响应：递增 token，旧周分请求即使后到也不会写入新联盟状态
-        weeklyToken += 1;
-        latestWeekly = { status: 'idle', doc: null, error: null, reason: '', sig: '', key: '' };
+        ctrl.weeklyToken += 1;
+        ctrl.latestWeekly = {
+          status: 'idle',
+          doc: null,
+          error: null,
+          reason: '',
+          sig: '',
+          key: '',
+        };
         if (uiState.weekDialog) closeWeekDialog(false, true);
       }
       lastLeague = league;
@@ -4571,7 +3188,7 @@
 
     function getViewState() {
       if (!viewEnabled) return null;
-      const weeklyDoc = latestWeekly.doc;
+      const weeklyDoc = ctrl.latestWeekly.doc;
       const weeklyVisible = Boolean(currentViewNeedsWeekly());
       const dlg = uiState.weekDialog;
       const record = dlg && weeklyDoc && weeklyDoc.byKey ? weeklyDoc.byKey[dlg.key] : null;
@@ -4592,9 +3209,9 @@
         notice: viewStore.getNotice(),
         weekly: {
           visible: weeklyVisible,
-          status: latestWeekly.status,
-          reason: latestWeekly.reason || '',
-          key: latestWeekly.key || '',
+          status: ctrl.latestWeekly.status,
+          reason: ctrl.latestWeekly.reason || '',
+          key: ctrl.latestWeekly.key || '',
           docOk: Boolean(weeklyDoc && weeklyDoc.ok !== false),
           docLeague: weeklyDoc?.league || '',
           docSeason: weeklyDoc?.season ?? null,
