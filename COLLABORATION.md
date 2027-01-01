@@ -28,18 +28,19 @@ git push origin dev
 
 **一键回滚**：若 `prod` 合入后出现异常，直接在 GitHub 对应 PR 页面点击 **Revert** 生成回滚 PR 并合并；或在本地执行 `git checkout prod && git revert -m 1 HEAD && git push origin prod`。
 
-## 2. 多 AI 工具协作实操（WorkBuddy / CodeBuddy / Antigravity / Claude Code）
+## 2. 多 AI 工具协作实操（OpenAI Codex / WorkBuddy / CodeBuddy / Antigravity）
 
 不同 AI 编码工具自动加载的规则入口不同，但共同规范**唯一主源**始终是根目录 [AGENTS.md](AGENTS.md)：
 
 | 工具 | 自动读取入口 | 说明 |
 | --- | --- | --- |
+| OpenAI Codex（CLI / App / IDE / Web） | `AGENTS.md`（原生自动读取） | 在仓库根目录启动即生效；避免同目录放置冲突的 `AGENTS.override.md`；普通 ChatGPT 网页对话不会自动扫描仓库规则 |
 | WorkBuddy / CodeBuddy | `CODEBUDDY.md` + `.codebuddy/rules/project-standards.mdc` | 极短引流槽，统一指向 `AGENTS.md` |
 | Antigravity / 其他 Agent | `AGENTS.md`（及各自本地私有规则） | 本地私有规则通过 `.git/info/exclude` 排除，勿提交 |
 
 ### 每次开工前必做 3 步（避免 AI 走偏）
 
-1. **打开正确的仓库根目录**：在 IDE / WorkBuddy 中打开包含 `AGENTS.md`、`src/`、`preview-fusion/` 的仓库根目录，切勿只打开子目录或桌面副本。
+1. **打开正确的仓库根目录**：在 IDE / Codex / WorkBuddy 中打开包含 `AGENTS.md`、`src/`、`preview-fusion/` 的仓库根目录，切勿只打开子目录或桌面副本。
 2. **新会话先验真**：开新对话后，先确认当前位于 `dev` 分支，并用下方「10 秒验真法」确认 AI 已加载 [AGENTS.md](AGENTS.md)。
 3. **坚持单任务闭环**：一次只让 Agent 做 1 个清晰任务 → 跑通相关检查/单测 → 原地更新 `README.md` 对应章节/待办 → 在 `dev` 创建干净的 commit。
 
@@ -59,9 +60,9 @@ git push origin dev
 
 **如果 AI 没答全，按 3 步排查：**
 
-1. 确认 IDE / WorkBuddy 打开的是包含 `AGENTS.md` 和 `.codebuddy/rules/project-standards.mdc` 的**仓库根目录**（不是上级目录或子目录）。
+1. 确认工具（Codex / WorkBuddy / IDE）打开的是包含 `AGENTS.md` 的**仓库根目录**（不是上级目录或子目录），且不是无法扫描仓库文件的普通 ChatGPT 网页聊天。
 2. 确认本地已拉取最新规范：`git checkout dev && git pull origin dev`。
-3. 在 WorkBuddy / CodeBuddy 规则面板确认 `.codebuddy/rules/project-standards.mdc` 处于启用状态（`alwaysApply: true`）；若仍未触发，可手动 `@AGENTS.md` 一次。
+3. 按工具检查规则加载：OpenAI Codex 检查仓库同目录或全局 `~/.codex/` 是否有覆盖性的 `AGENTS.override.md`；WorkBuddy / CodeBuddy 在规则面板确认 `.codebuddy/rules/project-standards.mdc` 处于启用状态（`alwaysApply: true`）；仍未命中时，在会话中手动要求 AI 先读取 `AGENTS.md`。
 
 **客观门禁兜底（不靠口头保证）：**
 
