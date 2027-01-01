@@ -4,15 +4,31 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.common.http_tunnel import (
+    resolve_direct_timeout,
+    resolve_stall_config,
+    resolve_tunnel_proxy,
+    resolve_tunnel_range_workers,
+)
+from src.common.job_status import assess_active_job
 from src.common.logging import collect_runtime_secrets, sanitize_value
+from src.common.network import (
+    LEGACY_ESPN_LOG_REL,
+    NETWORK_LOG_REL,
+    OK_OUTCOMES,
+    collect_proxy_secrets,
+    load_network_events,
+    summarize_network_events,
+)
 from src.common.protocol import redact
 from src.db.store import SHARED_LEAGUE_SLUG, JfflStore
 from src.pbp.nflverse import ASSET_NAME, resolve_pbp_cache_dir
@@ -33,8 +49,10 @@ class OpsPaths:
     """监控面板读取的运行时文件路径集合。"""
 
     state_file: Path
+    active_job_file: Path
     auto_sync_log: Path
     sync_history_jsonl: Path
+    network_log_roots: tuple[Path, ...]
     pbp_cache_dir: Path
 
 
@@ -47,29 +65,34 @@ def resolve_ops_paths(root: Path, db_path: Path) -> OpsPaths:
     resolved_root = root.resolve()
     resolved_db = db_path.resolve()
     state_file = resolved_db.parent / "sync-scheduler-state.json"
+    active_job_file = resolved_db.parent / "active-job.json"
     if resolved_db.parent.name == "data":
         auto_sync_log = resolved_db.parent.parent / "logs" / "auto-sync.log"
     else:
         auto_sync_log = resolved_db.parent / "auto-sync.log"
 
-    raw_candidates = [
-        resolved_root / "logs" / "sync-history.jsonl",
-        resolved_root / ".live-release" / "logs" / "sync-history.jsonl",
-        resolved_db.parent.parent / "logs" / "sync-history.jsonl",
+    root_candidates = [
+        resolved_root,
+        resolved_root / ".live-release",
+        resolved_db.parent.parent,
     ]
-    deduped: list[Path] = []
-    seen: set[Path] = set()
-    for candidate in raw_candidates:
-        norm = candidate.resolve()
-        if norm not in seen:
-            seen.add(norm)
-            deduped.append(norm)
+    network_log_roots: list[Path] = []
+    seen_roots: set[Path] = set()
+    for base in root_candidates:
+        norm_base = base.resolve()
+        if norm_base not in seen_roots:
+            seen_roots.add(norm_base)
+            network_log_roots.append(norm_base)
+
+    deduped = [base / "logs" / "sync-history.jsonl" for base in network_log_roots]
     sync_history_jsonl = next((p for p in deduped if p.is_file()), deduped[0])
 
     return OpsPaths(
         state_file=state_file,
+        active_job_file=active_job_file,
         auto_sync_log=auto_sync_log,
         sync_history_jsonl=sync_history_jsonl,
+        network_log_roots=tuple(network_log_roots),
         pbp_cache_dir=resolve_pbp_cache_dir(resolved_root),
     )
 
@@ -461,6 +484,240 @@ def _extract_league_names(store: JfflStore) -> dict[str, str]:
     return names
 
 
+def collect_active_job_snapshot(
+    active_job_file: Path,
+    *,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """读取并评估 active-job.json 心跳快照（不含 pid 与服务器路径）。"""
+    empty: dict[str, Any] = {
+        "exists": False,
+        "state": "idle",
+        "status": "idle",
+        "job": "",
+        "stage": "",
+        "substep": "",
+        "route": "",
+        "bytesDone": None,
+        "bytesTotal": None,
+        "progressPct": None,
+        "speedKBps": None,
+        "etaSec": None,
+        "elapsedSec": None,
+        "ageSinceUpdateSec": None,
+        "pidAlive": None,
+        "startedAtUtc": None,
+        "updatedAtUtc": None,
+        "finishedAtUtc": None,
+        "lastJob": "",
+        "lastStatus": "idle",
+        "message": "",
+        "summary": "空闲（无运行中任务）",
+    }
+    if not active_job_file.is_file():
+        return empty
+    try:
+        raw = json.loads(active_job_file.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return empty
+    if not isinstance(raw, dict):
+        return empty
+
+    assessed = assess_active_job(raw, now_utc=now_utc)
+    b_done = raw.get("bytesDone")
+    b_tot = raw.get("bytesTotal")
+    done_int = b_done if isinstance(b_done, int) and not isinstance(b_done, bool) else None
+    tot_int = b_tot if isinstance(b_tot, int) and not isinstance(b_tot, bool) else None
+    progress_pct = (
+        round(min(100.0, done_int * 100.0 / tot_int), 1)
+        if done_int is not None and tot_int is not None and tot_int > 0
+        else None
+    )
+    raw_speed = raw.get("instSpeedKBps")
+    if not isinstance(raw_speed, (int, float)) or isinstance(raw_speed, bool) or raw_speed <= 0:
+        raw_speed = raw.get("speedKBps")
+    speed_kbps = (
+        round(float(raw_speed), 2)
+        if isinstance(raw_speed, (int, float)) and not isinstance(raw_speed, bool) and raw_speed > 0
+        else None
+    )
+    raw_eta = raw.get("etaSec")
+    eta_sec = (
+        round(float(raw_eta), 1)
+        if isinstance(raw_eta, (int, float)) and not isinstance(raw_eta, bool) and raw_eta >= 0
+        else None
+    )
+    payload: dict[str, Any] = {
+        "exists": True,
+        "state": str(assessed.get("state") or "idle"),
+        "status": str(raw.get("status") or "idle"),
+        "job": str(raw.get("job") or ""),
+        "stage": str(raw.get("stage") or ""),
+        "substep": str(raw.get("substep") or ""),
+        "route": str(raw.get("route") or ""),
+        "bytesDone": done_int,
+        "bytesTotal": tot_int,
+        "progressPct": progress_pct,
+        "speedKBps": speed_kbps,
+        "etaSec": eta_sec,
+        "elapsedSec": (
+            round(float(assessed["elapsedSec"]), 1)
+            if isinstance(assessed.get("elapsedSec"), (int, float))
+            else None
+        ),
+        "ageSinceUpdateSec": (
+            round(float(assessed["ageSinceUpdateSec"]), 1)
+            if isinstance(assessed.get("ageSinceUpdateSec"), (int, float))
+            else None
+        ),
+        "pidAlive": assessed.get("pidAlive"),
+        "startedAtUtc": raw.get("startedAtUtc"),
+        "updatedAtUtc": raw.get("updatedAtUtc"),
+        "finishedAtUtc": raw.get("finishedAtUtc"),
+        "lastJob": str(raw.get("lastJob") or ""),
+        "lastStatus": str(raw.get("lastStatus") or "idle"),
+        "message": str(raw.get("message") or ""),
+        "summary": str(assessed.get("summary") or ""),
+    }
+    return sanitize_value(payload, collect_runtime_secrets() + collect_proxy_secrets())
+
+
+def _network_event_dedup_key(ev: Mapping[str, Any]) -> tuple[Any, ...]:
+    return (
+        ev.get("atUtc"),
+        ev.get("module"),
+        ev.get("host"),
+        ev.get("purpose"),
+        ev.get("outcome"),
+        ev.get("bytes"),
+        ev.get("durationSec"),
+    )
+
+
+def read_ops_network(
+    log_roots: Sequence[Path],
+    *,
+    hours: float = 24.0,
+    host: str | None = None,
+    route: str | None = None,
+    failed_only: bool = False,
+    switched_only: bool = False,
+    limit: int = 100,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """合并多运行目录的出站网络路由日志，返回脱敏汇总、明细与隧道策略状态。"""
+    ref_utc = now_utc or datetime.now(UTC)
+    if ref_utc.tzinfo is None:
+        ref_utc = ref_utc.replace(tzinfo=UTC)
+    else:
+        ref_utc = ref_utc.astimezone(UTC)
+
+    safe_hours = max(1.0, min(float(hours), 168.0))
+    safe_limit = max(1, min(int(limit), 500))
+
+    exists = False
+    latest_mtime: float | None = None
+    deduped: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for root in log_roots:
+        has_file = False
+        for rel in (NETWORK_LOG_REL, LEGACY_ESPN_LOG_REL):
+            candidate = root / rel
+            if candidate.is_file():
+                has_file = True
+                try:
+                    mtime = candidate.stat().st_mtime
+                except OSError:
+                    continue
+                if latest_mtime is None or mtime > latest_mtime:
+                    latest_mtime = mtime
+        if not has_file:
+            continue
+        exists = True
+        for ev in load_network_events(root, hours=safe_hours, now_utc=ref_utc):
+            key = _network_event_dedup_key(ev)
+            if key not in deduped:
+                deduped[key] = ev
+
+    window_events = sorted(
+        deduped.values(),
+        key=lambda ev: str(ev.get("atUtc") or ev.get("atBjt") or ""),
+        reverse=True,
+    )
+    available_hosts = sorted(
+        {str(ev.get("host") or "").strip() for ev in window_events if ev.get("host")}
+    )
+    available_routes = sorted(
+        {str(ev.get("finalRoute") or "").strip() for ev in window_events if ev.get("finalRoute")}
+    )
+
+    host_filter = (host or "").strip().lower()
+    if host_filter == "all":
+        host_filter = ""
+    route_filter = (route or "").strip().lower()
+    if route_filter == "all":
+        route_filter = ""
+
+    filtered: list[dict[str, Any]] = []
+    for ev in window_events:
+        if host_filter and host_filter not in str(ev.get("host") or "").lower():
+            continue
+        if route_filter and str(ev.get("finalRoute") or "").strip().lower() != route_filter:
+            continue
+        if failed_only and str(ev.get("outcome") or "") in OK_OUTCOMES:
+            continue
+        if switched_only and not bool(ev.get("switchedToTunnel")):
+            continue
+        filtered.append(ev)
+
+    summary = summarize_network_events(filtered)
+    total_events = len(filtered)
+    ok_count = sum(1 for ev in filtered if str(ev.get("outcome") or "") in OK_OUTCOMES)
+    failed_count = total_events - ok_count
+    direct_failed_count = sum(1 for ev in filtered if bool(ev.get("directFailed")))
+    switched_count = sum(1 for ev in filtered if bool(ev.get("switchedToTunnel")))
+    total_bytes = sum(
+        int(ev["bytes"])
+        for ev in filtered
+        if isinstance(ev.get("bytes"), int) and not isinstance(ev.get("bytes"), bool)
+    )
+    stall_timeout_sec, min_speed_kbps = resolve_stall_config()
+    tunnel_policy: dict[str, Any] = {
+        "tunnelConfigured": bool(resolve_tunnel_proxy()),
+        "envProxyActive": any(
+            os.environ.get(k, "").strip()
+            for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy")
+        ),
+        "directTimeoutSec": resolve_direct_timeout(),
+        "tunnelRangeWorkers": resolve_tunnel_range_workers(),
+        "stallTimeoutSec": stall_timeout_sec,
+        "minSpeedKBps": min_speed_kbps,
+    }
+
+    payload: dict[str, Any] = {
+        "generatedAtUtc": ref_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "exists": exists,
+        "updatedAtUtc": _epoch_to_utc_iso(latest_mtime) if latest_mtime is not None else None,
+        "hours": safe_hours,
+        "totalInWindow": len(window_events),
+        "matched": total_events,
+        "availableHosts": available_hosts,
+        "availableRoutes": available_routes,
+        "tunnelPolicy": tunnel_policy,
+        "totals": {
+            "totalEvents": total_events,
+            "okCount": ok_count,
+            "failedCount": failed_count,
+            "directFailedCount": direct_failed_count,
+            "switchedCount": switched_count,
+            "successRatePct": round(ok_count * 100.0 / total_events, 1) if total_events else None,
+            "totalBytes": total_bytes,
+        },
+        "byRoute": summary.get("byRoute") or [],
+        "events": filtered[:safe_limit],
+    }
+    return sanitize_value(payload, collect_runtime_secrets() + collect_proxy_secrets())
+
+
 def build_ops_overview(
     config: ServerConfig,
     *,
@@ -468,7 +725,7 @@ def build_ops_overview(
     git_commit: str | None = None,
     runs_limit: int = 30,
 ) -> dict[str, Any]:
-    """聚合服务状态、调度器快照、多盟与图鉴新鲜度、PBP 缓存与同步历史。"""
+    """聚合服务状态、调度器快照、多盟与图鉴新鲜度、PBP 缓存、活跃任务与同步历史。"""
     paths = resolve_ops_paths(config.root, config.db_path)
     pause_configured = config.pause_file is not None
     paused = bool(config.pause_file is not None and config.pause_file.exists())
@@ -538,8 +795,9 @@ def build_ops_overview(
             paths.state_file,
             paused=paused,
         ),
+        "activeJob": collect_active_job_snapshot(paths.active_job_file),
         "database": database_info,
         "pbpCache": collect_pbp_cache_status(paths.pbp_cache_dir),
         "syncRuns": sync_runs,
     }
-    return sanitize_value(payload, collect_runtime_secrets())
+    return sanitize_value(payload, collect_runtime_secrets() + collect_proxy_secrets())

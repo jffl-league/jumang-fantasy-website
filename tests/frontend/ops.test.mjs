@@ -12,6 +12,8 @@ const SITE_DIR = path.join(REPO_ROOT, 'preview-fusion');
 const OPS_DIR = path.join(SITE_DIR, 'ops');
 
 const OpsFmt = require('../../preview-fusion/ops/format.js');
+const OpsNet = require('../../preview-fusion/ops/network.js');
+const SharedUtils = require('../../preview-fusion/shared/utils.js');
 
 const CREDENTIAL_PATTERNS = [
   'espn_s2',
@@ -89,9 +91,132 @@ test('Ops phase/status descriptors and log filtering work as expected', () => {
   );
 });
 
+test('Ops network and active-job helpers format states, tables, and escape HTML', () => {
+  assert.deepEqual(OpsNet.describeRoute('direct'), { label: '直连', tone: 'ok' });
+  assert.deepEqual(OpsNet.describeRoute('tunnel'), { label: '隧道', tone: 'warn' });
+  assert.deepEqual(OpsNet.describeRoute('mirror'), { label: '镜像', tone: 'ok' });
+  assert.deepEqual(OpsNet.describeRoute('env_proxy'), { label: '环境代理', tone: 'warn' });
+
+  assert.deepEqual(OpsNet.describeOutcome('ok'), { label: '成功', tone: 'ok' });
+  assert.deepEqual(OpsNet.describeOutcome('not_modified'), { label: '304 命中', tone: 'muted' });
+  assert.deepEqual(OpsNet.describeOutcome('timeout'), { label: '超时', tone: 'error' });
+  assert.deepEqual(OpsNet.describeOutcome('stall'), { label: '低速断流', tone: 'error' });
+
+  assert.deepEqual(OpsNet.describeActiveJobState('running'), { label: '运行中', tone: 'ok' });
+  assert.deepEqual(OpsNet.describeActiveJobState('stalled'), { label: '心跳超时', tone: 'warn' });
+  assert.deepEqual(OpsNet.describeActiveJobState('orphan'), { label: '进程已退出', tone: 'error' });
+
+  assert.equal(OpsNet.formatSpeed(null), '—');
+  assert.equal(OpsNet.formatSpeed(256.34), '256.3 KB/s');
+  assert.equal(OpsNet.formatSpeed(2048), '2.00 MB/s');
+
+  const pol = OpsNet.describeTunnelPolicy({
+    tunnelConfigured: true,
+    envProxyActive: false,
+    directTimeoutSec: 20,
+    tunnelRangeWorkers: 1,
+  });
+  assert.equal(pol.tone, 'ok');
+  assert.match(pol.detail, /直连超时 20s/);
+
+  const idleHtml = OpsNet.renderActiveJobHtml(
+    {
+      exists: true,
+      state: 'idle',
+      lastJob: 'sync_atlas',
+      lastStatus: 'completed',
+      finishedAtUtc: '2026-12-31T10:00:00Z',
+    },
+    OpsFmt,
+    SharedUtils.esc
+  );
+  assert.match(idleHtml, /空闲/);
+  assert.match(idleHtml, /sync_atlas/);
+
+  const runningHtml = OpsNet.renderActiveJobHtml(
+    {
+      exists: true,
+      state: 'running',
+      job: 'sync_pbp',
+      stage: 'download',
+      route: 'tunnel',
+      bytesDone: 5 * 1024 * 1024,
+      bytesTotal: 10 * 1024 * 1024,
+      progressPct: 50,
+      speedKBps: 512,
+      etaSec: 12,
+      elapsedSec: 30,
+      updatedAtUtc: '2026-12-31T10:05:00Z',
+      message: '<script>alert(1)</script>',
+    },
+    OpsFmt,
+    SharedUtils.esc
+  );
+  assert.match(runningHtml, /50\.0%/);
+  assert.match(runningHtml, /隧道/);
+  assert.match(runningHtml, /&lt;script&gt;/);
+  assert.doesNotMatch(runningHtml, /<script>/);
+
+  const sampleNet = {
+    exists: true,
+    totals: {
+      totalEvents: 2,
+      successRatePct: 50,
+      switchedCount: 1,
+      directFailedCount: 1,
+      totalBytes: 2048,
+    },
+    byRoute: [
+      {
+        host: 'lm-api-reads.fantasy.espn.com',
+        route: 'tunnel',
+        count: 2,
+        failed: 1,
+        switchedToTunnel: 1,
+        successRatePct: 50,
+        p50Sec: 4.2,
+        p95Sec: 20.1,
+        totalBytes: 2048,
+        avgKBps: 128.4,
+      },
+    ],
+    events: [
+      {
+        atUtc: '2026-12-31T10:00:00Z',
+        module: 'espn.league',
+        host: 'lm-api-reads.fantasy.espn.com',
+        finalRoute: 'tunnel',
+        switchedToTunnel: true,
+        outcome: 'ok',
+        httpStatus: 200,
+        durationSec: 4.2,
+        bytes: 2048,
+        speedKBps: 128.4,
+        attempts: [{ route: 'direct', outcome: 'timeout', durationSec: 20 }],
+        error: '<b>oops</b>',
+      },
+    ],
+  };
+  const sumBar = OpsNet.renderNetworkSummaryBarHtml(sampleNet, OpsFmt, SharedUtils.esc);
+  assert.match(sumBar, /50\.0%/);
+  assert.match(sumBar, /2\.0 KB/);
+
+  const sumTable = OpsNet.renderNetworkTableHtml(sampleNet, 'summary', OpsFmt, SharedUtils.esc);
+  assert.match(sumTable, /lm-api-reads\.fantasy\.espn\.com/);
+  assert.match(sumTable, /隧道/);
+
+  const evTable = OpsNet.renderNetworkTableHtml(sampleNet, 'events', OpsFmt, SharedUtils.esc);
+  assert.match(evTable, /已切隧道 · 详情/);
+  assert.match(evTable, /&lt;b&gt;oops&lt;\/b&gt;/);
+  assert.doesNotMatch(evTable, /<b>oops<\/b>/);
+});
+
 test('Ops page is hidden, noindex, credential-clean, and built into dist/ops/', () => {
   const opsHtml = fs.readFileSync(path.join(OPS_DIR, 'index.html'), 'utf8');
   assert.match(opsHtml, /name="robots"\s+content="noindex,nofollow"/i);
+  assert.match(opsHtml, /id="ops-active-job"/);
+  assert.match(opsHtml, /id="ops-net-body"/);
+  assert.match(opsHtml, /id="ops-net-policy-badge"/);
   assert.match(opsHtml, /id="ops-health-badge"/);
   assert.match(opsHtml, /id="ops-health-copy"/);
   assert.match(opsHtml, /id="ops-health-body"/);

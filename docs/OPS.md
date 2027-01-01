@@ -64,6 +64,11 @@ sudo -u jffl -H env PYTHONPATH=/srv/jffl/.live-release /srv/jffl/.venv/bin/pytho
 
 在 `/etc/jffl/env.d/main.env`（或本地 `.env`）配置 `JFFL_OPS_TOKEN=<自定义随机口令>` 并重启服务后，访问 `https://<域名>/ops/` 或 `http://<地址>/ops/` 输入口令查看（留空时 `/api/ops/*` fail-closed 返回 HTTP `503`）。
 
+面板聚合以下只读接口（均强制 `Cache-Control: no-store` 与脱敏）：
+- `GET /api/ops/overview`：调度器状态、顶部 `active-job.json` 实时心跳与进度条、多盟/图鉴新鲜度、PBP 缓存与同步历史。
+- `GET /api/ops/network`：合并多运行目录 `logs/network-route.jsonl`（默认 24h，支持 72h / 7 天、`host` / `route` / `failed_only` / `switched_only` 筛选），展示 `Host × 路由` 汇总、逐次尝试明细及脱敏隧道策略状态（不暴露代理地址或凭据）。
+- `GET /api/ops/logs`：`auto-sync.log` 尾部检索与按本地时区换算显示。
+
 ---
 
 ## 4. 海外出口代理加速与网络路由日志

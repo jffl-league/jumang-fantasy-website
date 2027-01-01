@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -14,8 +15,10 @@ from src.db import ingest_workspace
 from src.pbp.nflverse import ASSET_NAME
 from src.server import ServerConfig, create_app
 from src.server.ops import (
+    collect_active_job_snapshot,
     parse_auto_sync_log_line,
     read_ops_logs,
+    read_ops_network,
     verify_ops_token,
 )
 from src.server.scheduler import AutoSyncScheduler
@@ -135,6 +138,9 @@ class TestOpsMonitorBackend(unittest.TestCase):
             self.assertEqual(hdr.get("cache-control"), "no-store")
             st_log, _, _ = _asgi_get(disabled_app, "/api/ops/logs")
             self.assertEqual(st_log, 503)
+            st_net, hdr_net, _ = _asgi_get(disabled_app, "/api/ops/network")
+            self.assertEqual(st_net, 503)
+            self.assertEqual(hdr_net.get("cache-control"), "no-store")
 
         with tempfile.TemporaryDirectory() as tmp:
             _, _, _, app = self._build_app(tmp, ops_token="my-secret")
@@ -147,6 +153,8 @@ class TestOpsMonitorBackend(unittest.TestCase):
                 app, "/api/ops/logs", headers={"Authorization": "Bearer wrong"}
             )
             self.assertEqual(st_bad, 401)
+            st_net_bad, _, _ = _asgi_get(app, "/api/ops/network?token=my-secret")
+            self.assertEqual(st_net_bad, 401)
 
     def test_ops_overview_persisted_and_live_scheduler_and_pause(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -176,6 +184,8 @@ class TestOpsMonitorBackend(unittest.TestCase):
             self.assertTrue(data["pbpCache"]["gamesReady"])
             self.assertEqual(data["pbpCache"]["fileCount"], 2)
             self.assertTrue(any(r["runId"] == "jsonl-run-1" for r in data["syncRuns"]))
+            self.assertEqual(data["activeJob"]["state"], "idle")
+            self.assertFalse(data["activeJob"]["exists"])
 
         with tempfile.TemporaryDirectory() as tmp:
             _, _, _, live_app = self._build_app(tmp, with_scheduler=True)
@@ -257,6 +267,209 @@ class TestOpsMonitorBackend(unittest.TestCase):
                 self.assertEqual(len(direct["entries"]), 2)
                 self.assertEqual(direct["entries"][0]["level"], "WARN")
                 self.assertEqual(direct["entries"][1]["level"], "ERROR")
+
+    def test_collect_active_job_snapshot_states(self) -> None:
+        now = datetime(2026, 12, 31, 12, 0, 0, tzinfo=UTC)
+        with tempfile.TemporaryDirectory() as tmp:
+            job_file = Path(tmp) / "active-job.json"
+            missing = collect_active_job_snapshot(job_file, now_utc=now)
+            self.assertFalse(missing["exists"])
+            self.assertEqual(missing["state"], "idle")
+
+            # Running with progress & speed (current PID is alive)
+            job_file.write_text(
+                json.dumps(
+                    {
+                        "status": "running",
+                        "pid": os.getpid(),
+                        "job": "sync_pbp",
+                        "stage": "download",
+                        "substep": "play_by_play_2026.parquet",
+                        "route": "tunnel",
+                        "bytesDone": 5 * 1024 * 1024,
+                        "bytesTotal": 10 * 1024 * 1024,
+                        "instSpeedKBps": 512.5,
+                        "speedKBps": 400.0,
+                        "etaSec": 10.2,
+                        "startedAtUtc": (now - timedelta(seconds=20)).strftime(
+                            "%Y-%m-%dT%H:%M:%SZ"
+                        ),
+                        "updatedAtUtc": (now - timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "message": "downloading via tunnel",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            running = collect_active_job_snapshot(job_file, now_utc=now)
+            self.assertTrue(running["exists"])
+            self.assertEqual(running["state"], "running")
+            self.assertEqual(running["progressPct"], 50.0)
+            self.assertEqual(running["speedKBps"], 512.5)
+            self.assertEqual(running["route"], "tunnel")
+            self.assertNotIn("pid", running)
+
+            # Stalled heartbeat
+            job_file.write_text(
+                json.dumps(
+                    {
+                        "status": "running",
+                        "pid": os.getpid(),
+                        "job": "sync_atlas",
+                        "startedAtUtc": (now - timedelta(seconds=300)).strftime(
+                            "%Y-%m-%dT%H:%M:%SZ"
+                        ),
+                        "updatedAtUtc": (now - timedelta(seconds=150)).strftime(
+                            "%Y-%m-%dT%H:%M:%SZ"
+                        ),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            stalled = collect_active_job_snapshot(job_file, now_utc=now)
+            self.assertEqual(stalled["state"], "stalled")
+
+            # Dead PID -> orphan
+            with mock.patch("src.common.job_status._is_pid_alive", return_value=False):
+                orphan = collect_active_job_snapshot(job_file, now_utc=now)
+                self.assertEqual(orphan["state"], "orphan")
+
+    def test_ops_network_merge_filter_and_redact(self) -> None:
+        now = datetime.now(UTC)
+        recent_1 = (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        recent_2 = (now - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        old_ev = (now - timedelta(hours=40)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, _, logs_dir, app = self._build_app(tmp, ops_token="ops-net-tok")
+            live_logs = root / ".live-release" / "logs"
+            live_logs.mkdir(parents=True, exist_ok=True)
+
+            ev_ok = {
+                "schemaVersion": 1,
+                "atUtc": recent_1,
+                "hourBjt": 10,
+                "module": "espn.league",
+                "host": "lm-api-reads.fantasy.espn.com",
+                "purpose": "elite",
+                "finalRoute": "tunnel",
+                "switchedToTunnel": True,
+                "directFailed": True,
+                "outcome": "ok",
+                "httpStatus": 200,
+                "bytes": 1024 * 1024,
+                "durationSec": 4.0,
+                "speedKBps": 256.0,
+                "attempts": [
+                    {"route": "direct", "outcome": "timeout", "durationSec": 20.0},
+                    {"route": "tunnel", "outcome": "ok", "httpStatus": 200, "durationSec": 4.0},
+                ],
+                "error": "secret proxy http://user:pass@127.0.0.1:18080 failed once",
+            }
+            ev_fail = {
+                "schemaVersion": 1,
+                "atUtc": recent_2,
+                "hourBjt": 9,
+                "module": "pbp.download",
+                "host": "github.com",
+                "purpose": "games",
+                "finalRoute": "direct",
+                "switchedToTunnel": False,
+                "directFailed": True,
+                "outcome": "timeout",
+                "httpStatus": None,
+                "bytes": None,
+                "durationSec": 20.0,
+                "speedKBps": None,
+                "attempts": [{"route": "direct", "outcome": "timeout", "durationSec": 20.0}],
+            }
+            ev_old = {
+                **ev_fail,
+                "atUtc": old_ev,
+                "host": "old.example.com",
+            }
+
+            # Write overlapping ev_ok in both root/logs and .live-release/logs to test dedup
+            (logs_dir / "network-route.jsonl").write_text(
+                "\n".join([json.dumps(ev_ok), json.dumps(ev_fail), json.dumps(ev_old)]) + "\n",
+                encoding="utf-8",
+            )
+            (live_logs / "network-route.jsonl").write_text(
+                json.dumps(ev_ok) + "\n",
+                encoding="utf-8",
+            )
+
+            secret_proxy = "http://user:pass@127.0.0.1:18080"
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "JFFL_TUNNEL_PROXY": secret_proxy,
+                    "JFFL_NET_DIRECT_TIMEOUT": "18",
+                    "JFFL_NET_TUNNEL_RANGE_WORKERS": "2",
+                },
+                clear=False,
+            ):
+                os.environ.pop("HTTPS_PROXY", None)
+                os.environ.pop("https_proxy", None)
+                os.environ.pop("HTTP_PROXY", None)
+                os.environ.pop("http_proxy", None)
+
+                st, hdr, body = _asgi_get(
+                    app,
+                    "/api/ops/network?hours=24&limit=10",
+                    headers={"Authorization": "Bearer ops-net-tok"},
+                )
+                self.assertEqual(st, 200)
+                self.assertEqual(hdr.get("cache-control"), "no-store")
+                raw_text = body.decode("utf-8")
+                self.assertNotIn(secret_proxy, raw_text)
+                self.assertNotIn("18080", raw_text)
+                self.assertNotIn("user:pass", raw_text)
+
+                payload = json.loads(raw_text)
+                self.assertTrue(payload["exists"])
+                # ev_ok deduplicated, ev_old filtered out by 24h window
+                self.assertEqual(payload["totalInWindow"], 2)
+                self.assertEqual(payload["matched"], 2)
+                self.assertEqual(payload["totals"]["switchedCount"], 1)
+                self.assertEqual(payload["totals"]["directFailedCount"], 2)
+                self.assertEqual(payload["totals"]["failedCount"], 1)
+                self.assertEqual(payload["totals"]["successRatePct"], 50.0)
+                self.assertEqual(payload["tunnelPolicy"]["tunnelConfigured"], True)
+                self.assertEqual(payload["tunnelPolicy"]["envProxyActive"], False)
+                self.assertEqual(payload["tunnelPolicy"]["directTimeoutSec"], 18.0)
+                self.assertEqual(payload["tunnelPolicy"]["tunnelRangeWorkers"], 2)
+                self.assertEqual(
+                    payload["availableHosts"],
+                    ["github.com", "lm-api-reads.fantasy.espn.com"],
+                )
+
+                # Filter by failed_only & switched_only via helper
+                only_switched = read_ops_network(
+                    (root, root / ".live-release"),
+                    hours=24,
+                    switched_only=True,
+                    now_utc=now,
+                )
+                self.assertEqual(only_switched["matched"], 1)
+                self.assertEqual(only_switched["events"][0]["finalRoute"], "tunnel")
+
+                only_failed_host = read_ops_network(
+                    (root, root / ".live-release"),
+                    hours=24,
+                    host="github",
+                    failed_only=True,
+                    now_utc=now,
+                )
+                self.assertEqual(only_failed_host["matched"], 1)
+                self.assertEqual(only_failed_host["events"][0]["outcome"], "timeout")
+
+                wider = read_ops_network(
+                    (root, root / ".live-release"),
+                    hours=72,
+                    route="direct",
+                    now_utc=now,
+                )
+                self.assertEqual(wider["matched"], 2)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,13 @@ from src.server.helpers import (
     _resolve_git_commit,
     _serve_league_doc,
 )
-from src.server.ops import build_ops_overview, read_ops_logs, resolve_ops_paths, verify_ops_token
+from src.server.ops import (
+    build_ops_overview,
+    read_ops_logs,
+    read_ops_network,
+    resolve_ops_paths,
+    verify_ops_token,
+)
 from src.server.scheduler import AutoSyncScheduler
 
 
@@ -228,4 +234,33 @@ def _register_api_routes(app: FastAPI, config: ServerConfig) -> None:
             )
         log_path = resolve_ops_paths(config.root, config.db_path).auto_sync_log
         payload = read_ops_logs(log_path, lines=lines, level=level, q=q)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/ops/network")
+    def api_ops_network(
+        request: Request,
+        hours: float = Query(default=24.0, ge=1.0, le=168.0),
+        host: str | None = None,
+        route: str | None = None,
+        failed_only: bool = False,
+        switched_only: bool = False,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> JSONResponse:
+        ok, code, msg = verify_ops_token(request.headers, config.ops_token)
+        if not ok:
+            return JSONResponse(
+                {"detail": msg},
+                status_code=code,
+                headers={"Cache-Control": "no-store"},
+            )
+        log_roots = resolve_ops_paths(config.root, config.db_path).network_log_roots
+        payload = read_ops_network(
+            log_roots,
+            hours=hours,
+            host=host,
+            route=route,
+            failed_only=failed_only,
+            switched_only=switched_only,
+            limit=limit,
+        )
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})

@@ -110,6 +110,13 @@
           </div>
         </section>
 
+        <section
+          id="ops-active-job"
+          class="ops-job-banner"
+          aria-label="后台任务心跳"
+          hidden
+        ></section>
+
         <section id="ops-kpis" class="ops-kpis" aria-label="关键指标总览"></section>
 
         <div class="ops-grid-2">
@@ -170,6 +177,42 @@
               <tbody id="ops-runs-tbody"></tbody>
             </table>
           </div>
+        </section>
+
+        <section class="ops-card" aria-label="出站网络与隧道路由">
+          <div class="ops-card-head">
+            <div class="ops-controls">
+              <h2>出站网络与隧道路由</h2>
+              <span id="ops-net-policy-badge" class="ops-badge ops-tone-muted">—</span>
+            </div>
+            <div class="ops-controls">
+              <div class="ops-net-tabs" role="group" aria-label="网络视图切换">
+                <button type="button" class="ops-pill-btn active" data-net-view="summary">
+                  路由汇总
+                </button>
+                <button type="button" class="ops-pill-btn" data-net-view="events">请求明细</button>
+              </div>
+              <select id="ops-net-hours" class="ops-select" aria-label="网络统计时间窗">
+                <option value="24" selected>近 24 小时</option>
+                <option value="72">近 72 小时</option>
+                <option value="168">近 7 天</option>
+              </select>
+              <select id="ops-net-host" class="ops-select" aria-label="按 Host 筛选">
+                <option value="ALL">全部 Host</option>
+              </select>
+              <label class="ops-check">
+                <input type="checkbox" id="ops-net-failed" />
+                <span>仅看失败</span>
+              </label>
+              <label class="ops-check">
+                <input type="checkbox" id="ops-net-switched" />
+                <span>仅看切隧道</span>
+              </label>
+            </div>
+          </div>
+          <div id="ops-net-summary-bar" class="ops-net-summary-bar"></div>
+          <div id="ops-net-meta" class="ops-log-meta"></div>
+          <div id="ops-net-body"></div>
         </section>
 
         <section class="ops-card" aria-label="实时日志查看器">

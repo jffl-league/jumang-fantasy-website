@@ -55,7 +55,7 @@ Jumang_fantasy/
 - **前端多页构建与全站时间本地化**：Vite MPA 构建 `dist/` 内容哈希资源，Service Worker 升级 `jffl-pwa-v2` 配合 PWA 安装引导与双皮肤自适应；`preview-fusion/shared/utils.js` 统一提供 `YYYY/MM/DD HH:mm[:ss]` 本地化时间与 `?tz=` / 浏览器时区换算（`longreport.cjs` 保留显式基准时区与 `--tz` 覆盖）。
 - **多盟规则引擎与球员数据图鉴**：`config/rules/common.json` + `config/leagues/*.json` 双层合并驱动精英盟、新人盟与工资帽盟；`src/atlas/` 与 `preview-fusion/atlas/` 实现 69 项可信计分规则单一来源校验（彻底移除旧 39 项默认模板）、DuckDB 聚合、`inputsSha256` 增量跳过、7 档 `E–S+` 分位评级、8 位置交互面板与数据中心（含 2026 选秀复盘、2027 快照与逐周趋势）。
 - **SQLite (WAL) 后端与智能自动调度**：DuckDB 离线批处理 Parquet，SQLite WAL 承载线上并发读与历史快照，FastAPI 透明托管 `/api/*`、`/data/*`、`/atlas/data/*`（含 ETag/304 与只读连接）；内置四轨自动同步调度器（周四开新周快轨、比赛日/周二翻周并行主轨、长图后置轨、低谷图鉴预热 + 周四 Stat Corrections 补跑），支持 `prod` / `dev` 双槽隔离与失败回滚。
-- **AI 情报包（`/intel/`）与隐藏运维面板（`/ops/`）**：`/intel/` 生成高密度事实档案 Markdown（69 项规则压缩 + 区间 + 双模式互斥）；`/ops/` 通过 `JFFL_OPS_TOKEN` 鉴权（未配置 fail-closed 返回 `503`），实时聚合调度状态、多盟新鲜度与脱敏日志。
+- **AI 情报包（`/intel/`）与隐藏运维面板（`/ops/`）**：`/intel/` 生成高密度事实档案 Markdown（69 项规则压缩 + 区间 + 双模式互斥）；`/ops/` 通过 `JFFL_OPS_TOKEN` 鉴权（未配置 fail-closed 返回 `503`），实时聚合后台任务心跳（`active-job.json`）、调度状态、多盟新鲜度、出站网络与隧道路由监控（`/api/ops/network`）及脱敏日志。
 - **全站观测、可控隧道重试与运维心跳**：`src/common/network.py` 统一记录全站出站路由至 `logs/network-route.jsonl`（7 天 TTL，无写权限时只读回退旧文件）；`src/common/http_tunnel.py` 支持直连优先、超时/卡流切换备用隧道（大文件限并发）与按域名策略覆写；`src/common/job_status.py` 输出 `data/active-job.json` 心跳、`[HEARTBEAT]` 日志透传、`status.sh --watch` 与 `src.cli logs --tz` 时区转换。
 - **质量门禁与规范体系**：`AGENTS.md` 为唯一 AI 规范主源，`COLLABORATION.md` 承接人类协作 SOP 与验真方法，`tests/test_repo_hygiene.py` 自动拦截根目录零散 `.py`、规则引流漂移、个人路径硬编码与 `.env.example` 泄漏；核心业务与 UI 控制器已完成 Phase 3 / 3B / 3C 模块化拆分，共享工具收敛至 `src/common/` 与 `preview-fusion/shared/`。
 
