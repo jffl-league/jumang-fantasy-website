@@ -13,3 +13,6 @@ import '../scoring/viewer.js';
 import '../atlas/roster-view.js';
 import '../atlas/center-bridge.js';
 import '../atlas/app.js';
+
+// 模块脚本在 HTML 解析后执行，统一由页面入口启动图鉴。
+globalThis.JFFLAtlasApp.initAtlas();
