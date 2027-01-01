@@ -1,0 +1,539 @@
+/* JFFL Player Analytics Atlas · roster filtering, sorting, status banner, and player detail rendering. */
+(function (root) {
+  'use strict';
+
+  const u = root.JFFLUtils || {};
+  const esc =
+    u.esc ||
+    ((v) =>
+      String(v ?? '').replace(
+        /[&<>"']/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+      ));
+  const fixed =
+    u.fixed || ((n) => (typeof n === 'number' && Number.isFinite(n) ? Number(n).toFixed(2) : '—'));
+  const images = u.images || (() => {});
+  const scoring =
+    root.JFFLAtlasScoring || (typeof require === 'function' ? require('./scoring.js') : null);
+  const radarMod =
+    root.JFFLAtlasRadar || (typeof require === 'function' ? require('./radar.js') : null);
+  const kCardsMod =
+    root.JFFLAtlasKCards || (typeof require === 'function' ? require('./k-cards.js') : null);
+  const offenseMod =
+    root.JFFLAtlasOffensePanels ||
+    (typeof require === 'function' ? require('./panels-offense.js') : null);
+  const defenseKMod =
+    root.JFFLAtlasDefenseKPanels ||
+    (typeof require === 'function' ? require('./panels-defense-k.js') : null);
+
+  const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'DL', 'LB', 'DB', 'K'];
+  const SALARYCAP_SUBS = ['DT', 'DE', 'LB', 'CB', 'S'];
+  const PAGE_LIMIT = 60;
+  const searchHayCache = new WeakMap();
+
+  function getSearchHay(item) {
+    if (!item || typeof item !== 'object') return '';
+    let hay = searchHayCache.get(item);
+    if (hay === undefined) {
+      hay =
+        `${item.name || ''} ${item.team || ''} ${item.pos || ''} ${item.rawPos || ''}`.toLowerCase();
+      searchHayCache.set(item, hay);
+    }
+    return hay;
+  }
+
+  function validScore(score, key) {
+    if (!score || typeof score !== 'object') return false;
+    if (score.games === 0) return false;
+    const value = key ? score[key] : score.total;
+    return typeof value === 'number' && Number.isFinite(value);
+  }
+
+  function scoreForLeague(item, slug, dynScore, allowSnapshot = true) {
+    if (validScore(dynScore)) return dynScore;
+    if (!allowSnapshot || !slug) return {};
+    const own = item?.scoresByLeague?.[slug];
+    return validScore(own) ? own : {};
+  }
+
+  function filterRoster(roster, opts = {}) {
+    const pos = String(opts.pos || 'ALL').toUpperCase();
+    const subPos = String(opts.subPos || 'ALL').toUpperCase();
+    const team = String(opts.team || 'ALL').toUpperCase();
+    const q = String(opts.query || '')
+      .trim()
+      .toLowerCase();
+
+    return (roster || []).filter((item) => {
+      if (!scoring.matchesSubPositionFilter(item, pos, subPos)) return false;
+      if (team !== 'ALL' && String(item.team || '').toUpperCase() !== team) return false;
+      if (q) {
+        if (!getSearchHay(item).includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function sortRoster(list, slug, sortBy = 'total', dynCache = {}, opts = {}) {
+    const key = sortBy === 'ppg' || sortBy === 'p25' || sortBy === 'p90' ? sortBy : 'total';
+    const allowSnapshot = opts.allowSnapshot !== false;
+    const direction = opts.direction === 'asc' ? 'asc' : 'desc';
+    return list.slice().sort((a, b) => {
+      const sa = scoreForLeague(a, slug, dynCache[a.id]?.score, allowSnapshot);
+      const sb = scoreForLeague(b, slug, dynCache[b.id]?.score, allowSnapshot);
+      const va = validScore(sa, key) ? sa[key] : null;
+      const vb = validScore(sb, key) ? sb[key] : null;
+      if (va === null && vb === null)
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      if (va !== vb) return direction === 'asc' ? va - vb : vb - va;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }
+
+  function renderWeeklyBarsMarkup(weekly, rules, rawPos) {
+    const list = Array.isArray(weekly) ? weekly : [];
+    if (!list.length) return '<p class="empty-state">暂无分周比赛数据。</p>';
+    if (!rules || typeof rules !== 'object' || !Object.keys(rules).length)
+      return '<p class="empty-state">当前联盟计分规则暂不可用，暂不展示分周得分。</p>';
+    const pts = list.map((w) => ({
+      week: w.week,
+      opp: w.opp || '',
+      pts: scoring.scorePlayerCounts(w.counts || {}, rules, rawPos),
+    }));
+    const maxAbs = Math.max(10, ...pts.map((x) => Math.abs(x.pts)));
+    const bars = pts
+      .map((x) => {
+        const h = Math.max(6, Math.round((Math.max(0, x.pts) / maxAbs) * 78));
+        const neg = x.pts < 0 ? ' is-neg' : '';
+        return (
+          `<div class="atlas-wk-col" title="W${esc(x.week)} vs ${esc(x.opp)}：${fixed(x.pts)} 分">` +
+          `<span class="atlas-wk-val">${x.pts.toFixed(1)}</span>` +
+          `<div class="atlas-wk-bar-wrap"><span class="atlas-wk-bar${neg}" style="height:${h}px"></span></div>` +
+          `<span class="atlas-wk-lbl">W${esc(x.week)}${x.opp ? `<small>${esc(x.opp)}</small>` : ''}</span>` +
+          '</div>'
+        );
+      })
+      .join('');
+    return `<div class="atlas-weekly-strip" role="region" aria-label="常规赛逐周实际得分">${bars}</div>`;
+  }
+
+  function renderPanelPreviewMarkup(player) {
+    const p = player?.panel || {};
+    const items = [];
+    const pushIf = (label, val) => {
+      if (val != null && val !== '')
+        items.push(`<div><span>${esc(label)}</span><strong>${esc(val)}</strong></div>`);
+    };
+    if (player.position === 'QB') {
+      pushIf('回撤档 Dropbacks', p.dropbacks);
+      pushIf('EPA / 回撤', p.epaPerDb != null ? Number(p.epaPerDb).toFixed(3) : null);
+      pushIf('精准度 CPOE', p.cpoe != null ? `${Number(p.cpoe).toFixed(1)}%` : null);
+      pushIf('深远球占比', p.deepRate != null ? `${(Number(p.deepRate) * 100).toFixed(1)}%` : null);
+      pushIf('被擒杀率', p.sackRate != null ? `${(Number(p.sackRate) * 100).toFixed(1)}%` : null);
+      pushIf('传球分区格', Array.isArray(p.zones) ? `${p.zones.length} 格` : null);
+    } else if (player.position === 'RB') {
+      pushIf('冲球均码 YPC', p.ypc != null ? Number(p.ypc).toFixed(2) : null);
+      pushIf('每冲 EPA', p.epaPerRush != null ? Number(p.epaPerRush).toFixed(3) : null);
+      pushIf(
+        '成功率',
+        p.successRate != null ? `${(Number(p.successRate) * 100).toFixed(1)}%` : null
+      );
+      pushIf('10+ 码爆发', p.explosive10Plus);
+      pushIf('门线 ≤5 码', p.glCarries);
+      pushIf('7 方向通道', Array.isArray(p.directions) ? `${p.directions.length} 向` : null);
+    } else if (player.position === 'WR' || player.position === 'TE') {
+      pushIf('平均纵深 aDOT', p.adot != null ? Number(p.adot).toFixed(1) : null);
+      pushIf('超预期 YAC', p.yacOe != null ? Number(p.yacOe).toFixed(2) : null);
+      pushIf('红区目标', p.rzTargets);
+      pushIf('20+ 大码接球', p.bigRec20Plus);
+      pushIf(
+        '对抗接球率',
+        p.contestedRate != null ? `${(Number(p.contestedRate) * 100).toFixed(1)}%` : null
+      );
+      pushIf('接球落点格', Array.isArray(p.zones) ? `${p.zones.length} 格` : null);
+    } else if (player.position === 'K') {
+      pushIf('FG 命中 / 尝试', p.fgAtt ? `${p.fgMade} / ${p.fgAtt}` : null);
+      pushIf('50+ 码长射', p.fg50Att ? `${p.fg50Made} / ${p.fg50Att}` : null);
+      pushIf('PAT 命中 / 尝试', p.patAtt ? `${p.patMade} / ${p.patAtt}` : null);
+      pushIf('逐脚记录', Array.isArray(p.kicks) ? `${p.kicks.length} 脚` : null);
+    } else {
+      pushIf('防守 Snap', player.snaps?.defSnaps);
+      pushIf('总擒抱 (PBP)', p.tacklesPbp);
+      pushIf('防跑 TFL', p.runTfl);
+      pushIf('QB 撞击', p.qbHits);
+      pushIf('三档关键事件', p.thirdDownEvents);
+    }
+    if (!items.length) return '';
+    return (
+      '<section class="atlas-panel-preview">' +
+      '<div class="atlas-rh"><h3>位置专项数据底座</h3><span>高阶数据摘要</span></div>' +
+      `<div class="atlas-mini-grid">${items.join('')}</div>` +
+      '</section>'
+    );
+  }
+
+  function formatDegradedNote(indexDoc) {
+    const degraded = (
+      Array.isArray(indexDoc?.degradedFeatures) ? indexDoc.degradedFeatures : []
+    ).filter((key) => key !== 'participation_coverage_and_routes');
+    if (!degraded.length) return '';
+    const caps = indexDoc?.capabilities || {};
+    const notes = degraded.map((key) => {
+      const rawNote = String(caps[key]?.note || '').trim();
+      return rawNote || key;
+    });
+    return ` · 注：${notes.join('；')}`;
+  }
+
+  function formatStatusBannerMarkup(indexDoc) {
+    const parsedSeason = Number(indexDoc?.season);
+    const season =
+      Number.isFinite(parsedSeason) && parsedSeason > 0 ? String(parsedSeason) : '赛季未提供';
+    const wks = Array.isArray(indexDoc?.weeksReg) ? indexDoc.weeksReg : [];
+    const wkLabel = wks.length ? `W${wks[0]}–W${wks[wks.length - 1]}` : '常规赛';
+    const rosterLen = Array.isArray(indexDoc?.roster) ? indexDoc.roster.length : 0;
+    const deg = formatDegradedNote(indexDoc);
+    return (
+      `<span class="pill">${esc(season)} 常规赛</span>` +
+      `<span>已载入 ${rosterLen} 名合格球员（${wkLabel}），支持按联盟规则实时重算得分与 P25/P90${esc(deg)}</span>`
+    );
+  }
+
+  function createRosterView(ctx) {
+    const { $, state } = ctx;
+    const win = ctx.rootGlobal || root;
+
+    function renderLeagueBar() {
+      const host = $('#atlas-league-bar');
+      if (!host || !state.index) return;
+      const entries = Object.values(state.index.scoringByLeague || {});
+      host.innerHTML = entries
+        .map((entry) => {
+          const active = entry.slug === state.activeLeague;
+          return `<button type="button" class="ls-tab${active ? ' active' : ''}" role="tab" aria-selected="${active}" data-atlas-league="${esc(entry.slug)}">${esc(entry.shortName || entry.name)}</button>`;
+        })
+        .join('');
+      host.querySelectorAll('[data-atlas-league]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const next = btn.getAttribute('data-atlas-league');
+          if (next && next !== state.activeLeague) {
+            ctx.onLeagueSelect(next);
+          }
+        });
+      });
+    }
+
+    function renderPositionTabs() {
+      const host = $('#atlas-pos-tabs');
+      if (!host || !state.index) return;
+      const allBtn = `<button type="button" class="atlas-pos-tab${state.posFilter === 'ALL' ? ' active' : ''}" data-pos="ALL">全部 <span>${state.index.roster.length}</span></button>`;
+      const tabs = POS_ORDER.map((pos) => {
+        const meta = state.index.positions?.[pos] || {};
+        const active = state.posFilter === pos;
+        return `<button type="button" class="atlas-pos-tab${active ? ' active' : ''}" data-pos="${pos}">${pos} <small>${esc(meta.label || '')}</small> <span>${meta.count ?? 0}</span></button>`;
+      }).join('');
+      host.innerHTML = allBtn + tabs;
+      host.querySelectorAll('[data-pos]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.posFilter = btn.getAttribute('data-pos') || 'ALL';
+          state.subPosFilter = 'ALL';
+          state.showAllRows = false;
+          renderPositionTabs();
+          renderSubPosPills();
+          renderTable();
+          ctx.syncUrl();
+        });
+      });
+    }
+
+    function renderSubPosPills() {
+      const host = $('#atlas-subpos-pills');
+      if (!host) return;
+      const showSub =
+        state.activeLeague === 'salarycap' || ['ALL', 'DL', 'LB', 'DB'].includes(state.posFilter);
+      host.hidden = !showSub;
+      if (!showSub) return;
+      const pills = ['ALL', ...SALARYCAP_SUBS]
+        .map((sp) => {
+          const active = state.subPosFilter === sp;
+          return `<button type="button" class="atlas-sub-pill${active ? ' active' : ''}" data-subpos="${sp}">${sp === 'ALL' ? '细分不限' : sp}</button>`;
+        })
+        .join('');
+      host.innerHTML = `<span class="atlas-sub-label">工资帽/IDP细分：</span>${pills}`;
+      host.querySelectorAll('[data-subpos]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.subPosFilter = btn.getAttribute('data-subpos') || 'ALL';
+          state.showAllRows = false;
+          renderSubPosPills();
+          renderTable();
+        });
+      });
+    }
+
+    function populateTeamFilter() {
+      const sel = $('#atlas-team-filter');
+      if (!sel || !state.index) return;
+      const teams = [...new Set(state.index.roster.map((r) => r.team).filter(Boolean))].sort();
+      sel.innerHTML =
+        '<option value="ALL">全部球队</option>' +
+        teams.map((tm) => `<option value="${esc(tm)}">${esc(tm)}</option>`).join('');
+      sel.addEventListener('change', () => {
+        state.teamFilter = sel.value || 'ALL';
+        state.showAllRows = false;
+        renderTable();
+      });
+    }
+
+    function renderTable() {
+      if (ctx.isCenterMode()) {
+        ctx.renderCenter();
+        return;
+      }
+      ctx.setRosterDirty(true);
+      if ($('#atlas-list-panel')?.hidden && ctx.originHasSelectedCandidate()) {
+        ctx.syncCandidates();
+        return;
+      }
+      const tbody = $('#atlas-roster-body');
+      const countEl = $('#atlas-match-count');
+      const moreBtn = $('#atlas-show-more');
+      if (!tbody || !state.index) return;
+
+      if (state.rulesState === 'loading') {
+        if ($('#atlas-list-panel')?.hidden) return;
+        tbody.innerHTML = '<tr><td colspan="8">正在读取计分规则…</td></tr>';
+        return;
+      }
+      const filtered = filterRoster(state.index.roster, {
+        pos: state.posFilter,
+        subPos: state.subPosFilter,
+        team: state.teamFilter,
+        query: state.query,
+      });
+      const ready = state.rulesState === 'ready';
+      const allowSnapshot = ready && state.rulesMode === 'snapshot';
+      const tablePool = ctx.getTablePool();
+      const dynPool = ready
+        ? state.rulesMode === 'dynamic'
+          ? tablePool || {}
+          : tablePool ||
+            (state.posFilter !== 'ALL' ? ctx.ensureDynamicForShard(state.posFilter) : {})
+        : {};
+      const sorted = sortRoster(filtered, state.activeLeague, state.sortBy, dynPool, {
+        allowSnapshot,
+      });
+      ctx.setLocalOrder(sorted.map((r) => r.id));
+      ctx.syncCandidates();
+      if ($('#atlas-list-panel')?.hidden) return;
+      ctx.setRosterDirty(false);
+      const visible = state.showAllRows ? sorted : sorted.slice(0, PAGE_LIMIT);
+
+      if (countEl) countEl.textContent = `匹配 ${sorted.length} 名合格球员`;
+      if (moreBtn) {
+        moreBtn.hidden = state.showAllRows || sorted.length <= PAGE_LIMIT;
+        moreBtn.textContent = `展开全部（其余 ${sorted.length - PAGE_LIMIT} 名）`;
+      }
+
+      tbody.innerHTML = visible.length
+        ? visible
+            .map((r, i) => {
+              const s = scoreForLeague(r, state.activeLeague, dynPool[r.id]?.score, allowSnapshot);
+              const selected = r.id === state.selectedId;
+              const imgHtml = r.headshot
+                ? `<img src="${esc(r.headshot)}" alt="" loading="lazy">`
+                : '';
+              return (
+                `<tr class="${selected ? 'is-selected' : ''}" data-player-id="${esc(r.id)}" tabindex="0">` +
+                `<td>${i + 1}</td>` +
+                `<td><div class="atlas-player-cell"><span class="avatar">${imgHtml}</span><div><b>${esc(r.name)}</b><small>${esc(r.team || 'FA')} · ${esc(r.rawPos || r.pos)}</small></div></div></td>` +
+                `<td><span class="atlas-pos-badge">${esc(r.pos)}</span></td>` +
+                `<td>${esc(r.games)}</td>` +
+                `<td><strong>${fixed(s.total)}</strong></td>` +
+                `<td>${fixed(s.ppg)}</td>` +
+                `<td>${fixed(s.p25)}</td>` +
+                `<td>${fixed(s.p90)}</td>` +
+                '</tr>'
+              );
+            })
+            .join('')
+        : '<tr><td colspan="8" class="empty-state">没有找到符合条件的球员。</td></tr>';
+
+      tbody.querySelectorAll('tr[data-player-id]').forEach((tr) => {
+        const pick = () => {
+          void selectPlayer(tr.getAttribute('data-player-id'));
+          if (win.innerWidth <= 1060) ctx.setRosterOpen(false);
+        };
+        tr.addEventListener('click', pick);
+        tr.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            pick();
+          }
+        });
+      });
+      images();
+    }
+
+    async function selectPlayer(playerId) {
+      const summary = state.index?.roster?.find((r) => r.id === playerId);
+      if (!summary) return;
+      state.selectedId = playerId;
+      ctx.syncUrl();
+      renderTable();
+
+      const host = $('#atlas-spotlight');
+      if (!host) return;
+      host.innerHTML = '<div class="notice">正在载入球员雷达与分周明细…</div>';
+
+      const epoch = state.dynEpoch;
+      const league = state.activeLeague;
+      try {
+        const shard = await ctx.ensureShard(summary.pos);
+        if (
+          ctx.isCenterMode() ||
+          league !== state.activeLeague ||
+          state.selectedId !== playerId ||
+          epoch !== state.dynEpoch
+        )
+          return;
+        const player = shard.players.find((p) => p.id === playerId);
+        if (!player) {
+          host.innerHTML = '<p class="empty-state">未在分片中找到该球员记录。</p>';
+          return;
+        }
+        const ready = state.rulesState === 'ready';
+        const effective = ctx.getEffective();
+        const rules = ready ? effective?.rules || {} : {};
+        const hasRules = Object.keys(rules).length > 0;
+        const allowSnapshot = ready && state.rulesMode === 'snapshot';
+        const dynMap = ready ? ctx.ensureDynamicForShard(summary.pos) : {};
+        const dyn = dynMap[playerId] || {};
+        const leagueInfo = ctx.activeLeagueInfo();
+        const leagueName = leagueInfo.shortName || leagueInfo.name || state.activeLeague;
+        const sc = hasRules
+          ? scoreForLeague(
+              player,
+              state.activeLeague,
+              validScore(dyn.score) ? dyn.score : null,
+              allowSnapshot
+            )
+          : {};
+        const axes = shard.axes || state.index?.positions?.[summary.pos]?.axes || [];
+        const overrides = {};
+        if (hasRules && dyn.fantasy_p25) overrides.fantasy_p25 = dyn.fantasy_p25;
+        if (hasRules && dyn.fantasy_p90) overrides.fantasy_p90 = dyn.fantasy_p90;
+
+        const imgHtml = player.headshot
+          ? `<img src="${esc(player.headshot)}" alt="${esc(player.name)}">`
+          : '';
+        const metaTags = [
+          player.team || 'FA',
+          `${player.rawPosition || player.position}（${player.position}）`,
+          player.jersey ? `#${player.jersey}` : null,
+          player.experience != null ? `第 ${Number(player.experience) + 1} 季` : null,
+          `常规赛 ${player.games} 场`,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+        const ratingMarkup = hasRules
+          ? summary.pos === 'K'
+            ? kCardsMod.renderKickerCardsMarkup(player, axes, overrides)
+            : radarMod.renderDualRadarMarkup(player, axes, overrides)
+          : '';
+
+        const offHtml =
+          hasRules && offenseMod && ['QB', 'RB', 'WR', 'TE'].includes(summary.pos)
+            ? offenseMod.renderOffensePanelMarkup(player)
+            : '';
+        const defKHtml =
+          hasRules && !offHtml && defenseKMod && ['DL', 'LB', 'DB', 'K'].includes(summary.pos)
+            ? defenseKMod.renderDefenseKPanelMarkup(player, { rules })
+            : '';
+        const panelBody = offHtml || defKHtml || renderPanelPreviewMarkup(player);
+
+        const notice =
+          state.rulesState === 'computing'
+            ? '计算中：正在按当前联盟规则重算得分…'
+            : state.rulesState === 'error' || (ready && !validScore(sc))
+              ? '当前联盟得分暂不可用'
+              : state.rulesState === 'unavailable'
+                ? '当前联盟计分规则暂不可用，仅展示球员基本资料。'
+                : '';
+
+        const total = ctx.centerScoreFor(summary)?.total;
+        const rank = Number.isFinite(total)
+          ? 1 + state.index.roster.filter((r) => ctx.centerScoreFor(r)?.total > total).length
+          : null;
+        host.innerHTML =
+          `<div class="atlas-profile-head">` +
+          `<div class="atlas-profile-id">${rank ? `<strong class="atlas-overall" title="当前联盟赛季得分排名">#${rank}</strong>` : ''}<span class="avatar atlas-avatar-lg">${imgHtml}</span>` +
+          `<div><div class="eyebrow">${esc(leagueName)} ${hasRules ? '计分实时计算' : '计分规则暂不可用'}</div>` +
+          `<h2>${esc(player.name)}</h2><p>${esc(metaTags)}</p></div></div>` +
+          `<div class="atlas-kpi-grid">` +
+          `<div><span>总得分</span><strong>${fixed(sc.total)}</strong></div>` +
+          `<div><span>场均 PPG</span><strong>${fixed(sc.ppg)}</strong></div>` +
+          `<div><span>下限 P25</span><strong>${fixed(sc.p25)}</strong></div>` +
+          `<div><span>上限 P90</span><strong>${fixed(sc.p90)}</strong></div>` +
+          `</div></div>` +
+          (notice ? `<div class="notice">${esc(notice)}</div>` : '') +
+          (hasRules
+            ? renderWeeklyBarsMarkup(player.weekly, rules, player.rawPosition || player.position)
+            : '') +
+          ratingMarkup +
+          `<div id="atlas-position-panel">${panelBody}</div>`;
+
+        if (hasRules && summary.pos !== 'K') {
+          radarMod.bindRadarInteractions(host, player, axes, overrides);
+        }
+        const panelHost = host.querySelector('#atlas-position-panel');
+        if (offHtml && panelHost && offenseMod) {
+          offenseMod.bindOffensePanelInteractions(panelHost, player, {
+            onJumpPlayer: (rid) => void selectPlayer(rid),
+          });
+        } else if (defKHtml && panelHost && defenseKMod) {
+          defenseKMod.bindDefenseKPanelInteractions(panelHost, player, { rules });
+        }
+        images();
+      } catch (_err) {
+        if (
+          ctx.isCenterMode() ||
+          league !== state.activeLeague ||
+          state.selectedId !== playerId ||
+          epoch !== state.dynEpoch
+        )
+          return;
+        host.innerHTML = '<p class="empty-state">加载球员分片失败，请刷新重试。</p>';
+      }
+    }
+
+    return {
+      renderLeagueBar,
+      renderPositionTabs,
+      renderSubPosPills,
+      populateTeamFilter,
+      renderTable,
+      selectPlayer,
+    };
+  }
+
+  const api = {
+    POS_ORDER,
+    SALARYCAP_SUBS,
+    PAGE_LIMIT,
+    getSearchHay,
+    validScore,
+    scoreForLeague,
+    filterRoster,
+    sortRoster,
+    renderWeeklyBarsMarkup,
+    renderPanelPreviewMarkup,
+    formatDegradedNote,
+    formatStatusBannerMarkup,
+    createRosterView,
+  };
+  root.JFFLAtlasRosterView = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : window);

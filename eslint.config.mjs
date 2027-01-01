@@ -88,6 +88,8 @@ export default [
         JFFLAtlasCenterListViews: 'writable',
         JFFLAtlasCenterListEvents: 'writable',
         JFFLAtlasCenterViewsFields: 'writable',
+        JFFLAtlasRosterView: 'writable',
+        JFFLAtlasCenterBridge: 'writable',
         JFFLAtlasApp: 'writable',
         JFFLOpsFormat: 'writable',
         JFFLOpsApp: 'writable',
