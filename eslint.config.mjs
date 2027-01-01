@@ -85,6 +85,7 @@ export default [
         JFFLAtlasCenterListWeekly: 'writable',
         JFFLAtlasCenterListCompare: 'writable',
         JFFLAtlasCenterListBoard: 'writable',
+        JFFLAtlasCenterViewsFields: 'writable',
         JFFLAtlasApp: 'writable',
         JFFLOpsFormat: 'writable',
         JFFLOpsApp: 'writable',
