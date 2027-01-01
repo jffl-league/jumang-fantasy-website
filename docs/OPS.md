@@ -18,6 +18,7 @@
 | [deploy-prod.sh](../scripts/ops/deploy-prod.sh) | `sudo bash /srv/jffl/scripts/ops/deploy-prod.sh` | 拉取 `origin/prod` 到 `.live-release` → 构建 `dist/` → 热重载 `jffl-prod`（`:8765`）→ 健康检查（失败自动回滚） |
 | [sync-now.sh](../scripts/ops/sync-now.sh) | `sudo bash /srv/jffl/scripts/ops/sync-now.sh` | 手动触发一次全盟限速同步（`flock` 防并发、盟间智能错峰、`401/403/429` 熔断、先入库再后置渲染长图、免 `build:web`，并刷新 `sync-scheduler-state.json`） |
 | [status.sh](../scripts/ops/status.sh) | `bash /srv/jffl/scripts/ops/status.sh --tz Asia/Shanghai` | 只读总览：双环境 Git 版本、`/api/health`、正在运行的后台任务（`data/active-job.json`）、隧道与近 24h 网络路由摘要、`auto-sync.log` 最近 15 行（支持 `--watch [秒]` 一键盯盘） |
+| [setup-maintenance.sh](../scripts/ops/setup-maintenance.sh) | `sudo bash /srv/jffl/scripts/ops/setup-maintenance.sh` | 幂等安装 `/etc/logrotate.d/jffl`（`pm2-*.log` 与 `cleanup.log` 轮转，零常驻内存）与 `/etc/cron.d/jffl-cleanup`（每日低谷期清理过期备份与旧 `/tmp/jffl-*`；支持 `--dry-run` 预览） |
 
 ### 常用排查与熔断命令
 
@@ -32,7 +33,14 @@ sudo rm -f /etc/jffl/sync.paused   # 恢复
 # 查看近 24h 全站出站网络路由统计
 sudo -u jffl -H env PYTHONPATH=/srv/jffl/.live-release /srv/jffl/.venv/bin/python \
   -m src.cli logs --root /srv/jffl/.live-release --network --hours 24 --by-hour
+
+# 预览 / 执行过期备份目录（保留最近 10 份且超 7 天才删）与旧 /tmp/jffl-* 清理
+.venv/bin/python -m src.cli cleanup --root /srv/jffl --clean-tmp --dry-run
+sudo bash /srv/jffl/scripts/ops/setup-maintenance.sh --dry-run
+sudo bash /srv/jffl/scripts/ops/setup-maintenance.sh
 ```
+
+> **维护说明**：`setup-maintenance.sh` 选用系统自带 `logrotate`（`daily`、`maxsize 10M`、`rotate 7`、`compress`、`delaycompress`、`copytruncate`），避免在小内存服务器上常驻 `pm2-logrotate` Node 进程；定时任务默认每日 `04:15` 以 `jffl` 用户运行 `python -m src.cli cleanup`。
 
 ---
 
