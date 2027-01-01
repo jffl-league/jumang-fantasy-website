@@ -93,6 +93,7 @@ export default [
         JFFLAtlasCenterWeeklyRender: 'writable',
         JFFLAtlasCenterRecapRender: 'writable',
         JFFLAtlasApp: 'writable',
+        JFFLMainApp: 'writable',
         JFFLOpsFormat: 'writable',
         JFFLOpsNetwork: 'writable',
         JFFLOpsApp: 'writable',
