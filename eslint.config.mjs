@@ -94,6 +94,7 @@ export default [
         JFFLAtlasCenterRecapRender: 'writable',
         JFFLAtlasApp: 'writable',
         JFFLOpsFormat: 'writable',
+        JFFLOpsNetwork: 'writable',
         JFFLOpsApp: 'writable',
         JFFLIntelScoring: 'writable',
         JFFLIntelCompiler: 'writable',

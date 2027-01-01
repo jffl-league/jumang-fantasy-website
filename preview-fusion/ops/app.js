@@ -9,17 +9,25 @@
   const esc = utils.esc;
   const debounce = (fn, ms) => (utils?.debounce ? utils.debounce(fn, ms) : fn);
   const Fmt = root.JFFLOpsFormat;
+  const Net = root.JFFLOpsNetwork;
 
   const state = {
     token: '',
     overview: null,
     logs: null,
+    network: null,
+    networkError: '',
     health: null,
     healthStatus: null,
     healthLatencyMs: null,
     loading: false,
     runLeague: 'ALL',
     runFailedOnly: false,
+    netHours: 24,
+    netHost: 'ALL',
+    netFailedOnly: false,
+    netSwitchedOnly: false,
+    netView: 'summary',
     logLevel: 'ALL',
     logQuery: '',
     logLines: 200,
@@ -209,6 +217,91 @@
 
   function badgeHtml(label, tone = 'muted') {
     return `<span class="ops-badge ops-tone-${esc(tone)}">${esc(label)}</span>`;
+  }
+
+  function buildNetworkQuery() {
+    const qs = new URLSearchParams({
+      hours: String(state.netHours),
+      limit: '100',
+    });
+    if (state.netHost && state.netHost !== 'ALL') qs.set('host', state.netHost);
+    if (state.netFailedOnly) qs.set('failed_only', 'true');
+    if (state.netSwitchedOnly) qs.set('switched_only', 'true');
+    return qs.toString();
+  }
+
+  function syncNetHostOptions(hosts) {
+    const sel = $('#ops-net-host');
+    if (!sel) return;
+    const list = Array.isArray(hosts) ? hosts.filter(Boolean) : [];
+    const prev = state.netHost;
+    sel.innerHTML = [
+      '<option value="ALL">全部 Host</option>',
+      ...list.map((h) => `<option value="${esc(h)}">${esc(h)}</option>`),
+    ].join('');
+    sel.value = list.includes(prev) ? prev : 'ALL';
+    state.netHost = sel.value;
+  }
+
+  function renderActiveJob(ov) {
+    const box = $('#ops-active-job');
+    if (!box || !Net) return;
+    const job = ov?.activeJob || { state: 'idle' };
+    const st = String(job.state || 'idle').toLowerCase();
+    box.hidden = false;
+    box.dataset.state = st;
+    box.innerHTML = Net.renderActiveJobHtml(job, Fmt, esc);
+  }
+
+  function renderNetwork() {
+    const badge = $('#ops-net-policy-badge');
+    const summaryBar = $('#ops-net-summary-bar');
+    const metaEl = $('#ops-net-meta');
+    const body = $('#ops-net-body');
+    if (!Net || !body) return;
+
+    document.querySelectorAll('[data-net-view]').forEach((btn) => {
+      const mode = btn.getAttribute('data-net-view') || 'summary';
+      btn.classList.toggle('active', mode === state.netView);
+    });
+
+    if (state.networkError) {
+      if (summaryBar) summaryBar.innerHTML = '';
+      if (metaEl) metaEl.textContent = '';
+      body.innerHTML = `<div class="ops-empty">${esc(state.networkError)}</div>`;
+      return;
+    }
+
+    const data = state.network;
+    if (!data) return;
+    syncNetHostOptions(data.availableHosts);
+
+    if (badge) {
+      const pol = Net.describeTunnelPolicy(data.tunnelPolicy);
+      badge.textContent = pol.label;
+      badge.title = pol.detail || '';
+      badge.className = `ops-badge ops-tone-${pol.tone}`;
+    }
+    if (summaryBar) {
+      summaryBar.innerHTML = Net.renderNetworkSummaryBarHtml(data, Fmt, esc);
+    }
+    if (metaEl) {
+      const pol = Net.describeTunnelPolicy(data.tunnelPolicy);
+      const parts = [];
+      if (data.exists) {
+        parts.push(`窗口内 ${data.totalInWindow ?? 0} 条 · 匹配 ${data.matched ?? 0} 条`);
+        if (data.updatedAtUtc) {
+          parts.push(
+            `最近写入 ${Fmt.formatLocal(data.updatedAtUtc)} (${Fmt.getTimeZoneLabel({ date: data.updatedAtUtc })})`
+          );
+        }
+      } else {
+        parts.push('尚未生成 network-route.jsonl');
+      }
+      if (pol.detail) parts.push(pol.detail);
+      metaEl.textContent = parts.join(' · ');
+    }
+    body.innerHTML = Net.renderNetworkTableHtml(data, state.netView, Fmt, esc);
   }
 
   function renderKpis(ov) {
@@ -603,9 +696,14 @@
       if (state.logLevel !== 'ALL') qs.set('level', state.logLevel);
       if (state.logQuery.trim()) qs.set('q', state.logQuery.trim());
 
-      const [ovRes, logRes, healthRes] = await Promise.all([
+      const [ovRes, logRes, netRes, healthRes] = await Promise.all([
         apiFetch('/api/ops/overview?runs_limit=30'),
         apiFetch(`/api/ops/logs?${qs.toString()}`),
+        apiFetch(`/api/ops/network?${buildNetworkQuery()}`).catch(() => ({
+          status: 0,
+          ok: false,
+          data: null,
+        })),
         fetchHealth(),
       ]);
 
@@ -613,12 +711,12 @@
       state.healthStatus = healthRes.status;
       state.healthLatencyMs = healthRes.latencyMs;
 
-      if (ovRes.status === 503 || logRes.status === 503) {
+      if (ovRes.status === 503 || logRes.status === 503 || netRes.status === 503) {
         saveToken('');
         showGate('当前服务器尚未配置 JFFL_OPS_TOKEN，监控接口已关闭（HTTP 503）。', 'error');
         return;
       }
-      if (ovRes.status === 401 || logRes.status === 401) {
+      if (ovRes.status === 401 || logRes.status === 401 || netRes.status === 401) {
         saveToken('');
         showGate('访问口令不正确或已失效，请重新输入。', 'error');
         return;
@@ -643,6 +741,16 @@
 
       state.overview = ovRes.data;
       state.logs = logRes.data;
+      if (netRes.ok && netRes.data && typeof netRes.data === 'object') {
+        state.network = netRes.data;
+        state.networkError = '';
+      } else {
+        state.network = null;
+        state.networkError =
+          netRes.status > 0
+            ? describeHttpFailure(netRes.status, netRes.data)
+            : '网络路由监控接口暂不可达，请确认后端已更新至最新版本。';
+      }
       showDashboard();
       const eyebrowEl = $('#ops-tz-eyebrow');
       if (eyebrowEl) {
@@ -652,11 +760,13 @@
       if (runsTimeTh) {
         runsTimeTh.textContent = `开始时间 (${Fmt.getTimeZoneLabel({ date: state.overview?.generatedAtUtc })})`;
       }
+      renderActiveJob(state.overview);
       renderKpis(state.overview);
       renderScheduler(state.overview);
       renderFreshness(state.overview);
       renderHealth();
       renderRuns(state.overview);
+      renderNetwork();
       renderLogs();
       setStatusText(
         `最近刷新：${Fmt.formatLocal(state.overview?.generatedAtUtc)} (${Fmt.getTimeZoneLabel({ date: state.overview?.generatedAtUtc })})`,
@@ -673,6 +783,32 @@
       state.loading = false;
       setGateBusy(false);
     }
+  }
+
+  function refreshNetworkOnly() {
+    if (!state.token) return;
+    apiFetch(`/api/ops/network?${buildNetworkQuery()}`)
+      .then((res) => {
+        if (res.status === 401 || res.status === 503) {
+          saveToken('');
+          showGate(
+            res.status === 503 ? '监控接口未启用（HTTP 503）。' : '口令失效，请重新输入。',
+            'error'
+          );
+          return;
+        }
+        if (res.ok && res.data && typeof res.data === 'object') {
+          state.network = res.data;
+          state.networkError = '';
+        } else {
+          state.networkError = describeHttpFailure(res.status, res.data);
+        }
+        renderNetwork();
+      })
+      .catch(() => {
+        state.networkError = '网络路由监控接口暂不可达。';
+        renderNetwork();
+      });
   }
 
   function refreshLogsOnly() {
@@ -751,6 +887,8 @@
       saveToken('');
       state.overview = null;
       state.logs = null;
+      state.network = null;
+      state.networkError = '';
       state.health = null;
       state.healthStatus = null;
       state.healthLatencyMs = null;
@@ -782,6 +920,33 @@
     $('#ops-runs-failed')?.addEventListener('change', (e) => {
       state.runFailedOnly = Boolean(e.target.checked);
       renderRuns(state.overview);
+    });
+
+    document.querySelectorAll('[data-net-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.netView = btn.getAttribute('data-net-view') || 'summary';
+        renderNetwork();
+      });
+    });
+
+    $('#ops-net-hours')?.addEventListener('change', (e) => {
+      state.netHours = Number(e.target.value) || 24;
+      refreshNetworkOnly();
+    });
+
+    $('#ops-net-host')?.addEventListener('change', (e) => {
+      state.netHost = e.target.value || 'ALL';
+      refreshNetworkOnly();
+    });
+
+    $('#ops-net-failed')?.addEventListener('change', (e) => {
+      state.netFailedOnly = Boolean(e.target.checked);
+      refreshNetworkOnly();
+    });
+
+    $('#ops-net-switched')?.addEventListener('change', (e) => {
+      state.netSwitchedOnly = Boolean(e.target.checked);
+      refreshNetworkOnly();
     });
 
     document.querySelectorAll('[data-log-level]').forEach((btn) => {
