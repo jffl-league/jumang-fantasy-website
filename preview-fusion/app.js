@@ -80,28 +80,23 @@
   async function loadSyncStatus(entry) {
     const host = $('#sync-health');
     if (!host) return;
+    const hide = () => {
+      host.hidden = true;
+      host.innerHTML = '';
+    };
     const statusUrl = root.JFFLLeagueRegistry?.syncStatusUrl
       ? root.JFFLLeagueRegistry.syncStatusUrl(entry)
       : 'data/sync-status.json';
     try {
       const response = await fetch(statusUrl, { cache: 'no-cache' });
-      if (!response.ok) {
-        host.hidden = true;
-        host.innerHTML = '';
-        return;
-      }
+      if (!response.ok) return hide();
       const data = await response.json();
       const html = root.JFFLDualSync?.renderHealth?.(data, stamp);
-      if (!html) {
-        host.hidden = true;
-        host.innerHTML = '';
-        return;
-      }
+      if (!html) return hide();
       host.innerHTML = html;
       host.hidden = false;
     } catch {
-      host.hidden = true;
-      host.innerHTML = '';
+      hide();
     }
   }
 
@@ -374,7 +369,8 @@
     }
   }
 
-  if (typeof document !== 'undefined' && $('#matches')) {
+  function mount() {
+    if (typeof document === 'undefined' || !$('#matches')) return;
     root.JFFLStandings?.initTabs(ranksCtx);
     $('#matches')?.addEventListener('click', (e) => {
       const target = /** @type {HTMLElement | null} */ (e.target);
@@ -404,7 +400,7 @@
     root.JFFLSiteNav?.bindNavLinks('nav a');
     init();
     let _resizeRaf = null;
-    window.addEventListener(
+    root.addEventListener?.(
       'resize',
       () => {
         if (_resizeRaf !== null) return;
@@ -416,4 +412,8 @@
       { passive: true }
     );
   }
+
+  const api = { init: mount };
+  root.JFFLMainApp = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

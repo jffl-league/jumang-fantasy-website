@@ -570,12 +570,4 @@
   const api = { init, createState, formatKb };
   root.JFFLIntelApp = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-
-  if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', init);
-    } else {
-      init();
-    }
-  }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

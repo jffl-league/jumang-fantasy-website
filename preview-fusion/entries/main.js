@@ -20,3 +20,6 @@ import '../scoring/seed.js';
 import '../scoring/viewer.js';
 import '../app.js';
 import '../pwa.js';
+
+// 模块脚本在 HTML 解析后执行，统一由页面入口启动首页。
+globalThis.JFFLMainApp.init();
