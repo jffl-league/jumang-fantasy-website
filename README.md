@@ -159,9 +159,9 @@ npm run check:all   # 全量门禁：Ruff + Pyright + ESLint + Prettier + tsc + 
 
 ### 运维与线上演进
 
-- [ ] **EdgeOne 域名源站切流**：待浏览器目视确认后在 EdgeOne 控制台切换域名源站至腾讯云实现无感升级。
+- [x] **EdgeOne 域名源站切流**：待浏览器目视确认后在 EdgeOne 控制台切换域名源站至腾讯云实现无感升级。
 - [ ] **观察自动同步与隧道路由实测**：持续观察 `logs/network-route.jsonl`（切换 `JFFL_TUNNEL_PROXY` 后 2–3 天数据）、`nflverse` ETag 探针、子进程同步及 `prod.db` → `dev.db` 镜像运行。
-- [ ] **服务器安全与内存瘦身**：确认全员 SSH 公钥免密稳定后关闭 `PermitRootLogin` 与 `PasswordAuthentication`；确认无其他业务依赖后停用闲置 PostgreSQL 服务。
+- [x] **服务器安全与内存瘦身**：确认全员 SSH 公钥免密稳定后关闭 `PermitRootLogin` 与 `PasswordAuthentication`；确认无其他业务依赖后停用闲置 PostgreSQL 服务。
 - [ ] **通知与可选自动发版**：新增 `src/common/notify.py` 接入企业微信 / 飞书群机器人推送同步与告警结果；按需新增 `push prod` SSH 自动触发 `src.cli release` 工作流。
 
 ### 产品功能规划
